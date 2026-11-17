@@ -18,9 +18,12 @@
 import io
 import json
 import logging
+from pathlib import Path
 from typing import Any, Optional
 import wave
 
+from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import PackageNotFoundError
 from flask import Flask, request, Response
 import numpy as np
 import rclpy
@@ -38,6 +41,16 @@ _LOGGER = logging.getLogger(__name__)
 _SAMPLE_RATE = SAMPLING_RATE
 _SAMPLE_WIDTH = 2   # bytes (int16)
 _CHANNELS = 1
+
+
+def _vendored_checkpoint() -> Optional[str]:
+    """Return the path of the G.pth checkpoint installed by tiny_tts_vendor, if any."""
+    try:
+        share_dir = get_package_share_directory('tiny_tts_vendor')
+    except PackageNotFoundError:
+        return None
+    checkpoint = Path(share_dir) / 'checkpoints' / 'G.pth'
+    return str(checkpoint) if checkpoint.is_file() else None
 
 
 def _synthesize_to_wav(
@@ -142,8 +155,9 @@ class TinyTtsServerNode(Node):
         else:
             device = 'cpu'
 
-        # Load TinyTTS model
-        checkpoint_path: Optional[str] = checkpoint_str if checkpoint_str else None
+        # Load TinyTTS model. Without a checkpoint parameter, use the one installed by
+        # tiny_tts_vendor; failing that, TinyTTS downloads it from Hugging Face.
+        checkpoint_path: Optional[str] = checkpoint_str or _vendored_checkpoint()
         self.get_logger().info(
             f'Loading TinyTTS model (device={device}, '
             f'checkpoint={checkpoint_path or "auto"})'

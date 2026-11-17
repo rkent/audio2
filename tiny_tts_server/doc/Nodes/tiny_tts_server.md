@@ -10,13 +10,17 @@ This node provides a Flask-based web API for text-to-speech synthesis using the
 The HTTP API is compatible with the OpenAI text-to-speech protocol used by the
 `audio2_play_node` in `audio2_stream`.
 
+TinyTTS and its `G.pth` model checkpoint are provided by the `tiny_tts_vendor` package,
+which installs them from a pinned upstream commit. TinyTTS's own Python dependencies
+(torch, g2p-en, transformers and others) are installed with pip.
+
 ## Parameters
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `host` | string | `"0.0.0.0"` | Host address for the HTTP server |
 | `port` | integer | `5001` | Port number for the HTTP server |
-| `checkpoint` | string | `""` | Path to `G.pth` checkpoint file (auto-downloads from HuggingFace if empty) |
+| `checkpoint` | string | `""` | Path to a `G.pth` checkpoint file. If empty, uses the one installed by `tiny_tts_vendor`, or else downloads it from Hugging Face |
 | `speaker` | string | `"MALE"` | Default speaker ID (`"MALE"` is the only built-in speaker) |
 | `speed` | double | `1.0` | Default speech speed (1.0=normal, 1.5=faster, 0.7=slower) |
 | `cuda` | bool | `false` | Enable CUDA GPU acceleration |
@@ -25,7 +29,7 @@ The HTTP API is compatible with the OpenAI text-to-speech protocol used by the
 ## Example Usage
 
 ```bash
-# Run with default parameters (auto-downloads checkpoint on first run)
+# Run with default parameters (uses the checkpoint installed by tiny_tts_vendor)
 ros2 run tiny_tts_server tiny_tts_server
 
 # Run on a custom port with a local checkpoint

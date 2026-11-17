@@ -12,6 +12,7 @@ Audio transport and processing for ROS2
 | `alsa_gain_msgs` | Messages for `alsa_gain` |
 | `piper_tts_server` | HTTP text-to-speech server using [Piper](https://github.com/rhasspy/piper); `audio2_stream` reaches it through its `piper-http` TTS template |
 | `tiny_tts_server` | OpenAI-compatible HTTP text-to-speech server using TinyTTS; `audio2_stream` reaches it through its `tiny-tts-http` TTS template |
+| `tiny_tts_vendor` | Vendor package that installs [TinyTTS](https://github.com/tronghieuit/tiny-tts) and its model checkpoint from a pinned upstream commit, for `tiny_tts_server` |
 
 To get started, see [audio2_stream](audio2_stream/README.md), which covers building and running
 the play node.
