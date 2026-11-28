@@ -115,8 +115,10 @@ public:
   // (doc/tts_worker_protocol.md)
   static constexpr const char * WORKER_RESOURCE_TYPE = "audio2_stream_tts_workers";
 
-  // Construct every engine installed as a pluginlib plugin of audio2_stream::TtsEngine, and an
-  // engine for each registered worker. Engines are initialized later, on first use.
+  // Construct every engine, in order of precedence: the built-in espeak and piper, pluginlib
+  // plugins of audio2_stream::TtsEngine, registered workers, and the HTTP templates installed
+  // in templates/tts. A name taken by an earlier source is not replaced by a later one.
+  // Engines are initialized later, on first use.
   explicit TtsEngineRegistry(
     rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
@@ -125,12 +127,11 @@ public:
     rclcpp::Node & node, std::map<std::string, TtsEngineSlot::EnginePtr> engines,
     std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
 
-  // The engine for a provider name, or nullptr if there is none. The built-in providers
-  // (see is_builtin()) never have one.
+  // The engine for a provider name (espeak for an empty name), or nullptr if there is none
   std::shared_ptr<TtsEngineSlot> find(const std::string & provider) const;
   std::vector<std::string> names() const;
 
-  // Providers implemented inside TtsSource, which take precedence over engines of the same name
+  // Providers built into audio2_stream, which take precedence over engines of the same name
   static bool is_builtin(const std::string & provider);
   // Whether a name is acceptable as a provider name: letters, digits, '-' and '_'
   static bool is_valid_name(const std::string & provider);
@@ -138,7 +139,12 @@ public:
 private:
   void load_plugins(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
   void load_workers(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
+  void load_templates(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
+  // Add an engine, unless its name is invalid or reserved for a built-in provider
   void add(
+    const std::string & name, TtsEngineSlot::EnginePtr engine, rclcpp::Node & node,
+    std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive);
+  void add_engine(
     const std::string & name, TtsEngineSlot::EnginePtr engine, rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive);
 

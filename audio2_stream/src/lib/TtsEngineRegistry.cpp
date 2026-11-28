@@ -7,6 +7,7 @@
 #include <utility>
 #include <variant>
 
+#include "BuiltinTtsEngines.hpp"
 #include "WorkerEngine.hpp"
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
@@ -192,6 +193,13 @@ void TtsEngineRegistry::add(
       name.c_str());
     return;
   }
+  add_engine(name, std::move(engine), node, retry_interval, std::move(keep_alive));
+}
+
+void TtsEngineRegistry::add_engine(
+  const std::string & name, TtsEngineSlot::EnginePtr engine, rclcpp::Node & node,
+  std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive)
+{
   slots_[name] = std::make_shared<TtsEngineSlot>(name, std::move(engine), node, retry_interval,
       std::move(keep_alive));
 }
@@ -256,22 +264,48 @@ TtsEngineRegistry::TtsEngineRegistry(
   rclcpp::Node & node,
   std::chrono::steady_clock::duration retry_interval)
 {
+  // In order of precedence: a later source does not replace a name an earlier one provides
+  auto engine = [](TtsEngine * e) {
+      return TtsEngineSlot::EnginePtr(e, [](TtsEngine * p) {delete p;});
+    };
+  add_engine("espeak", engine(new EspeakEngine()), node, retry_interval, nullptr);
+  add_engine("piper", engine(new PiperEngine()), node, retry_interval, nullptr);
   load_plugins(node, retry_interval);
   load_workers(node, retry_interval);
+  load_templates(node, retry_interval);
+}
 
-  // Templates are used only for names with no engine
-  std::string template_dir;
+void TtsEngineRegistry::load_templates(
+  rclcpp::Node & node,
+  std::chrono::steady_clock::duration retry_interval)
+{
+  std::filesystem::path template_dir;
   try {
-    template_dir = ament_index_cpp::get_package_share_directory("audio2_stream") +
-      "/templates/tts/";
-  } catch (const std::exception &) {
+    template_dir = std::filesystem::path(
+      ament_index_cpp::get_package_share_directory("audio2_stream")) / "templates" / "tts";
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR(registry_logger, "Cannot find text-to-speech templates: %s", e.what());
+    return;
   }
-  for (const auto & [name, slot] : slots_) {
-    if (!template_dir.empty() && std::filesystem::exists(template_dir + name + ".json")) {
+  std::error_code error;
+  for (const auto & entry : std::filesystem::directory_iterator(template_dir, error)) {
+    if (entry.path().extension() != ".json") {
+      continue;
+    }
+    std::string name = entry.path().stem().string();
+    if (slots_.contains(name)) {
       RCLCPP_WARN(registry_logger,
         "Text-to-speech engine %s takes precedence over the template of the same name",
         name.c_str());
+      continue;
     }
+    if (!is_valid_name(name)) {
+      RCLCPP_WARN(registry_logger, "Ignoring text-to-speech template with invalid name %s",
+        entry.path().string().c_str());
+      continue;
+    }
+    add_engine(name, TtsEngineSlot::EnginePtr(new HttpTemplateEngine(entry.path()),
+      [](TtsEngine * e) {delete e;}), node, retry_interval, nullptr);
   }
 }
 
@@ -320,14 +354,14 @@ void TtsEngineRegistry::load_workers(
     return;
   }
   for (const auto & [name, prefix] : resources) {
+    if (!is_valid_name(name) || is_builtin(name)) {
+      add(name, nullptr, node, retry_interval, nullptr);  // Logs why it is ignored
+      continue;
+    }
     if (slots_.contains(name)) {
       RCLCPP_WARN(registry_logger,
         "Ignoring text-to-speech worker %s from %s: an engine plugin of that name takes "
         "precedence", name.c_str(), prefix.c_str());
-      continue;
-    }
-    if (!is_valid_name(name) || is_builtin(name)) {
-      add(name, nullptr, node, retry_interval, nullptr);  // Logs why it is ignored
       continue;
     }
     auto command = worker_command(name);
@@ -347,7 +381,8 @@ void TtsEngineRegistry::load_workers(
 
 std::shared_ptr<TtsEngineSlot> TtsEngineRegistry::find(const std::string & provider) const
 {
-  auto it = slots_.find(provider);
+  // No name means espeak, which is always installed with audio2_stream
+  auto it = slots_.find(provider.empty() ? std::string("espeak") : provider);
   return it == slots_.end() ? nullptr : it->second;
 }
 

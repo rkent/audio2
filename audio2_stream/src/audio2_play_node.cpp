@@ -161,22 +161,26 @@ public:
   {
     RCLCPP_INFO(rcl_logger, "Received TtsRequest message, text: %s",
             msg->text.c_str());
-    std::unique_ptr<TtsSource> tts_source;
-    if (auto slot = tts_engines_->find(msg->provider.name)) {
-      tts_source = std::make_unique<TtsSource>(
-        audio2_stream::TtsParams{msg->text, msg->provider.voice, msg->provider.model,
-          msg->provider.format},
-        slot);
-    } else {
-      // A built-in provider or a template
-      tts_source = std::make_unique<TtsSource>(
-        msg->provider.name,
-        msg->text,
-        msg->provider.voice,
-        msg->provider.model,
-        msg->provider.format
-      );
+    // Rejected before a stream is made, so a bad request does not affect other streams (for
+    // example, by cancelling them)
+    const std::string & name = msg->provider.name;
+    if (msg->text.empty()) {
+      RCLCPP_ERROR(rcl_logger, "TTS text cannot be empty");
+      return;
     }
+    if (!name.empty() && !audio2_stream::TtsEngineRegistry::is_valid_name(name)) {
+      RCLCPP_ERROR(rcl_logger, "Invalid TTS provider name: %s", name.c_str());
+      return;
+    }
+    auto slot = tts_engines_->find(name);
+    if (!slot) {
+      RCLCPP_ERROR(rcl_logger, "Unsupported TTS provider %s", name.c_str());
+      return;
+    }
+    auto tts_source = std::make_unique<TtsSource>(
+      audio2_stream::TtsParams{msg->text, msg->provider.voice, msg->provider.model,
+        msg->provider.format},
+      slot);
 
     RCLCPP_INFO(rcl_logger, "Opening audio device");
 

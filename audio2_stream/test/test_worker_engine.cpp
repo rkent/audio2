@@ -293,10 +293,14 @@ TEST_F(WorkerEngineTest, RegistryFindsRegisteredWorkers)
   auto registry = std::make_unique<TtsEngineRegistry>(*node_);
   set_env("AMENT_PREFIX_PATH", saved);
 
-  EXPECT_EQ(registry->find("espeak"), nullptr) << "built-in names take precedence";
+  std::atomic<bool> stop{false};
+  // The worker registered as espeak, whose program does not exist, must not replace the
+  // built-in espeak, which needs no initialization
+  auto espeak = registry->find("espeak");
+  ASSERT_NE(espeak, nullptr);
+  EXPECT_EQ(espeak->ensure_ready(stop), std::nullopt) << "built-in names take precedence";
   auto broken = registry->find("broken-worker");
   ASSERT_NE(broken, nullptr);
-  std::atomic<bool> stop{false};
   auto broken_error = broken->ensure_ready(stop);
   ASSERT_TRUE(broken_error);
   EXPECT_NE(broken_error->find("does not exist"), std::string::npos) << *broken_error;

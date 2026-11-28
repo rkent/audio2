@@ -6,44 +6,13 @@
 #include <fstream>
 #include <cstdio>
 #include <format>
-#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <audio2_stream/IAudioDeviceProxy.hpp>
 #include <audio2_stream/AudioStream.hpp>
-#include <inja/inja.hpp>
-#include "subprocess.hpp"
-
-#ifdef _WIN32
-#define WHICH_COMMAND "where "
-#define NULL_DEVICE "NUL"
-#else
-#define WHICH_COMMAND "which "
-#define NULL_DEVICE "/dev/null"
-#endif
 
 namespace
 {
 
 auto rcl_logger = rclcpp::get_logger("audio2_stream/AudioStream");
-
-bool isProgramInstalled(const std::string & program)
-{
-  std::string command = WHICH_COMMAND + program + " > " NULL_DEVICE " 2>&1";
-  return system(command.c_str()) == 0;
-}
-
-bool hasEspeak()
-{
-    // Initialized only the first time this function is called
-  static bool installed = isProgramInstalled("espeak");
-  return installed;
-}
-
-bool hasEspeakNG()
-{
-    // Initialized only the first time this function is called
-  static bool installed = isProgramInstalled("espeak-ng");
-  return installed;
-}
 
 }  // namespace
 
@@ -993,269 +962,6 @@ void AudioStream::push_empty_to_queue()
 namespace
 {
 
-// Callback function for CURL to write response data
-size_t write_callback(void * contents, size_t size, size_t nmemb, void * userp)
-{
-  printf("CURL write_callback called with nmemb %zu at %s\n", nmemb,
-    format_timestamp().c_str());
-  size_t realsize = size * nmemb;
-  auto * buffer = static_cast<std::vector<uint8_t> *>(userp);
-
-  uint8_t * ptr = static_cast<uint8_t *>(contents);
-  buffer->insert(buffer->end(), ptr, ptr + realsize);
-
-  return realsize;
-}
-
-// A string escaped for use between the quotes of a JSON string literal. Invalid UTF-8 is
-// replaced rather than throwing.
-std::string json_string_contents(const std::string & value)
-{
-  std::string quoted = nlohmann::json(value).dump(-1, ' ', false,
-      nlohmann::json::error_handler_t::replace);
-  return quoted.substr(1, quoted.size() - 2);
-}
-
-}  // namespace
-
-// Helper function to split a string by a delimiter
-/*
-static std::vector<std::string> split_string(const std::string & str, char delimiter)
-{
-  std::vector<std::string> result;
-  std::string current;
-  for (char c : str) {
-    if (c == delimiter) {
-      if (!current.empty()) {
-        result.push_back(current);
-        current.clear();
-      }
-    } else {
-      current += c;
-    }
-  }
-  if (!current.empty()) {
-    result.push_back(current);
-  }
-  return result;
-}
-*/
-
-// ToDo: Do not limit speed if writing to a file.
-std::optional<std::string> TtsSource::open()
-{
-  RCLCPP_INFO(rcl_logger, "TTS source opening");
-  inja::Environment env;
-  env.add_callback("env", 1, [](inja::Arguments & args) {
-      std::string var_name_str = args.at(0)->get<std::string>();
-      const char * var_name = var_name_str.c_str();
-      const char * var_value = std::getenv(var_name);
-      return std::string(var_value ? var_value : "");
-  });
-
-  // Templates place the values inside JSON string literals ("{{ text }}"), so escape them as
-  // JSON string contents. Otherwise a quote, backslash or newline in the request makes the
-  // rendered JSON invalid, or injects other fields into it.
-  nlohmann::json vars_json;
-  if (!model_.empty()) {
-    vars_json["model"] = json_string_contents(model_);
-  }
-  if (!tts_format_.empty()) {
-    vars_json["format"] = json_string_contents(tts_format_);
-  }
-  if (!voice_.empty()) {
-    vars_json["voice"] = json_string_contents(voice_);
-  }
-  vars_json["text"] = json_string_contents(text_);
-
-  if (name_.empty()) {
-    name_ = "espeak";
-  }
-  if (text_.empty()) {
-    return std::string("TTS text cannot be empty");
-  }
-  // The name selects a template file, so it must not be able to reach outside the template folder
-  if (!std::all_of(name_.begin(), name_.end(), [](unsigned char c) {
-      return std::isalnum(c) || c == '-' || c == '_';
-    }))
-  {
-    return std::string("Invalid TTS provider name: ") + name_;
-  }
-
-  if (name_ == "espeak") {
-    printf("TtsSource::open using espeak TTS at %s\n", format_timestamp().c_str());
-    tts_method_ = TtsMethod::TTS_PROGRAM_WAV;
-    // samplerate = 48000;
-  } else if (name_ == "piper") {
-    printf("TtsSource::open using Piper TTS at %s\n", format_timestamp().c_str());
-    tts_method_ = TtsMethod::TTS_PROGRAM_RAW;
-    if (voice_.empty()) {
-      voice_ = "en_US-amy-medium";
-    }
-    int samplerate = (voice_.size() >= 3 &&
-      voice_.substr(voice_.size() - 3) == "low") ? 16000 : 22050;
-    config_ranges_->samplerate_values = {samplerate};
-    config_ranges_->channel_values = {1};
-    are_parms_bound_ = true;
-
-  } else {
-    // Search for template with name in package share directory
-    auto template_path = ament_index_cpp::get_package_share_directory("audio2_stream") +
-      "/templates/tts/" + name_ + ".json";
-    if (!std::filesystem::exists(template_path)) {
-      return std::string("Unsupported TTS provider ") + name_ + ", template file not found: " +
-             template_path;
-    }
-    tts_method_ = TtsMethod::TTS_TEMPLATE;
-    printf("Loading template from path: %s\n", template_path.c_str());
-    inja::Template temp = env.parse_template(template_path);
-    std::string rendered = env.render(temp, vars_json);
-    printf("Rendered template: %s\n", rendered.c_str());
-
-    template_rendered_json_ = nlohmann::json::parse(rendered);
-
-    // Tests
-    if (!template_rendered_json_["url"].is_string()) {
-      return std::string("Template rendering failed: url is not a string");
-    } else if (!template_rendered_json_["headers"].is_array()) {
-      return std::string("Template rendering failed: headers is not an array");
-    } else if (!template_rendered_json_["body"].is_object()) {
-      return std::string("Template rendering failed: body is not an object");
-    }
-    for (const auto & header : template_rendered_json_["headers"]) {
-      if (!header.is_string()) {
-        return std::string("Template rendering failed: a header is not a string");
-      }
-    }
-  }
-  return std::nullopt;
-}
-
-std::optional<std::string> TtsSource::fetch_tts_program(std::vector<uint8_t> & audio_data)
-{
-  // The text is passed on stdin and the program is run without a shell, so the text and
-  // voice (both from the request message) can never be interpreted as commands.
-  std::vector<std::string> argv;
-  if (name_ == "espeak") {
-    if (hasEspeakNG()) {
-      argv = {"espeak-ng", "--stdout", "--stdin"};
-    } else if (hasEspeak()) {
-      argv = {"espeak", "--stdout", "--stdin"};
-    } else {
-      return std::string("Neither espeak nor espeak-ng is installed");
-    }
-  } else if (name_ == "piper") {
-    if (!isProgramInstalled("piper")) {
-      return std::string("Piper TTS program is not installed");
-    }
-    // With no text arguments, piper reads the text from stdin
-    argv = {"piper", "--output-raw", "-m", voice_, "--data-dir", PIPER_DATA_DIR};
-  } else {
-    return std::string("Unsupported TTS provider: ") + name_;
-  }
-  std::string command;
-  for (const auto & arg : argv) {
-    command += (command.empty() ? "" : " ") + arg;
-  }
-  printf("TtsSource::fetch_tts_program executing command: %s (text on stdin) at %s\n",
-    command.c_str(), format_timestamp().c_str());
-  // TODO: we should stream this data to the audio stream as it comes in, rather than buffering
-  // the whole thing in memory.
-  int exit_code = 0;
-  if (auto error = run_process(argv, text_, audio_data, exit_code)) {
-    return std::string("Failed to execute TTS command: ") + *error;
-  }
-  if (exit_code != 0) {
-    return std::format("TTS command failed with code {}", exit_code);
-  }
-  printf("TtsSource::fetch_tts_program completed with %zu bytes of audio data at %s\n",
-    audio_data.size(), format_timestamp().c_str());
-  return std::nullopt;
-}
-
-std::optional<std::string> TtsSource::fetch_tts_template(std::vector<uint8_t> & audio_data)
-{
-  printf("TtsSource::fetch_tts_template called at %s\n", format_timestamp().c_str());
-
-  CURL * curl = curl_easy_init();
-  if (!curl) {
-    return std::string("Failed to initialize CURL");
-  }
-  //curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
-
-  // Set CURL options
-  std::string template_url = template_rendered_json_["url"].get<std::string>();
-  curl_easy_setopt(curl, CURLOPT_URL, template_url.c_str());
-
-  struct curl_slist * headers = nullptr;
-  for (const auto & header : template_rendered_json_["headers"]) {
-    std::string header_str = header.get<std::string>();
-    headers = curl_slist_append(headers, header_str.c_str());
-    printf("TtsSource::fetch_tts_template added header: %s\n", header_str.c_str());
-  }
-  headers = curl_slist_append(headers, "Content-Type: application/json");
-  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-
-  std::string template_body = template_rendered_json_["body"].dump();
-  curl_easy_setopt(curl, CURLOPT_POSTFIELDS, template_body.c_str());
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-
-  // Set up response buffer
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, static_cast<void *>(&audio_data));
-
-  // Perform request
-  printf("TtsSource: Sending TTS request to %s at %s\n", name_.c_str(), format_timestamp().c_str());
-  CURLcode res = curl_easy_perform(curl);
-  printf("TtsSource: Received TTS response from %s at %s\n", name_.c_str(),
-    format_timestamp().c_str());
-  curl_slist_free_all(headers);
-
-  if (res != CURLE_OK) {
-    std::string error_msg = std::string("CURL error: ") + curl_easy_strerror(res);
-    curl_easy_cleanup(curl);
-    return error_msg;
-  }
-
-  // Check HTTP response code
-  long http_code = 0;
-  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
-  if (http_code != 200) {
-    char buffer[256];
-    snprintf(buffer, sizeof(buffer), "HTTP error code: %ld", http_code);
-    curl_easy_cleanup(curl);
-    return std::string(buffer);
-  }
-
-  curl_easy_cleanup(curl);
-  return std::nullopt;
-}
-
-void TtsSource::run(AudioStream * audio_stream)
-{
-  assert(audio_stream);
-  printf("TtsSource::run started at %s\n", format_timestamp().c_str());
-  if (slot_) {
-    run_engine(audio_stream);
-  } else {
-    run_builtin(audio_stream);
-  }
-  // push to queue one last time to signal end of stream
-  audio_stream->push_empty_to_queue();
-  RCLCPP_INFO(rcl_logger, "TtsSource::run completed at %s\n", format_timestamp().c_str());
-}
-
-void TtsSource::on_shutdown_requested()
-{
-  if (slot_) {
-    slot_->wake();
-  }
-}
-
-namespace
-{
-
 SfgRwFormat sfg_format_from_tts(audio2_stream::TtsSampleFormat format)
 {
   switch (format) {
@@ -1271,8 +977,11 @@ SfgRwFormat sfg_format_from_tts(audio2_stream::TtsSampleFormat format)
 
 }  // namespace
 
-void TtsSource::run_engine(AudioStream * audio_stream)
+void TtsSource::run(AudioStream * audio_stream)
 {
+  assert(audio_stream);
+  const std::string & name = slot_->name();
+  printf("TtsSource::run started with %s at %s\n", name.c_str(), format_timestamp().c_str());
   const std::atomic<bool> & stop = audio_stream->shutdown_flag_;
   std::optional<std::string> error;
   do {
@@ -1316,10 +1025,7 @@ void TtsSource::run_engine(AudioStream * audio_stream)
         return !stop.load();
       };
 
-    printf("TtsSource::run_engine synthesizing with %s at %s\n", name_.c_str(),
-      format_timestamp().c_str());
-    auto result = slot_->engine().synthesize(
-      {text_, voice_, model_, tts_format_}, on_format, on_audio, stop);
+    auto result = slot_->engine().synthesize(params_, on_format, on_audio, stop);
     error = stream_error ? stream_error : result;
     if (!error && r_format) {
       error = audio_stream->flush_source_audio();
@@ -1330,65 +1036,15 @@ void TtsSource::run_engine(AudioStream * audio_stream)
 
   // Errors after a stop are expected, from requests cancelled partway
   if (error && !stop.load()) {
-    RCLCPP_ERROR(rcl_logger, "TtsSource: text-to-speech engine %s failed: %s", name_.c_str(),
+    RCLCPP_ERROR(rcl_logger, "TtsSource: text-to-speech engine %s failed: %s", name.c_str(),
       error->c_str());
   }
+  // push to queue one last time to signal end of stream
+  audio_stream->push_empty_to_queue();
+  RCLCPP_INFO(rcl_logger, "TtsSource::run completed at %s\n", format_timestamp().c_str());
 }
 
-void TtsSource::run_builtin(AudioStream * audio_stream)
+void TtsSource::on_shutdown_requested()
 {
-
-  // TODO: add an option to normalize the volume of results.
-  do {
-    auto open_result = open();
-    if (open_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "TtsSource: Failed to open TTS source: %s\n",
-        open_result.value().c_str());
-      break;
-    }
-    std::vector<uint8_t> audio_data;
-        // Reserve some data. CURL will expand as needed.
-    audio_data.reserve(CURL_MAX_WRITE_SIZE);
-    if (tts_method_ == TtsMethod::TTS_PROGRAM_WAV || tts_method_ == TtsMethod::TTS_PROGRAM_RAW) {
-      auto fetch_result = fetch_tts_program(audio_data);
-      if (fetch_result.has_value()) {
-        RCLCPP_ERROR(rcl_logger, "TtsSource: Error fetching TTS audio: %s\n",
-          fetch_result.value().c_str());
-        break;
-      }
-    } else if (tts_method_ == TtsMethod::TTS_TEMPLATE) {
-      auto fetch_result = fetch_tts_template(audio_data);
-      if (fetch_result.has_value()) {
-        RCLCPP_ERROR(rcl_logger, "TtsSource: Error fetching TTS audio: %s\n",
-          fetch_result.value().c_str());
-        break;
-      }
-    } else {
-      RCLCPP_ERROR(rcl_logger, "TtsSource: Unsupported TTS method\n");
-      break;
-    }
-    if (audio_data.empty()) {
-      RCLCPP_ERROR(rcl_logger, "TtsSource: No audio data received\n");
-      break;
-    }
-
-    RCLCPP_INFO(rcl_logger, "TtsSource: Received %zu bytes of audio data\n", audio_data.size());
-
-    if (tts_method_ == TtsMethod::TTS_PROGRAM_RAW) {
-        // If the data is raw, we can process it directly without the virtual file.
-        // TODO: we need to know the format of the raw data. For now we assume it's PCM_16, 1 channel.
-      audio_stream->process_raw(audio_data, SFG_SHORT);
-    } else {
-        // Convert the audio data (which is a file content) to the stream format
-      VIO_SOUNDFILE_HANDLE vio_handle;
-      if (auto err = ropen_vio_from_vector(audio_data, vio_handle)) {
-        RCLCPP_ERROR(rcl_logger, "TtsSource: Failed to open sound file from TTS audio data: %s\n",
-          err->c_str());
-        break;
-      }
-      printf("TtsSource: Opened virtual sound file from TTS audio data, length %zu bytes at %s\n",
-        vio_handle.vio_data.length, format_timestamp().c_str());
-      audio_stream->process_fileh(vio_handle.fileh);
-    }
-  } while (false);
+  slot_->wake();
 }

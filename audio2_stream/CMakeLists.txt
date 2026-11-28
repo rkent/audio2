@@ -58,6 +58,7 @@ add_library(
     src/lib/subprocess.cpp
     src/lib/TtsEngineRegistry.cpp
     src/lib/WorkerEngine.cpp
+    src/lib/BuiltinTtsEngines.cpp
 )
 # Selects dllexport in visibility_control.hpp while building the library; users get dllimport
 target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
@@ -213,6 +214,21 @@ if(BUILD_TESTING)
     ament_index_cpp::ament_index_cpp
     nlohmann_json::nlohmann_json
     Boost::boost
+    ${audio2_stream_msgs_TARGETS}
+  )
+
+  # Built-in text-to-speech engines: espeak, piper (against a fake), templates
+  ament_add_gtest(test_builtin_tts_engines
+    test/test_builtin_tts_engines.cpp
+    TIMEOUT 60
+  )
+  target_include_directories(test_builtin_tts_engines PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/lib)
+  target_compile_definitions(test_builtin_tts_engines PRIVATE
+    PYTHON_EXECUTABLE="${Python3_EXECUTABLE}")
+  target_link_libraries(test_builtin_tts_engines
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
     ${audio2_stream_msgs_TARGETS}
   )
 

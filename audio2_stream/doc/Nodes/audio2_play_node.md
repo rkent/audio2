@@ -26,10 +26,12 @@ ROS2 node for playing audio through an audio device (ALSA on Linux, WASAPI on Wi
 
 `TtsRequest.provider.name` selects how the text is spoken. It may contain only letters, digits, `-` and `_`. Names are looked up in this order:
 
-1. **Built-in programs:** `espeak` (also used when the name is empty) and `piper`, run once per request.
+1. **Built-in programs:** `espeak` (espeak-ng, or espeak; also used when the name is empty) and `piper`, run once per request. Their audio plays as they produce it. `piper`'s voice is `provider.voice` (default `en_US-amy-medium`), found in the `piper` folder of the node's working directory.
 2. **Engine plugins:** pluginlib classes derived from `audio2_stream::TtsEngine` ([`TtsEngine.hpp`](../../include/audio2_stream/TtsEngine.hpp)), from any installed package. The provider name is the class's lookup name in the package's plugin description file. Each engine is created when the node starts and initialized (for example, loading its models) once, on first use or at startup if listed in `tts_preload`. Engines deliver audio as they produce it, and are used by one stream at a time unless they declare themselves thread-safe. `audio2_stream` installs one, `tone`, which plays a beep per word (the voice, if set, is the frequency in Hz) for testing audio output without a speech engine.
 3. **Workers:** programs registered by any installed package in the ament resource index (type `audio2_stream_tts_workers`), which the node starts once and keeps running, sending requests over their stdin and reading audio from their stdout as it is produced. Suited to engines written in Python: the model loads once, and a crash in the worker cannot stop playback (it is restarted for the next request). See the [worker protocol](../tts_worker_protocol.md); the `audio2_stream_tts_worker` Python module implements the worker side.
-4. **HTTP templates:** `templates/tts/<name>.json` in this package's share directory, describing a request to a speech server.
+4. **HTTP templates:** `templates/tts/<name>.json` in this package's share directory, describing a request to a speech server. The reply (a sound file in any format libsndfile reads) plays once it has arrived. Templates are found when the node starts; a template's contents are read for each request.
+
+A request with empty text, an invalid provider name or an unknown provider is rejected with an error before any stream is created, so it does not affect streams already playing.
 
 A plugin package links to `audio2_stream::tts_engine` and exports its classes with `pluginlib_export_plugin_description_file(audio2_stream plugins.xml)`; see [`ToneEngine.cpp`](../../src/plugins/ToneEngine.cpp) and [`plugins.xml`](../../plugins.xml).
 

@@ -17,12 +17,10 @@
 #include <cstdint>
 #include <cstring>
 #include <random>
-#include <curl/curl.h>
 #include <set>
 
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "audio2_stream_msgs/msg/stream_header.hpp"
-#include "nlohmann/json.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "unique_identifier_msgs/msg/uuid.hpp"
 
@@ -40,14 +38,6 @@ inline unique_identifier_msgs::msg::UUID generate_uuid()
   uuid.uuid[8] = (uuid.uuid[8] & 0x3F) | 0x80;  // RFC 9562 variant
   return uuid;
 }
-
-typedef enum
-{
-  TTS_CURL,
-  TTS_TEMPLATE,
-  TTS_PROGRAM_WAV,
-  TTS_PROGRAM_RAW
-} TtsMethod;
 
 class AudioConfigRanges
 {
@@ -358,32 +348,13 @@ protected:
   std::string topic_;
 };
 
+// A source that speaks text with a text-to-speech engine from the TtsEngineRegistry
 class AUDIO2_STREAM_PUBLIC TtsSource : public AudioTerminal
 {
 public:
-  TtsSource(
-    const std::string & name,
-    const std::string & text,
-    const std::string & voice,
-    const std::string & model,
-    const std::string & tts_format
-  )
-  : AudioTerminal(),
-    name_(name),
-    text_(text),
-    voice_(voice),
-    model_(model),
-    tts_format_(tts_format)
-  {}
-
-  // A source that synthesizes with an engine from the TtsEngineRegistry
   TtsSource(audio2_stream::TtsParams params, std::shared_ptr<audio2_stream::TtsEngineSlot> slot)
   : AudioTerminal(),
-    name_(slot->name()),
-    text_(params.text),
-    voice_(params.voice),
-    model_(params.model),
-    tts_format_(params.format),
+    params_(std::move(params)),
     slot_(std::move(slot))
   {}
 
@@ -391,28 +362,10 @@ public:
 
   void run(AudioStream * audio_stream) override;
   void on_shutdown_requested() override;
-  std::optional<std::string> fetch_tts_template(std::vector<uint8_t> & audio_data);
-  std::optional<std::string> fetch_tts_program(std::vector<uint8_t> & audio_data);
-  std::optional<std::string> open();
 
 protected:
-  std::string name_;
-  std::string text_;
-  std::string voice_;
-  std::string model_;
-  std::string tts_format_;
-  std::string url_;
-  TtsMethod tts_method_;
-  nlohmann::json template_rendered_json_;
-  // The engine, or nullptr for the built-in providers and templates
+  audio2_stream::TtsParams params_;
   std::shared_ptr<audio2_stream::TtsEngineSlot> slot_;
-
-  // Synthesize with slot_'s engine
-  void run_engine(AudioStream * audio_stream);
-  // Synthesize with a built-in provider or a template
-  void run_builtin(AudioStream * audio_stream);
-
-
 };
 
 #endif // AUDIO2_STREAM_AUDIOSTREAM_HPP
