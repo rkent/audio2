@@ -1,16 +1,20 @@
 """Launch file for audio2_play_node integration tests."""
 
 import array
+import http.server
 import io
+import json
 import math
 import os
+import shutil
 import struct
 import sys
+import threading
 import time
 import unittest
 import wave
 
-from audio2_stream_msgs.msg import AudioChunk, StreamHeader
+from audio2_stream_msgs.msg import AudioChunk, StreamHeader, TtsProvider, TtsRequest
 
 import launch
 
@@ -38,6 +42,48 @@ def make_wav_chunk(samplerate, channels, frames):
         wav.setframerate(samplerate)
         wav.writeframes(b''.join(frame_samples))
     return buffer.getvalue()
+
+
+# The port in the installed tiny-tts-http template, which the fake server stands in for
+TEMPLATE_PORT = 5001
+
+
+class FakeTtsServer:
+    """
+    HTTP server on the tiny-tts-http template's port that answers every POST the same way.
+
+    Records each request body, parsed as JSON, in requests and sets received.
+    """
+
+    def __init__(self, status, body):
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length', 0))
+                server.requests.append(json.loads(self.rfile.read(length)))
+                self.send_response(status)
+                self.send_header('Content-Type', 'audio/wav')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                server.received.set()
+
+            def log_message(self, *args):
+                pass
+
+        self.requests = []
+        self.received = threading.Event()
+        # Raises OSError if the port is in use, for example by a real tiny_tts_server
+        self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', TEMPLATE_PORT), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join()
 
 
 def generate_test_description():
@@ -130,6 +176,82 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
                 f'DeviceTerminal::open called with params: device=null, '
                 f'channels={channels}, samplerate={samplerate}',
                 process=node_under_test, timeout=10, stream='stdout')
+
+    def publish_tts(self, name, text, voice=''):
+        """Publish a TtsRequest once audio2_play_node subscribes to tts_request."""
+        publisher = self.test_node.create_publisher(TtsRequest, 'tts_request', 10)
+        deadline = time.time() + 10.0
+        while publisher.get_subscription_count() == 0 and time.time() < deadline:
+            time.sleep(0.1)
+        self.assertGreater(publisher.get_subscription_count(), 0,
+                           'audio2_play_node should subscribe to tts_request')
+        message = TtsRequest()
+        message.provider = TtsProvider(name=name, voice=voice)
+        message.text = text
+        publisher.publish(message)
+
+    def start_fake_server(self, status, body):
+        """Start a FakeTtsServer, skipping the test if its port is in use."""
+        try:
+            server = FakeTtsServer(status, body)
+        except OSError as error:
+            self.skipTest(f'port {TEMPLATE_PORT} unavailable: {error}')
+        self.addCleanup(server.close)
+        return server
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    @unittest.skipUnless(shutil.which('espeak-ng') or shutil.which('espeak'),
+                         'espeak is not installed')
+    def test_tts_espeak_plays(self, proc_output, node_under_test):
+        """Test that an espeak request plays at espeak's format and the source finishes."""
+        self.publish_tts('espeak', 'Testing espeak')
+        # espeak writes 22050 Hz mono, a format no other test uses
+        proc_output.assertWaitFor(
+            'DeviceTerminal::open called with params: device=null, channels=1, samplerate=22050',
+            process=node_under_test, timeout=10, stream='stdout')
+        # The node destroys the stream once it has finished playing
+        proc_output.assertWaitFor('called for tts request with text Testing espeak...',
+                                  process=node_under_test, timeout=15, stream='stdout')
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_tts_template_sends_request_and_plays(self, proc_output, node_under_test):
+        """Test that a template provider posts the escaped request and plays the reply."""
+        server = self.start_fake_server(200, make_wav_chunk(32000, 2, 3200))
+        # Characters that would break the template's JSON if they were not escaped
+        text = 'Say "hi" \\ then\nstop'
+        self.publish_tts('tiny-tts-http', text, voice='alloy')
+
+        self.assertTrue(server.received.wait(10), 'the template request should reach the server')
+        self.assertEqual(server.requests, [{'text': text, 'voice': 'alloy'}])
+        # 32000 Hz stereo, a format no other test uses
+        proc_output.assertWaitFor(
+            'DeviceTerminal::open called with params: device=null, channels=2, samplerate=32000',
+            process=node_under_test, timeout=10, stream='stdout')
+
+    def test_tts_template_http_error_reported(self, proc_output, node_under_test):
+        """Test that an HTTP error from a template provider is reported."""
+        server = self.start_fake_server(500, b'')
+        self.publish_tts('tiny-tts-http', 'Server error test')
+        self.assertTrue(server.received.wait(10), 'the template request should reach the server')
+        proc_output.assertWaitFor('HTTP error code: 500', process=node_under_test, timeout=10)
+
+    def test_tts_unknown_provider_reported(self, proc_output, node_under_test):
+        """Test that a provider with no engine or template is reported."""
+        self.publish_tts('no-such-provider', 'Unknown provider test')
+        proc_output.assertWaitFor('Unsupported TTS provider no-such-provider',
+                                  process=node_under_test, timeout=10)
+
+    def test_tts_invalid_provider_name_rejected(self, proc_output, node_under_test):
+        """Test that a provider name that could reach outside the template folder is rejected."""
+        self.publish_tts('../tts/openai', 'Invalid name test')
+        proc_output.assertWaitFor('Invalid TTS provider name: ../tts/openai',
+                                  process=node_under_test, timeout=10)
+
+    def test_tts_empty_text_rejected(self, proc_output, node_under_test):
+        """Test that a request with no text is rejected."""
+        self.publish_tts('espeak', '')
+        proc_output.assertWaitFor('TTS text cannot be empty', process=node_under_test,
+                                  timeout=10)
 
 
 @launch_testing.post_shutdown_test()
