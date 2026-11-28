@@ -13,100 +13,36 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Flask web server with HTTP API for TinyTTS."""
+"""
+Flask web server with HTTP API for TinyTTS.
+
+The same model is also available to audio2_play_node without HTTP, as the tiny-tts worker
+(tiny_tts_worker.py).
+"""
 
 import io
 import json
 import logging
-from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 import wave
 
-from ament_index_python.packages import get_package_share_directory
-from ament_index_python.packages import PackageNotFoundError
-from flask import Flask, request, Response
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from tiny_tts import TinyTTS
-from tiny_tts.nn import commons
-from tiny_tts.text import phonemes_to_ids
-from tiny_tts.text.english import grapheme_to_phoneme, normalize_text
-from tiny_tts.utils.config import ADD_BLANK, SAMPLING_RATE, SPK2ID
-import torch
+
+from . import engine
 
 _LOGGER = logging.getLogger(__name__)
 
-# WAV constants for TinyTTS output: 44100 Hz, mono, 16-bit PCM
-_SAMPLE_RATE = SAMPLING_RATE
-_SAMPLE_WIDTH = 2   # bytes (int16)
-_CHANNELS = 1
 
-
-def _vendored_checkpoint() -> Optional[str]:
-    """Return the path of the G.pth checkpoint installed by tiny_tts_vendor, if any."""
-    try:
-        share_dir = get_package_share_directory('tiny_tts_vendor')
-    except PackageNotFoundError:
-        return None
-    checkpoint = Path(share_dir) / 'checkpoints' / 'G.pth'
-    return str(checkpoint) if checkpoint.is_file() else None
-
-
-def _synthesize_to_wav(
-    model: TinyTTS,
-    text: str,
-    speaker: str = 'MALE',
-    speed: float = 1.0,
-) -> bytes:
-    """Run TinyTTS inference and return WAV bytes (no disk I/O)."""
-    _LOGGER.debug('Synthesizing: %s', text)
-    normalized = normalize_text(text)
-    phones, tones, _ = grapheme_to_phoneme(normalized)
-    phone_ids, tone_ids, lang_ids = phonemes_to_ids(phones, tones, 'EN')
-
-    if ADD_BLANK:
-        phone_ids = commons.insert_blanks(phone_ids, 0)
-        tone_ids = commons.insert_blanks(tone_ids, 0)
-        lang_ids = commons.insert_blanks(lang_ids, 0)
-
-    device = model.device
-    x = torch.LongTensor(phone_ids).unsqueeze(0).to(device)
-    x_lengths = torch.LongTensor([len(phone_ids)]).to(device)
-    tone = torch.LongTensor(tone_ids).unsqueeze(0).to(device)
-    language = torch.LongTensor(lang_ids).unsqueeze(0).to(device)
-
-    if speaker not in SPK2ID:
-        _LOGGER.warning(
-            "Speaker '%s' not found, using 'MALE'. Available: %s",
-            speaker, list(SPK2ID.keys()),
-        )
-        sid = torch.LongTensor([0]).to(device)
-    else:
-        sid = torch.LongTensor([SPK2ID[speaker]]).to(device)
-
-    bert = torch.zeros(1024, len(phone_ids)).to(device).unsqueeze(0)
-    ja_bert = torch.zeros(768, len(phone_ids)).to(device).unsqueeze(0)
-    length_scale = 1.0 / speed
-
-    with torch.no_grad():
-        audio, *_ = model.model.infer(
-            x, x_lengths, sid, tone, language, bert, ja_bert,
-            noise_scale=0.667,
-            noise_scale_w=0.8,
-            length_scale=length_scale,
-        )
-
-    audio_np = audio[0, 0].cpu().numpy()
-    # Clamp to [-1, 1] then convert float32 → int16
-    audio_np = np.clip(audio_np, -1.0, 1.0)
-    audio_int16 = (audio_np * 32767).astype(np.int16)
-
+def _to_wav(samples: np.ndarray) -> bytes:
+    """Return float32 samples as a 16-bit mono WAV file."""
+    audio_int16 = (samples * 32767).astype(np.int16)
     with io.BytesIO() as buf:
         with wave.open(buf, 'wb') as wf:
-            wf.setnchannels(_CHANNELS)
-            wf.setsampwidth(_SAMPLE_WIDTH)
-            wf.setframerate(_SAMPLE_RATE)
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(engine.SAMPLE_RATE)
             wf.writeframes(audio_int16.tobytes())
         return buf.getvalue()
 
@@ -143,29 +79,10 @@ class TinyTtsServerNode(Node):
 
         logging.basicConfig(level=logging.DEBUG if debug else logging.INFO)
         self.get_logger().info('TinyTTS server starting...')
+        tts = engine.load_model(checkpoint_str or None, use_cuda)
 
-        # Determine device
-        if use_cuda and torch.cuda.is_available():
-            device = 'cuda'
-        elif use_cuda:
-            self.get_logger().warning(
-                'CUDA requested but not available, falling back to CPU'
-            )
-            device = 'cpu'
-        else:
-            device = 'cpu'
-
-        # Load TinyTTS model. Without a checkpoint parameter, use the one installed by
-        # tiny_tts_vendor; failing that, TinyTTS downloads it from Hugging Face.
-        checkpoint_path: Optional[str] = checkpoint_str or _vendored_checkpoint()
-        self.get_logger().info(
-            f'Loading TinyTTS model (device={device}, '
-            f'checkpoint={checkpoint_path or "auto"})'
-        )
-        tts = TinyTTS(checkpoint_path=checkpoint_path, device=device)
-        self.get_logger().info('TinyTTS model loaded.')
-
-        # Create Flask web server
+        # Imported here, so the worker, which shares this package, does not need Flask
+        from flask import Flask, request, Response
         app = Flask(__name__)
 
         @app.route('/', methods=['POST'])
@@ -191,25 +108,18 @@ class TinyTtsServerNode(Node):
 
             _LOGGER.debug(data)
 
-            speaker: str = data.get('voice', data.get('speaker', default_speaker))
-            # Map OpenAI voice names to TinyTTS speakers where possible
-            if speaker.upper() in SPK2ID:
-                speaker = speaker.upper()
-            elif speaker not in SPK2ID:
-                _LOGGER.warning(
-                    "Unknown speaker '%s', using default '%s'", speaker, default_speaker
-                )
-                speaker = default_speaker
-
+            # OpenAI voice names map to TinyTTS speakers where possible
+            speaker = engine.resolve_speaker(
+                data.get('voice', data.get('speaker', default_speaker)), default_speaker)
             speed: float = float(data.get('speed', default_speed))
 
-            wav_bytes = _synthesize_to_wav(tts, text, speaker=speaker, speed=speed)
-            return Response(wav_bytes, mimetype='audio/wav')
+            samples = engine.synthesize_pcm(tts, text, speaker=speaker, speed=speed)
+            return Response(_to_wav(samples), mimetype='audio/wav')
 
         @app.route('/speakers', methods=['GET'])
         def app_speakers():
             """List available speakers."""
-            return {'speakers': list(SPK2ID.keys())}
+            return {'speakers': engine.SPEAKERS}
 
         @app.route('/health', methods=['GET'])
         def app_health():

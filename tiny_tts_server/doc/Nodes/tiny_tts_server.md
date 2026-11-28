@@ -14,6 +14,27 @@ TinyTTS and its `G.pth` model checkpoint are provided by the `tiny_tts_vendor` p
 which installs them from a pinned upstream commit. TinyTTS's own Python dependencies
 (torch, g2p-en, transformers and others) are installed with pip.
 
+## Worker: provider `tiny-tts`
+
+The package also installs `tiny_tts_worker`, which `audio2_play_node` runs itself as a
+text-to-speech [worker](../../../audio2_stream/doc/tts_worker_protocol.md): no HTTP server
+needs to be started. Select it with provider name `tiny-tts`:
+
+```bash
+ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
+  "{text: 'Hello there. How are you today?', provider: {name: 'tiny-tts'}}"
+```
+
+The node starts the worker on the first such request (or at startup, with
+`-p tts_preload:="['tiny-tts']"`), and it then stays loaded. The text is split into
+sentences, and each sentence plays as soon as it has been synthesized. `provider.voice`
+selects the speaker, as for the server. Unlike the server, the worker needs neither Flask nor
+waitress. Its options (`--checkpoint`, `--speaker`, `--speed`, `--cuda`) can be added as
+`args` in the package's `resource/tiny-tts` registration.
+
+The HTTP server below remains available, for clients other than `audio2_play_node` or for
+running TinyTTS on another machine (provider `tiny-tts-http`).
+
 ## Parameters
 
 | Parameter | Type | Default | Description |

@@ -10,13 +10,16 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        # Registers tiny_tts_worker with audio2_play_node as provider "tiny-tts"
+        ('share/ament_index/resource_index/audio2_stream_tts_workers',
+            ['resource/tiny-tts']),
     ],
     package_data={'': ['py.typed']},
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='R. Kent James',
     maintainer_email='kent@caspia.com',
-    description='TinyTTS text-to-speech web server (OpenAI-compatible)',
+    description='TinyTTS text-to-speech for audio2_play_node, as a worker or a web server',
     license='Apache-2.0',
     extras_require={
         'test': [
@@ -26,6 +29,7 @@ setup(
     entry_points={
         'console_scripts': [
             'tiny_tts_server = tiny_tts_server.tiny_tts_server:ros_main',
+            'tiny_tts_worker = tiny_tts_server.tiny_tts_worker:main',
         ],
     },
 )
