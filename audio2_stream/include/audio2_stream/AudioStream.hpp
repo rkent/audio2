@@ -8,6 +8,8 @@
 #include "audio2_stream/buffer_file.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 #include <atomic>
+#include <chrono>
+#include <optional>
 #include <thread>
 #include <vector>
 #include <string>
@@ -156,7 +158,22 @@ public:
   void request_shutdown();
   std::optional<std::string> start();
   void process_fileh(SndfileHandle & fileh);
+  // Queue all of audio_data (interleaved samples in r_format), paced to play in real time.
+  // Does not push the end marker.
   void process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format);
+  // Queue audio from the source as it is produced, for sources that deliver audio in pieces
+  // of any size. data holds frames frames of interleaved samples in r_format, with channels_
+  // samples per frame (fixing the stream parameters first if needed). Audio is converted to the
+  // sink's format and queued in chunks of queue_frames_ frames, paced to play in real time; a
+  // partial chunk is kept until more audio arrives or flush_source_audio() is called. Returns
+  // an error message if the audio cannot be queued. Once the stream is shutting down, audio is
+  // discarded.
+  std::optional<std::string> push_source_audio(
+    const void * data, std::size_t frames,
+    SfgRwFormat r_format);
+  // Queue the partial chunk kept by push_source_audio(), if any. Call when the source has no
+  // more audio, before push_empty_to_queue().
+  std::optional<std::string> flush_source_audio();
   std::set<int> combine_samplerates();
   std::set<int> combine_channels();
   std::optional<std::string> merge_parms();
@@ -166,6 +183,18 @@ public:
   // (an empty buffer), or sets end_of_stream_ if the queue has no room for it.
   void push_empty_to_queue();
 
+private:
+  // Convert samples samples in r_format to the sink's format, queue them and wait until
+  // they are due, so that the source runs no faster than real time
+  std::optional<std::string> push_source_chunk(
+    const uint8_t * data, int samples,
+    SfgRwFormat r_format);
+
+  // Source audio kept by push_source_audio() until it fills a chunk, in source_pending_format_
+  std::vector<uint8_t> source_pending_;
+  SfgRwFormat source_pending_format_ = SFG_SHORT;
+  // When the next chunk of source audio is due; unset until the first chunk is queued
+  std::optional<std::chrono::steady_clock::time_point> source_next_time_;
 };
 
 class AUDIO2_STREAM_PUBLIC AudioTerminal

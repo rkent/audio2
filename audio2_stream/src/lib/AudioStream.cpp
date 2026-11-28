@@ -5,6 +5,7 @@
 #include <iterator>
 #include <fstream>
 #include <cstdio>
+#include <format>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <audio2_stream/IAudioDeviceProxy.hpp>
 #include <audio2_stream/AudioStream.hpp>
@@ -828,98 +829,129 @@ void AudioStream::process_fileh(SndfileHandle & fileh)
 
 void AudioStream::process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format)
 {
+  printf("AudioStream::process_raw: length %zu bytes from audio chunk\n", audio_data.size());
   if (!parms_fixed()) {
     auto fix_result = fix_parms();
     if (fix_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "Error fixing audio parameters for file source: %s",
+      RCLCPP_ERROR(rcl_logger, "Error fixing audio parameters for raw source: %s",
         fix_result->c_str());
       return;
     }
   }
+  // A trailing partial frame is dropped
+  std::size_t frame_bytes = static_cast<std::size_t>(channels_) *
+    sample_size_from_sfg_format(r_format);
+  auto result = push_source_audio(audio_data.data(), audio_data.size() / frame_bytes, r_format);
+  if (!result) {
+    result = flush_source_audio();
+  }
+  if (result) {
+    RCLCPP_ERROR(rcl_logger, "Error queueing raw audio for <%s>: %s", description_.c_str(),
+      result->c_str());
+  }
+}
 
-    // Messages will be sent at a constant rate based on samplerate and buffer size.
-    // samplerate_ is only known once the parameters are fixed.
-  auto duration = std::chrono::microseconds(static_cast<int64_t>(1'000'000.0 *
-      queue_frames_ / (samplerate_)));
-
-  auto w_format = sink_->rw_format_;
-  std::vector<uint8_t> w_buffer;
-
-  auto r_sample_size = sample_size_from_sfg_format(r_format);
-  auto w_sample_size = sample_size_from_sfg_format(w_format);
-
-  // Calculate chunk size in samples for each iteration
-  int chunk_samples = queue_frames_ * channels_;
-  int chunk_bytes = chunk_samples * r_sample_size;
-  const std::size_t w_chunk_bytes = static_cast<std::size_t>(chunk_samples) * w_sample_size;
-  bool done = false;
-  printf("AudioStream::process_raw: length %zu bytes from audio chunk\n", audio_data.size());
-  auto next_time = std::chrono::steady_clock::now();
-
-  size_t offset = 0;
-  while (!(shutdown_flag_.load()) && !done) {
-    size_t remaining_bytes = audio_data.size() - offset;
-    if (remaining_bytes == 0) {
-      done = true;
-      break;
+std::optional<std::string> AudioStream::push_source_audio(
+  const void * data, std::size_t frames,
+  SfgRwFormat r_format)
+{
+  if (!parms_fixed()) {
+    if (auto fix_result = fix_parms()) {
+      return "Cannot fix audio parameters: " + *fix_result;
     }
-
-    int bytes_to_read = std::min(static_cast<size_t>(chunk_bytes), remaining_bytes);
-    int samples_read = bytes_to_read / r_sample_size;
-
-    if (samples_read <= 0) {
-      done = true;
-      break;       // End of data
+  }
+  if (!source_pending_.empty() && r_format != source_pending_format_) {
+    if (auto flush_result = flush_source_audio()) {
+      return flush_result;
     }
-    printf("AudioStream::process_raw: read %d samples from audio chunk at offset %zu at %s\n",
-      samples_read, offset, format_timestamp().c_str());
+  }
+  source_pending_format_ = r_format;
 
-    // convert_types writes through data(), so the buffer must hold a full chunk. It may have
-    // been shrunk to a partial chunk by the previous iteration.
-    w_buffer.resize(w_chunk_bytes);
-    // Convert from the current position in audio_data
-    int samples_converted = convert_types(r_format, w_format,
-      audio_data.data() + offset, w_buffer.data(), samples_read);
+  const std::size_t sample_bytes = sample_size_from_sfg_format(r_format);
+  const std::size_t chunk_samples = static_cast<std::size_t>(queue_frames_) * channels_;
+  const std::size_t chunk_bytes = chunk_samples * sample_bytes;
+  const auto * input = static_cast<const uint8_t *>(data);
+  std::size_t remaining = frames * channels_ * sample_bytes;
 
-    if (samples_converted < 0) {
-      RCLCPP_ERROR(rcl_logger, "Error converting audio data for streaming: %d", samples_converted);
-      done = true;
-      break;
-    } else if (samples_converted != samples_read) {
-      RCLCPP_ERROR(rcl_logger, "Mismatch in converted samples count: expected %d, got %d",
-        samples_read, samples_converted);
-      done = true;
-      break;
-    }
-
-        // Resize buffer to actual converted sample count to avoid pushing garbage data
-    w_buffer.resize(samples_converted * sample_size_from_sfg_format(w_format));
-
-        // Try to push to the queue without blocking.
-    if (!queue_.push(w_buffer)) {
-      RCLCPP_WARN(rcl_logger,
-        "Audio queue is full, dropping audio chunk to avoid blocking executor!");
-            // TODO: move this to another thread to avoid blocking the callback?
-            // Still notify in case the consumer is waiting
-      data_available_.store(true);
-      data_available_.notify_one();
-      offset += bytes_to_read;
+  while (remaining > 0 && !shutdown_flag_.load()) {
+    if (source_pending_.empty() && remaining >= chunk_bytes) {
+      // A whole chunk is available, so convert it in place without copying
+      if (auto result = push_source_chunk(input, chunk_samples, r_format)) {
+        return result;
+      }
+      input += chunk_bytes;
+      remaining -= chunk_bytes;
       continue;
     }
-    printf("AudioStream::process_raw: Pushed %d samples to audio queue ra: %lu wa: %lu at %s\n",
-      samples_converted, queue_.read_available(),
-      queue_.write_available(), format_timestamp().c_str());
-    data_available_.store(true);
-    data_available_.notify_one();
-
-    // Advance offset for next chunk
-    offset += bytes_to_read;
-
-    next_time += duration;
-    std::this_thread::sleep_until(next_time);
+    std::size_t take = std::min(chunk_bytes - source_pending_.size(), remaining);
+    source_pending_.insert(source_pending_.end(), input, input + take);
+    input += take;
+    remaining -= take;
+    if (source_pending_.size() == chunk_bytes) {
+      auto result = push_source_chunk(source_pending_.data(), chunk_samples, r_format);
+      source_pending_.clear();
+      if (result) {
+        return result;
+      }
+    }
   }
-  // push to queue one last time to signal end of stream
-  push_empty_to_queue();
+  return std::nullopt;
+}
+
+std::optional<std::string> AudioStream::flush_source_audio()
+{
+  if (source_pending_.empty()) {
+    return std::nullopt;
+  }
+  std::vector<uint8_t> pending;
+  pending.swap(source_pending_);
+  if (shutdown_flag_.load()) {
+    return std::nullopt;
+  }
+  int samples = pending.size() / sample_size_from_sfg_format(source_pending_format_);
+  return push_source_chunk(pending.data(), samples, source_pending_format_);
+}
+
+std::optional<std::string> AudioStream::push_source_chunk(
+  const uint8_t * data, int samples,
+  SfgRwFormat r_format)
+{
+  auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
+  std::vector<uint8_t> w_buffer(static_cast<std::size_t>(samples) *
+    sample_size_from_sfg_format(w_format));
+  int samples_converted = convert_types(r_format, w_format, data, w_buffer.data(), samples);
+  if (samples_converted < 0) {
+    return std::format("Error converting audio data for streaming: {}", samples_converted);
+  } else if (samples_converted != samples) {
+    return std::format("Mismatch in converted samples count: expected {}, got {}", samples,
+      samples_converted);
+  }
+
+  // Pace from now if the source fell behind (for example while it was generating audio), rather
+  // than catching up with a burst that could overflow the queue
+  auto now = std::chrono::steady_clock::now();
+  if (!source_next_time_ || *source_next_time_ < now) {
+    source_next_time_ = now;
+  }
+
+  // Try to push to the queue without blocking
+  if (queue_.push(w_buffer)) {
+    printf("AudioStream::push_source_chunk: Pushed %d samples to audio queue ra: %zu wa: %zu "
+      "at %s\n", samples_converted, queue_.read_available(), queue_.write_available(),
+      format_timestamp().c_str());
+  } else {
+    RCLCPP_WARN(rcl_logger, "Audio queue is full, dropping audio chunk for <%s>",
+      description_.c_str());
+  }
+  // Notify even when the chunk was dropped, in case the consumer is waiting
+  data_available_.store(true);
+  data_available_.notify_one();
+
+  int frames = samples / channels_;
+  *source_next_time_ += std::chrono::microseconds(
+    static_cast<int64_t>(1'000'000.0 * frames / samplerate_));
+  std::this_thread::sleep_until(*source_next_time_);
+  return std::nullopt;
 }
 
 void AudioStream::push_empty_to_queue()

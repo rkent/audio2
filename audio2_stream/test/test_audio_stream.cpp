@@ -446,6 +446,229 @@ TEST_F(AudioStreamTest, ConcurrentQueueAccess)
     // Note: pop_count may be less than push_count due to timing
 }
 
+namespace
+{
+
+// A terminal with fixed parameters that does nothing when run, for driving a stream's
+// source methods directly
+class FixedTerminal : public AudioTerminal
+{
+public:
+  FixedTerminal(int samplerate, int channels, SfgRwFormat rw_format)
+  {
+    config_ranges_->samplerate_values = {samplerate};
+    config_ranges_->channel_values = {channels};
+    rw_format_ = rw_format;
+    are_parms_bound_ = true;
+  }
+
+  void run(AudioStream *) override {}
+};
+
+constexpr int RAW_RATE = 16000;
+constexpr int RAW_CHUNK_FRAMES = 160;  // 10 ms at RAW_RATE
+constexpr std::size_t FLOAT_BYTES = sizeof(float);
+
+// A stream from 16-bit samples to a float sink, at RAW_RATE with RAW_CHUNK_FRAMES-frame chunks
+std::unique_ptr<AudioStream> make_raw_stream(int channels)
+{
+  return std::make_unique<AudioStream>(
+    std::make_unique<FixedTerminal>(RAW_RATE, channels, SFG_SHORT),
+    std::make_unique<FixedTerminal>(RAW_RATE, channels, SFG_FLOAT),
+    "raw source test", RAW_CHUNK_FRAMES);
+}
+
+// Distinct sample values, so that reordered or repeated audio is detected
+std::vector<int16_t> ramp(std::size_t samples)
+{
+  std::vector<int16_t> values(samples);
+  for (std::size_t i = 0; i < samples; i++) {
+    values[i] = static_cast<int16_t>(static_cast<int>(i * 7 % 30000) - 15000);
+  }
+  return values;
+}
+
+// The float samples the sink should receive for these 16-bit samples
+std::vector<float> as_float(const std::vector<int16_t> & samples)
+{
+  std::vector<float> converted(samples.size());
+  EXPECT_EQ(convert_types(SFG_SHORT, SFG_FLOAT, samples.data(), converted.data(),
+    samples.size()), static_cast<int>(samples.size()));
+  return converted;
+}
+
+// Pop every queued chunk
+std::vector<std::vector<uint8_t>> pop_all(AudioStream & stream)
+{
+  std::vector<std::vector<uint8_t>> chunks;
+  std::vector<uint8_t> chunk;
+  while (stream.queue_.pop(chunk)) {
+    chunks.push_back(chunk);
+  }
+  return chunks;
+}
+
+// The float samples of the chunks, in order
+std::vector<float> join_floats(const std::vector<std::vector<uint8_t>> & chunks)
+{
+  std::vector<float> samples;
+  for (const auto & chunk : chunks) {
+    std::size_t start = samples.size();
+    samples.resize(start + chunk.size() / FLOAT_BYTES);
+    std::memcpy(samples.data() + start, chunk.data(), chunk.size());
+  }
+  return samples;
+}
+
+double elapsed_ms(std::chrono::steady_clock::time_point start)
+{
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+         .count();
+}
+
+}  // namespace
+
+/**
+ * Test that audio pushed in pieces of any size is queued in order, in whole chunks, with the
+ * remainder queued by the flush.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioOddSizedPieces)
+{
+  auto stream = make_raw_stream(1);
+  auto samples = ramp(1000);
+  std::size_t offset = 0;
+  for (std::size_t piece : {1, 159, 1, 239, 400, 200}) {
+    auto result = stream->push_source_audio(samples.data() + offset, piece, SFG_SHORT);
+    ASSERT_FALSE(result.has_value()) << *result;
+    offset += piece;
+  }
+  ASSERT_EQ(offset, samples.size());
+  EXPECT_EQ(stream->queue_.read_available(), 6u) << "6 whole chunks, 40 frames kept";
+
+  auto result = stream->flush_source_audio();
+  ASSERT_FALSE(result.has_value()) << *result;
+
+  auto chunks = pop_all(*stream);
+  ASSERT_EQ(chunks.size(), 7u);
+  for (std::size_t i = 0; i < 6; i++) {
+    EXPECT_EQ(chunks[i].size(), RAW_CHUNK_FRAMES * FLOAT_BYTES) << "chunk " << i;
+  }
+  EXPECT_EQ(chunks[6].size(), 40 * FLOAT_BYTES);
+  EXPECT_EQ(join_floats(chunks), as_float(samples));
+}
+
+/**
+ * Test that frames hold one sample per channel.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioStereo)
+{
+  auto stream = make_raw_stream(2);
+  auto samples = ramp(250 * 2);
+  auto result = stream->push_source_audio(samples.data(), 250, SFG_SHORT);
+  ASSERT_FALSE(result.has_value()) << *result;
+  result = stream->flush_source_audio();
+  ASSERT_FALSE(result.has_value()) << *result;
+
+  auto chunks = pop_all(*stream);
+  ASSERT_EQ(chunks.size(), 2u);
+  EXPECT_EQ(chunks[0].size(), RAW_CHUNK_FRAMES * 2 * FLOAT_BYTES);
+  EXPECT_EQ(chunks[1].size(), 90 * 2 * FLOAT_BYTES);
+  EXPECT_EQ(join_floats(chunks), as_float(samples));
+}
+
+/**
+ * Test that flushing with no partial chunk queues nothing.
+ */
+TEST_F(AudioStreamTest, FlushSourceAudioWithNothingKept)
+{
+  auto stream = make_raw_stream(1);
+  auto samples = ramp(2 * RAW_CHUNK_FRAMES);
+  ASSERT_FALSE(stream->push_source_audio(samples.data(), samples.size(), SFG_SHORT));
+  ASSERT_FALSE(stream->flush_source_audio());
+  ASSERT_FALSE(stream->flush_source_audio());
+  EXPECT_EQ(pop_all(*stream).size(), 2u);
+}
+
+/**
+ * Test that a change of sample format queues the audio kept in the old format first.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioFormatChange)
+{
+  auto stream = make_raw_stream(1);
+  auto shorts = ramp(10);
+  auto floats = as_float(ramp(20));
+  ASSERT_FALSE(stream->push_source_audio(shorts.data(), shorts.size(), SFG_SHORT));
+  ASSERT_FALSE(stream->push_source_audio(floats.data() + 10, 10, SFG_FLOAT));
+  ASSERT_FALSE(stream->flush_source_audio());
+
+  auto chunks = pop_all(*stream);
+  ASSERT_EQ(chunks.size(), 2u);
+  EXPECT_EQ(join_floats(chunks), floats);
+}
+
+/**
+ * Test that audio is discarded once the stream is shutting down.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioDiscardedAfterShutdown)
+{
+  auto stream = make_raw_stream(1);
+  auto samples = ramp(1000);
+  ASSERT_FALSE(stream->push_source_audio(samples.data(), 100, SFG_SHORT));
+  stream->shutdown_flag_.store(true);
+  ASSERT_FALSE(stream->push_source_audio(samples.data() + 100, 900, SFG_SHORT));
+  ASSERT_FALSE(stream->flush_source_audio());
+  EXPECT_EQ(pop_all(*stream).size(), 0u);
+}
+
+/**
+ * Test that the source is held to real time.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioPacedToRealTime)
+{
+  auto stream = make_raw_stream(1);
+  auto samples = ramp(10 * RAW_CHUNK_FRAMES);  // 100 ms
+  auto start = std::chrono::steady_clock::now();
+  ASSERT_FALSE(stream->push_source_audio(samples.data(), samples.size(), SFG_SHORT));
+  EXPECT_GE(elapsed_ms(start), 90.0);
+}
+
+/**
+ * Test that a source that falls behind is paced from when it resumes, rather than catching up
+ * with a burst of chunks.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioNoBurstAfterStall)
+{
+  auto stream = make_raw_stream(1);
+  auto samples = ramp(6 * RAW_CHUNK_FRAMES);
+  ASSERT_FALSE(stream->push_source_audio(samples.data(), RAW_CHUNK_FRAMES, SFG_SHORT));
+  // The source stalls for longer than the audio it then delivers
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  auto start = std::chrono::steady_clock::now();
+  ASSERT_FALSE(stream->push_source_audio(samples.data() + RAW_CHUNK_FRAMES,
+    5 * RAW_CHUNK_FRAMES, SFG_SHORT));
+  EXPECT_GE(elapsed_ms(start), 45.0);
+}
+
+/**
+ * Test that process_raw queues all of its audio, and leaves the end marker to its caller.
+ */
+TEST_F(AudioStreamTest, ProcessRawQueuesAllAudio)
+{
+  auto stream = make_raw_stream(1);
+  auto samples = ramp(1000);
+  std::vector<uint8_t> bytes(samples.size() * sizeof(int16_t));
+  std::memcpy(bytes.data(), samples.data(), bytes.size());
+  stream->process_raw(bytes, SFG_SHORT);
+
+  auto chunks = pop_all(*stream);
+  ASSERT_EQ(chunks.size(), 7u);
+  for (const auto & chunk : chunks) {
+    EXPECT_FALSE(chunk.empty()) << "process_raw should not push the end marker";
+  }
+  EXPECT_EQ(join_floats(chunks), as_float(samples));
+  EXPECT_FALSE(stream->end_of_stream_.load());
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
