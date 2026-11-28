@@ -76,6 +76,12 @@ public:
     this->declare_parameter<std::vector<std::string>>("tts_preload", std::vector<std::string>{},
       param_desc);
 
+    param_desc.description = "Seconds a text-to-speech worker may take to start";
+    param_desc.additional_constraints =
+      "Time from starting a worker program until it reports it is ready (its models loaded).";
+    param_desc.read_only = true;
+    this->declare_parameter<double>("tts_worker_start_timeout", 60.0, param_desc);
+
         // Text-to-speech engine plugins, constructed now and initialized on first use
     tts_engines_ = std::make_unique<audio2_stream::TtsEngineRegistry>(*this);
     preload_tts_engines(get_parameter("tts_preload").as_string_array());

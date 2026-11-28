@@ -11,6 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
 find_package(rclcpp REQUIRED)
 # Find sndfile library from debian package, it does not seem to have a CMake package
 find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
@@ -56,6 +57,7 @@ add_library(
     src/lib/AudioStream.cpp
     src/lib/subprocess.cpp
     src/lib/TtsEngineRegistry.cpp
+    src/lib/WorkerEngine.cpp
 )
 # Selects dllexport in visibility_control.hpp while building the library; users get dllimport
 target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
@@ -129,6 +131,9 @@ install(TARGETS tts_engine EXPORT export_${PROJECT_NAME})
 ament_export_targets(export_${PROJECT_NAME})
 ament_export_dependencies(rclcpp)
 
+# Python helper for text-to-speech workers (doc/tts_worker_protocol.md)
+ament_python_install_package(audio2_stream_tts_worker)
+
 # Built-in engine plugin "tone", which beeps in place of speech
 add_library(${PROJECT_NAME}_tone_engine SHARED src/plugins/ToneEngine.cpp)
 target_link_libraries(${PROJECT_NAME}_tone_engine PRIVATE tts_engine pluginlib::pluginlib)
@@ -190,6 +195,27 @@ if(BUILD_TESTING)
     ${audio2_stream_msgs_TARGETS}
   )
 
+  # WorkerEngine and worker discovery, against a fake worker using the Python helper
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  ament_add_gtest(test_worker_engine
+    test/test_worker_engine.cpp
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+    TIMEOUT 120
+  )
+  target_include_directories(test_worker_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/lib)
+  target_compile_definitions(test_worker_engine PRIVATE
+    PYTHON_EXECUTABLE="${Python3_EXECUTABLE}"
+    FAKE_TTS_WORKER="${CMAKE_CURRENT_SOURCE_DIR}/test/integration/fake_tts_worker.py")
+  target_link_libraries(test_worker_engine
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
+    ament_index_cpp::ament_index_cpp
+    nlohmann_json::nlohmann_json
+    Boost::boost
+    ${audio2_stream_msgs_TARGETS}
+  )
+
   # Stream handle (StreamHeader.handle) policy
   ament_add_gtest(test_stream_policy
     test/test_stream_policy.cpp
@@ -219,7 +245,10 @@ if(BUILD_TESTING)
     test/test_subprocess.cpp
     src/lib/subprocess.cpp
   )
-  target_include_directories(test_subprocess PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/lib)
+  target_include_directories(test_subprocess PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/lib
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  # Compiled in, so its classes are defined here rather than imported from the library
+  target_compile_definitions(test_subprocess PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
   if(WIN32)
     # Child program for the Windows run_process tests, standing in for cat, echo and sh
     add_executable(subprocess_helper test/subprocess_helper.cpp)

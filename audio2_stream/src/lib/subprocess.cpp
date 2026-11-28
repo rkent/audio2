@@ -1,11 +1,11 @@
 #include "subprocess.hpp"
 
+#include <algorithm>
 #include <thread>
 
 #ifdef _WIN32
 
 #include <windows.h>
-#include <algorithm>
 #include <format>
 
 namespace
@@ -46,24 +46,24 @@ std::string quote_arg(const std::string & arg)
   return quoted;
 }
 
-void close_handle(HANDLE & handle)
+// HANDLE is void *, so this serves both the local handles and the members
+void close_handle(void * & handle)
 {
   if (handle) {
-    CloseHandle(handle);
+    CloseHandle(static_cast<HANDLE>(handle));
     handle = nullptr;
   }
 }
 
 }  // namespace
 
-std::optional<std::string> run_process(
-  const std::vector<std::string> & argv,
-  const std::string & input,
-  std::vector<uint8_t> & output,
-  int & exit_code)
+std::optional<std::string> Subprocess::start(const std::vector<std::string> & argv)
 {
   if (argv.empty()) {
-    return std::string("run_process: no program given");
+    return std::string("Subprocess: no program given");
+  }
+  if (started_) {
+    return std::string("Subprocess: already started");
   }
 
   // Pipes for the child's stdin and stdout. Only the child's ends are inheritable.
@@ -141,34 +141,95 @@ std::optional<std::string> run_process(
     return error;
   }
   CloseHandle(pi.hThread);
-
-  std::thread writer([in_write, &input]() {
-      std::size_t offset = 0;
-      while (offset < input.size()) {
-        DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(input.size() - offset, 1 << 16));
-        DWORD written = 0;
-        if (!WriteFile(in_write, input.data() + offset, chunk, &written, nullptr)) {
-          break;  // The child exited or closed its stdin
-        }
-        offset += written;
-      }
-      CloseHandle(in_write);
-    });
-
-  char buffer[4096];
-  DWORD bytes_read = 0;
-  while (ReadFile(out_read, buffer, sizeof(buffer), &bytes_read, nullptr) && bytes_read > 0) {
-    output.insert(output.end(), buffer, buffer + bytes_read);
-  }
-  close_handle(out_read);
-  writer.join();
-
-  WaitForSingleObject(pi.hProcess, INFINITE);
-  DWORD code = 0;
-  GetExitCodeProcess(pi.hProcess, &code);
-  CloseHandle(pi.hProcess);
-  exit_code = static_cast<int>(code);
+  process_ = pi.hProcess;
+  stdin_ = in_write;
+  stdout_ = out_read;
+  started_ = true;
   return std::nullopt;
+}
+
+bool Subprocess::write(const void * data, std::size_t size)
+{
+  if (!stdin_) {
+    return false;
+  }
+  const auto * bytes = static_cast<const char *>(data);
+  std::size_t offset = 0;
+  while (offset < size) {
+    DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(size - offset, 1 << 16));
+    DWORD written = 0;
+    if (!WriteFile(static_cast<HANDLE>(stdin_), bytes + offset, chunk, &written, nullptr)) {
+      return false;  // The child exited or closed its stdin
+    }
+    offset += written;
+  }
+  return true;
+}
+
+void Subprocess::close_stdin()
+{
+  close_handle(stdin_);
+}
+
+long Subprocess::read(void * buffer, std::size_t size)
+{
+  if (!stdout_) {
+    return -1;
+  }
+  DWORD bytes_read = 0;
+  DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(size, 1 << 20));
+  if (!ReadFile(static_cast<HANDLE>(stdout_), buffer, chunk, &bytes_read, nullptr)) {
+    // The write end is closed once the child (and anything that inherited it) exits
+    return GetLastError() == ERROR_BROKEN_PIPE ? 0 : -1;
+  }
+  return static_cast<long>(bytes_read);
+}
+
+void Subprocess::terminate()
+{
+  if (process_ && !exit_code_) {
+    TerminateProcess(static_cast<HANDLE>(process_), 1);
+  }
+}
+
+void Subprocess::kill()
+{
+  terminate();
+}
+
+std::optional<int> Subprocess::wait_for(std::chrono::milliseconds timeout)
+{
+  if (exit_code_ || !process_) {
+    return exit_code_;
+  }
+  auto ms = static_cast<DWORD>(std::max<int64_t>(0, timeout.count()));
+  if (WaitForSingleObject(static_cast<HANDLE>(process_), ms) != WAIT_OBJECT_0) {
+    return std::nullopt;
+  }
+  DWORD code = 0;
+  GetExitCodeProcess(static_cast<HANDLE>(process_), &code);
+  exit_code_ = static_cast<int>(code);
+  return exit_code_;
+}
+
+int Subprocess::wait()
+{
+  if (!process_) {
+    return -1;
+  }
+  return *wait_for(std::chrono::milliseconds(INFINITE));
+}
+
+Subprocess::~Subprocess()
+{
+  if (started_ && !exit_code_) {
+    close_stdin();
+    terminate();
+    wait();
+  }
+  close_handle(stdin_);
+  close_handle(stdout_);
+  close_handle(process_);
 }
 
 #else  // POSIX
@@ -176,6 +237,7 @@ std::optional<std::string> run_process(
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <pthread.h>
 #include <spawn.h>
@@ -217,16 +279,25 @@ int cloexec_pipe(int fds[2])
   return 0;
 }
 
+int exit_code_from_status(int status)
+{
+  if (WIFEXITED(status)) {
+    return WEXITSTATUS(status);
+  } else if (WIFSIGNALED(status)) {
+    return 128 + WTERMSIG(status);
+  }
+  return -1;
+}
+
 }  // namespace
 
-std::optional<std::string> run_process(
-  const std::vector<std::string> & argv,
-  const std::string & input,
-  std::vector<uint8_t> & output,
-  int & exit_code)
+std::optional<std::string> Subprocess::start(const std::vector<std::string> & argv)
 {
   if (argv.empty()) {
-    return std::string("run_process: no program given");
+    return std::string("Subprocess: no program given");
+  }
+  if (started_) {
+    return std::string("Subprocess: already started");
   }
 
   int in_pipe[2] = {-1, -1};
@@ -263,58 +334,163 @@ std::optional<std::string> run_process(
     close_fd(out_pipe[0]);
     return errno_message("Starting '" + argv[0] + "'", spawn_err);
   }
-
-  std::thread writer([fd = in_pipe[1], &input]() {
-      // If the child exits without reading all its input, write() fails with EPIPE.
-      // Block SIGPIPE in this thread so that does not kill the process; a SIGPIPE
-      // pending on this thread is discarded when it exits.
-      sigset_t sigpipe;
-      sigemptyset(&sigpipe);
-      sigaddset(&sigpipe, SIGPIPE);
-      pthread_sigmask(SIG_BLOCK, &sigpipe, nullptr);
-
-      std::size_t offset = 0;
-      while (offset < input.size()) {
-        ssize_t n = ::write(fd, input.data() + offset, input.size() - offset);
-        if (n < 0) {
-          if (errno == EINTR) {
-            continue;
-          }
-          break;  // The child exited or closed its stdin
-        }
-        offset += static_cast<std::size_t>(n);
-      }
-      ::close(fd);
-    });
-
-  char buffer[4096];
-  while (true) {
-    ssize_t n = ::read(out_pipe[0], buffer, sizeof(buffer));
-    if (n < 0 && errno == EINTR) {
-      continue;
-    }
-    if (n <= 0) {
-      break;
-    }
-    output.insert(output.end(), buffer, buffer + n);
-  }
-  close_fd(out_pipe[0]);
-  writer.join();
-
-  int status = 0;
-  while (::waitpid(pid, &status, 0) < 0) {
-    if (errno != EINTR) {
-      return errno_message("waitpid", errno);
-    }
-  }
-  if (WIFEXITED(status)) {
-    exit_code = WEXITSTATUS(status);
-  } else if (WIFSIGNALED(status)) {
-    exit_code = 128 + WTERMSIG(status);
-  } else {
-    exit_code = -1;
-  }
+  pid_ = pid;
+  stdin_ = in_pipe[1];
+  stdout_ = out_pipe[0];
+  started_ = true;
   return std::nullopt;
 }
 
+bool Subprocess::write(const void * data, std::size_t size)
+{
+  if (stdin_ < 0) {
+    return false;
+  }
+  // If the child has closed its stdin, write() fails with EPIPE and raises SIGPIPE, which would
+  // kill this process. Block SIGPIPE in this thread while writing, and discard one raised here.
+  sigset_t sigpipe, old_mask;
+  sigemptyset(&sigpipe);
+  sigaddset(&sigpipe, SIGPIPE);
+  pthread_sigmask(SIG_BLOCK, &sigpipe, &old_mask);
+
+  bool ok = true;
+  const auto * bytes = static_cast<const char *>(data);
+  std::size_t offset = 0;
+  while (offset < size) {
+    ssize_t n = ::write(stdin_, bytes + offset, size - offset);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      if (errno == EPIPE) {
+        timespec zero{0, 0};
+        sigtimedwait(&sigpipe, nullptr, &zero);
+      }
+      ok = false;  // The child exited or closed its stdin
+      break;
+    }
+    offset += static_cast<std::size_t>(n);
+  }
+  pthread_sigmask(SIG_SETMASK, &old_mask, nullptr);
+  return ok;
+}
+
+void Subprocess::close_stdin()
+{
+  close_fd(stdin_);
+}
+
+long Subprocess::read(void * buffer, std::size_t size)
+{
+  if (stdout_ < 0) {
+    return -1;
+  }
+  for (;; ) {
+    ssize_t n = ::read(stdout_, buffer, size);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    return static_cast<long>(n);
+  }
+}
+
+void Subprocess::terminate()
+{
+  if (pid_ > 0 && !exit_code_) {
+    ::kill(pid_, SIGTERM);
+  }
+}
+
+void Subprocess::kill()
+{
+  if (pid_ > 0 && !exit_code_) {
+    ::kill(pid_, SIGKILL);
+  }
+}
+
+std::optional<int> Subprocess::wait_for(std::chrono::milliseconds timeout)
+{
+  if (exit_code_ || pid_ <= 0) {
+    return exit_code_;
+  }
+  auto deadline = std::chrono::steady_clock::now() + timeout;
+  for (;; ) {
+    int status = 0;
+    pid_t result = ::waitpid(pid_, &status, WNOHANG);
+    if (result == pid_) {
+      exit_code_ = exit_code_from_status(status);
+      return exit_code_;
+    }
+    if (result < 0 && errno != EINTR) {
+      exit_code_ = -1;  // Not our child any more; nothing to wait for
+      return exit_code_;
+    }
+    auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) {
+      return std::nullopt;
+    }
+    std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(
+        deadline - now, std::chrono::milliseconds(5)));
+  }
+}
+
+int Subprocess::wait()
+{
+  if (exit_code_ || pid_ <= 0) {
+    return exit_code_.value_or(-1);
+  }
+  int status = 0;
+  while (::waitpid(pid_, &status, 0) < 0) {
+    if (errno != EINTR) {
+      exit_code_ = -1;
+      return -1;
+    }
+  }
+  exit_code_ = exit_code_from_status(status);
+  return *exit_code_;
+}
+
+Subprocess::~Subprocess()
+{
+  if (started_ && !exit_code_) {
+    close_stdin();
+    terminate();
+    if (!wait_for(std::chrono::seconds(2))) {
+      kill();
+      wait();
+    }
+  }
+  close_fd(stdin_);
+  close_fd(stdout_);
+}
+
 #endif
+
+std::optional<std::string> run_process(
+  const std::vector<std::string> & argv,
+  const std::string & input,
+  std::vector<uint8_t> & output,
+  int & exit_code)
+{
+  if (argv.empty()) {
+    return std::string("run_process: no program given");
+  }
+  Subprocess child;
+  if (auto error = child.start(argv)) {
+    return error;
+  }
+  // Written from a separate thread, so a child that writes output before reading all its
+  // input cannot deadlock
+  std::thread writer([&child, &input]() {
+      child.write(input.data(), input.size());
+      child.close_stdin();
+    });
+  char buffer[4096];
+  long n;
+  while ((n = child.read(buffer, sizeof(buffer))) > 0) {
+    output.insert(output.end(), buffer, buffer + n);
+  }
+  writer.join();
+  exit_code = child.wait();
+  return std::nullopt;
+}

@@ -5,8 +5,14 @@
 #include <exception>
 #include <filesystem>
 #include <utility>
+#include <variant>
+
+#include "WorkerEngine.hpp"
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
+#include <ament_index_cpp/get_resource.hpp>
+#include <ament_index_cpp/get_resources.hpp>
+#include <nlohmann/json.hpp>
 #include <pluginlib/class_loader.hpp>
 
 namespace audio2_stream
@@ -199,7 +205,77 @@ TtsEngineRegistry::TtsEngineRegistry(
   }
 }
 
+namespace
+{
+
+// The worker command registered under name in the ament index, or an error message
+std::variant<std::vector<std::string>, std::string> worker_command(const std::string & name)
+{
+  std::string content, prefix;
+  if (!ament_index_cpp::get_resource(TtsEngineRegistry::WORKER_RESOURCE_TYPE, name, content,
+    &prefix))
+  {
+    return std::string("worker resource not found");
+  }
+  auto json = nlohmann::json::parse(content, nullptr, false);
+  if (!json.is_object() || !json.contains("executable") || !json["executable"].is_string()) {
+    return std::string("worker resource in ") + prefix +
+           " is not a JSON object with an \"executable\" string";
+  }
+  std::filesystem::path executable = json["executable"].get<std::string>();
+  if (executable.is_relative()) {
+    executable = std::filesystem::path(prefix) / executable;
+  }
+#ifdef _WIN32
+  // Python entry points are installed as .exe launchers on Windows
+  if (!std::filesystem::exists(executable) && executable.extension().empty()) {
+    executable += ".exe";
+  }
+#endif
+  if (!std::filesystem::exists(executable)) {
+    return "worker executable " + executable.string() + " does not exist";
+  }
+  std::vector<std::string> argv{executable.string()};
+  if (auto it = json.find("args"); it != json.end()) {
+    if (!it->is_array()) {
+      return std::string("worker resource \"args\" is not an array");
+    }
+    for (const auto & arg : *it) {
+      if (!arg.is_string()) {
+        return std::string("worker resource \"args\" holds a value that is not a string");
+      }
+      argv.push_back(arg.get<std::string>());
+    }
+  }
+  return argv;
+}
+
+}  // namespace
+
 TtsEngineRegistry::TtsEngineRegistry(
+  rclcpp::Node & node,
+  std::chrono::steady_clock::duration retry_interval)
+{
+  load_plugins(node, retry_interval);
+  load_workers(node, retry_interval);
+
+  // Templates are used only for names with no engine
+  std::string template_dir;
+  try {
+    template_dir = ament_index_cpp::get_package_share_directory("audio2_stream") +
+      "/templates/tts/";
+  } catch (const std::exception &) {
+  }
+  for (const auto & [name, slot] : slots_) {
+    if (!template_dir.empty() && std::filesystem::exists(template_dir + name + ".json")) {
+      RCLCPP_WARN(registry_logger,
+        "Text-to-speech engine %s takes precedence over the template of the same name",
+        name.c_str());
+    }
+  }
+}
+
+void TtsEngineRegistry::load_plugins(
   rclcpp::Node & node,
   std::chrono::steady_clock::duration retry_interval)
 {
@@ -210,13 +286,6 @@ TtsEngineRegistry::TtsEngineRegistry(
   } catch (const std::exception & e) {
     RCLCPP_ERROR(registry_logger, "Cannot look for text-to-speech engine plugins: %s", e.what());
     return;
-  }
-
-  std::string template_dir;
-  try {
-    template_dir = ament_index_cpp::get_package_share_directory("audio2_stream") +
-      "/templates/tts/";
-  } catch (const std::exception &) {
   }
 
   for (const auto & name : loader->getDeclaredClasses()) {
@@ -236,11 +305,43 @@ TtsEngineRegistry::TtsEngineRegistry(
       slots_[name] = std::make_shared<TtsEngineSlot>(name,
           std::string("engine could not be loaded: ") + e.what());
     }
-    if (!template_dir.empty() && std::filesystem::exists(template_dir + name + ".json")) {
+  }
+}
+
+void TtsEngineRegistry::load_workers(
+  rclcpp::Node & node,
+  std::chrono::steady_clock::duration retry_interval)
+{
+  std::map<std::string, std::string> resources;
+  try {
+    resources = ament_index_cpp::get_resources(WORKER_RESOURCE_TYPE);
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR(registry_logger, "Cannot look for text-to-speech workers: %s", e.what());
+    return;
+  }
+  for (const auto & [name, prefix] : resources) {
+    if (slots_.contains(name)) {
       RCLCPP_WARN(registry_logger,
-        "Text-to-speech engine %s takes precedence over the template of the same name",
-        name.c_str());
+        "Ignoring text-to-speech worker %s from %s: an engine plugin of that name takes "
+        "precedence", name.c_str(), prefix.c_str());
+      continue;
     }
+    if (!is_valid_name(name) || is_builtin(name)) {
+      add(name, nullptr, node, retry_interval, nullptr);  // Logs why it is ignored
+      continue;
+    }
+    auto command = worker_command(name);
+    if (auto * error = std::get_if<std::string>(&command)) {
+      RCLCPP_ERROR(registry_logger, "Cannot use text-to-speech worker %s: %s", name.c_str(),
+        error->c_str());
+      slots_[name] = std::make_shared<TtsEngineSlot>(name, "worker unavailable: " + *error);
+      continue;
+    }
+    auto & argv = std::get<std::vector<std::string>>(command);
+    RCLCPP_INFO(registry_logger, "Found text-to-speech worker %s: %s", name.c_str(),
+      argv[0].c_str());
+    add(name, TtsEngineSlot::EnginePtr(new WorkerEngine(argv), [](TtsEngine * e) {delete e;}),
+      node, retry_interval, nullptr);
   }
 }
 

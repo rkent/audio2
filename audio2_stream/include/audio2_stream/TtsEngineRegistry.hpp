@@ -111,9 +111,12 @@ class AUDIO2_STREAM_PUBLIC TtsEngineRegistry
 {
 public:
   static constexpr std::chrono::seconds DEFAULT_RETRY_INTERVAL{10};
+  // ament index resource type under which packages register text-to-speech workers
+  // (doc/tts_worker_protocol.md)
+  static constexpr const char * WORKER_RESOURCE_TYPE = "audio2_stream_tts_workers";
 
-  // Construct every engine installed as a pluginlib plugin of audio2_stream::TtsEngine.
-  // Engines are initialized later, on first use.
+  // Construct every engine installed as a pluginlib plugin of audio2_stream::TtsEngine, and an
+  // engine for each registered worker. Engines are initialized later, on first use.
   explicit TtsEngineRegistry(
     rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
@@ -133,6 +136,8 @@ public:
   static bool is_valid_name(const std::string & provider);
 
 private:
+  void load_plugins(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
+  void load_workers(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
   void add(
     const std::string & name, TtsEngineSlot::EnginePtr engine, rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive);

@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 #include "subprocess.hpp"
 
+#include <chrono>
+#include <csignal>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -209,6 +212,102 @@ TEST(RunProcess, ChildThatIgnoresInputDoesNotFail)
   ASSERT_FALSE(error.has_value()) << *error;
   EXPECT_EQ(exit_code, 0);
   EXPECT_TRUE(output.empty());
+}
+
+#endif  // _WIN32
+
+// Subprocess: a child kept running and talked to over its pipes
+
+namespace
+{
+
+#ifdef _WIN32
+const std::vector<std::string> CAT = {SUBPROCESS_HELPER, "cat"};
+const std::vector<std::string> IGNORE_INPUT = {SUBPROCESS_HELPER, "ignore"};
+#else
+const std::vector<std::string> CAT = {"cat"};
+const std::vector<std::string> IGNORE_INPUT = {"true"};
+#endif
+
+// Read exactly size bytes, or fewer if the output ends
+std::string read_exactly(Subprocess & child, std::size_t size)
+{
+  std::string result(size, '\0');
+  std::size_t done = 0;
+  while (done < size) {
+    long n = child.read(result.data() + done, size - done);
+    if (n <= 0) {
+      break;
+    }
+    done += static_cast<std::size_t>(n);
+  }
+  result.resize(done);
+  return result;
+}
+
+}  // namespace
+
+TEST(Subprocess, ExchangesDataWhileRunning)
+{
+  Subprocess child;
+  ASSERT_EQ(child.start(CAT), std::nullopt);
+  ASSERT_TRUE(child.write("hello\n", 6));
+  EXPECT_EQ(read_exactly(child, 6), "hello\n");
+  // Still running, so a second exchange works
+  ASSERT_TRUE(child.write("again", 5));
+  EXPECT_EQ(read_exactly(child, 5), "again");
+  EXPECT_EQ(child.wait_for(std::chrono::milliseconds(0)), std::nullopt);
+
+  child.close_stdin();
+  char byte;
+  EXPECT_EQ(child.read(&byte, 1), 0) << "end of file once the child exits";
+  EXPECT_EQ(child.wait(), 0);
+  EXPECT_EQ(child.wait_for(std::chrono::milliseconds(0)), std::optional<int>(0));
+}
+
+TEST(Subprocess, WriteAfterChildExitsFails)
+{
+  Subprocess child;
+  ASSERT_EQ(child.start(IGNORE_INPUT), std::nullopt);
+  EXPECT_EQ(child.wait(), 0);
+  // Must fail rather than raise SIGPIPE, which would end this test program
+  std::string data(1 << 20, 'x');
+  EXPECT_FALSE(child.write(data.data(), data.size()));
+}
+
+TEST(Subprocess, StartTwiceIsAnError)
+{
+  Subprocess child;
+  ASSERT_EQ(child.start(CAT), std::nullopt);
+  EXPECT_TRUE(child.start(CAT).has_value());
+}
+
+TEST(Subprocess, MissingProgramIsAnError)
+{
+  Subprocess child;
+  EXPECT_TRUE(child.start({"audio2_stream_no_such_program"}).has_value());
+  EXPECT_FALSE(child.started());
+}
+
+#ifndef _WIN32
+
+TEST(Subprocess, WaitTimesOutAndTerminateStops)
+{
+  Subprocess child;
+  ASSERT_EQ(child.start({"sleep", "30"}), std::nullopt);
+  EXPECT_EQ(child.wait_for(std::chrono::milliseconds(50)), std::nullopt);
+  child.terminate();
+  EXPECT_EQ(child.wait_for(std::chrono::seconds(5)), std::optional<int>(128 + SIGTERM));
+}
+
+TEST(Subprocess, DestructorStopsChild)
+{
+  auto start = std::chrono::steady_clock::now();
+  {
+    Subprocess child;
+    ASSERT_EQ(child.start({"sleep", "30"}), std::nullopt);
+  }
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
 }
 
 #endif  // _WIN32

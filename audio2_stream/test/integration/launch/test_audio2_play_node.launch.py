@@ -6,9 +6,11 @@ import io
 import json
 import math
 import os
+from pathlib import Path
 import shutil
 import struct
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -86,6 +88,25 @@ class FakeTtsServer:
         self.thread.join()
 
 
+# Provider name of the fake worker registered for the node under test
+FAKE_WORKER = 'fake-worker'
+
+
+def make_worker_prefix():
+    """
+    Return an install prefix that registers test/integration/fake_tts_worker.py as a worker.
+
+    The node finds it through AMENT_PREFIX_PATH, so the test worker is never installed.
+    """
+    prefix = Path(tempfile.mkdtemp(prefix='audio2_worker_prefix_'))
+    index = prefix / 'share' / 'ament_index' / 'resource_index' / 'audio2_stream_tts_workers'
+    index.mkdir(parents=True)
+    worker = Path(__file__).resolve().parent.parent / 'fake_tts_worker.py'
+    (index / FAKE_WORKER).write_text(
+        json.dumps({'executable': sys.executable, 'args': [str(worker)]}))
+    return str(prefix)
+
+
 def generate_test_description():
     """
     Generate the launch description for the integration test.
@@ -103,6 +124,8 @@ def generate_test_description():
             'sample_format': 14,  # SampleFormat::Float
             'stream_queue_frames': 480
         }],
+        additional_env={'AMENT_PREFIX_PATH': make_worker_prefix() + os.pathsep +
+                        os.environ.get('AMENT_PREFIX_PATH', '')},
         output='screen',
         emulate_tty=True,
     )
@@ -256,6 +279,17 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
             'DeviceTerminal::open called with params: device=null, channels=1, samplerate=8000',
             process=node_under_test, timeout=10, stream='stdout')
         proc_output.assertWaitFor('called for tts request with text beep beep...',
+                                  process=node_under_test, timeout=10, stream='stdout')
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_tts_worker_plays(self, proc_output, node_under_test):
+        """Test that a provider implemented by a registered worker program plays."""
+        self.publish_tts(FAKE_WORKER, 'three short words', voice='stereo')
+        # The fake worker's stereo voice is 16000 Hz stereo, a format no other test uses
+        proc_output.assertWaitFor(
+            'DeviceTerminal::open called with params: device=null, channels=2, samplerate=16000',
+            process=node_under_test, timeout=30, stream='stdout')
+        proc_output.assertWaitFor('called for tts request with text three short words...',
                                   process=node_under_test, timeout=10, stream='stdout')
 
     def test_tts_empty_text_rejected(self, proc_output, node_under_test):
