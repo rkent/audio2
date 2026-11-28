@@ -6,6 +6,7 @@
 #include "audio2_stream/timestamp.hpp"
 #include "audio2_stream/IAudioDeviceProxy.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/TtsEngineRegistry.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 #include <atomic>
 #include <chrono>
@@ -174,6 +175,11 @@ public:
   // Queue the partial chunk kept by push_source_audio(), if any. Call when the source has no
   // more audio, before push_empty_to_queue().
   std::optional<std::string> flush_source_audio();
+  // Set the source's samplerate and channel count, for sources that learn their format while
+  // running, and fix the stream parameters. Call before the source's first audio. Returns an
+  // error message if the stream cannot use the format, or if the stream parameters are
+  // already fixed to a different one.
+  std::optional<std::string> set_source_format(int samplerate, int channels);
   std::set<int> combine_samplerates();
   std::set<int> combine_channels();
   std::optional<std::string> merge_parms();
@@ -213,6 +219,9 @@ public:
   bool are_parms_bound_;  // Are the config_ranges_ set?
 
   virtual void run(AudioStream * audio_stream) = 0;
+  // Called from any thread once the stream's shutdown_flag_ is set, possibly more than once.
+  // A terminal whose run() can block without checking the flag should wake it.
+  virtual void on_shutdown_requested() {}
 };
 
 class AUDIO2_STREAM_PUBLIC SndFileSource : public AudioTerminal
@@ -367,9 +376,21 @@ public:
     tts_format_(tts_format)
   {}
 
+  // A source that synthesizes with an engine from the TtsEngineRegistry
+  TtsSource(audio2_stream::TtsParams params, std::shared_ptr<audio2_stream::TtsEngineSlot> slot)
+  : AudioTerminal(),
+    name_(slot->name()),
+    text_(params.text),
+    voice_(params.voice),
+    model_(params.model),
+    tts_format_(params.format),
+    slot_(std::move(slot))
+  {}
+
   virtual ~TtsSource() = default;
 
   void run(AudioStream * audio_stream) override;
+  void on_shutdown_requested() override;
   std::optional<std::string> fetch_tts_template(std::vector<uint8_t> & audio_data);
   std::optional<std::string> fetch_tts_program(std::vector<uint8_t> & audio_data);
   std::optional<std::string> open();
@@ -383,6 +404,13 @@ protected:
   std::string url_;
   TtsMethod tts_method_;
   nlohmann::json template_rendered_json_;
+  // The engine, or nullptr for the built-in providers and templates
+  std::shared_ptr<audio2_stream::TtsEngineSlot> slot_;
+
+  // Synthesize with slot_'s engine
+  void run_engine(AudioStream * audio_stream);
+  // Synthesize with a built-in provider or a template
+  void run_builtin(AudioStream * audio_stream);
 
 
 };

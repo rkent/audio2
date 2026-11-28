@@ -1,0 +1,145 @@
+#ifndef AUDIO2_STREAM_TTSENGINEREGISTRY_HPP
+#define AUDIO2_STREAM_TTSENGINEREGISTRY_HPP
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "audio2_stream/TtsEngine.hpp"
+#include "audio2_stream/visibility_control.hpp"
+#include "rclcpp/rclcpp.hpp"
+
+namespace audio2_stream
+{
+
+// One engine of the registry: the engine, whether it has been initialized, and whether a
+// stream is using it. Shared by the registry and the streams using the engine, so an engine
+// outlives the streams using it even when the registry is destroyed first.
+//
+// Synchronization uses atomics only. Threads wait with std::atomic::wait on wake_seq_, which
+// is incremented whenever the slot's state or busy flag changes, and by wake().
+class AUDIO2_STREAM_PUBLIC TtsEngineSlot
+{
+public:
+  using EnginePtr = std::unique_ptr<TtsEngine, std::function<void (TtsEngine *)>>;
+
+  // keep_alive is kept until after the engine is destroyed, for the plugin loader that owns the
+  // engine's code
+  TtsEngineSlot(
+    std::string name, EnginePtr engine, rclcpp::Node & node,
+    std::chrono::steady_clock::duration retry_interval,
+    std::shared_ptr<void> keep_alive = nullptr);
+  // A slot whose engine could not be created, which always reports load_error
+  TtsEngineSlot(std::string name, std::string load_error);
+  ~TtsEngineSlot();
+
+  TtsEngineSlot(const TtsEngineSlot &) = delete;
+  TtsEngineSlot & operator=(const TtsEngineSlot &) = delete;
+
+  const std::string & name() const {return name_;}
+
+  // Initialize the engine on first use, or wait for the thread initializing it. Returns
+  // std::nullopt once the engine is ready, or an error message: the initialization error, or
+  // a note that stop was set while waiting. A failed initialization is retried once the
+  // retry interval has passed since it failed; until then the error is returned at once.
+  std::optional<std::string> ensure_ready(const std::atomic<bool> & stop);
+
+  // The engine. Use only after ensure_ready() has succeeded.
+  TtsEngine & engine() {return *engine_;}
+
+  // Use of the engine by one stream. Unless the engine is thread-safe, waits until no other
+  // stream is using it, or until stop is set; converts to false in that case.
+  class AUDIO2_STREAM_PUBLIC Use
+  {
+public:
+    Use(TtsEngineSlot & slot, const std::atomic<bool> & stop);
+    ~Use();
+    Use(const Use &) = delete;
+    Use & operator=(const Use &) = delete;
+    explicit operator bool() const {return acquired_;}
+
+private:
+    TtsEngineSlot & slot_;
+    bool acquired_ = false;
+    bool holds_busy_ = false;
+  };
+
+  // Wake threads waiting in ensure_ready() or for a Use, so they check their stop flags, and
+  // pass the wake on to the engine. Call after setting a stop flag.
+  void wake();
+
+private:
+  enum State : uint8_t
+  {
+    EMPTY,         // Not yet initialized
+    INITIALIZING,  // A thread is initializing the engine
+    READY,
+    FAILED,        // Initialization failed; retried after retry_interval_
+    UNAVAILABLE,   // The engine could not be created; never retried
+  };
+
+  std::optional<std::string> initialize_now();
+  std::string error() const;
+  // Change wake_seq_ and wake all threads waiting on it
+  void bump();
+
+  // Declared first so it is destroyed last, after the engine
+  std::shared_ptr<void> keep_alive_;
+  EnginePtr engine_;
+  std::string name_;
+  rclcpp::Node * node_ = nullptr;
+  std::chrono::steady_clock::duration retry_interval_{};
+  std::atomic<uint8_t> state_{EMPTY};
+  // Error of the last failed initialization, or why the engine could not be created
+  std::atomic<std::shared_ptr<const std::string>> error_;
+  // When initialization last failed, as steady_clock nanoseconds since its epoch
+  std::atomic<int64_t> failed_at_ns_{0};
+  // A stream is using the engine (only for engines that are not thread-safe)
+  std::atomic<bool> busy_{false};
+  std::atomic<uint32_t> wake_seq_{0};
+};
+
+// The text-to-speech engines available to TtsSource, by provider name. The set of engines is
+// fixed when the registry is constructed, so lookups need no locking.
+class AUDIO2_STREAM_PUBLIC TtsEngineRegistry
+{
+public:
+  static constexpr std::chrono::seconds DEFAULT_RETRY_INTERVAL{10};
+
+  // Construct every engine installed as a pluginlib plugin of audio2_stream::TtsEngine.
+  // Engines are initialized later, on first use.
+  explicit TtsEngineRegistry(
+    rclcpp::Node & node,
+    std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
+  // Only the given engines, without pluginlib (for tests)
+  TtsEngineRegistry(
+    rclcpp::Node & node, std::map<std::string, TtsEngineSlot::EnginePtr> engines,
+    std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
+
+  // The engine for a provider name, or nullptr if there is none. The built-in providers
+  // (see is_builtin()) never have one.
+  std::shared_ptr<TtsEngineSlot> find(const std::string & provider) const;
+  std::vector<std::string> names() const;
+
+  // Providers implemented inside TtsSource, which take precedence over engines of the same name
+  static bool is_builtin(const std::string & provider);
+  // Whether a name is acceptable as a provider name: letters, digits, '-' and '_'
+  static bool is_valid_name(const std::string & provider);
+
+private:
+  void add(
+    const std::string & name, TtsEngineSlot::EnginePtr engine, rclcpp::Node & node,
+    std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive);
+
+  std::map<std::string, std::shared_ptr<TtsEngineSlot>> slots_;
+};
+
+}  // namespace audio2_stream
+
+#endif  // AUDIO2_STREAM_TTSENGINEREGISTRY_HPP

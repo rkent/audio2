@@ -28,6 +28,7 @@ find_package(audio2_stream_msgs REQUIRED)
 find_package(CURL REQUIRED)
 find_package(nlohmann_json REQUIRED)
 find_package(ament_index_cpp REQUIRED)
+find_package(pluginlib REQUIRED)
 
 # Add all exported headers to include/<package_name> otherwise other packages cannot see it
 # This makes headers available to other packages that depend on yours.
@@ -54,6 +55,7 @@ add_library(
     src/lib/buffer_file.cpp
     src/lib/AudioStream.cpp
     src/lib/subprocess.cpp
+    src/lib/TtsEngineRegistry.cpp
 )
 # Selects dllexport in visibility_control.hpp while building the library; users get dllimport
 target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
@@ -81,6 +83,7 @@ target_link_libraries(audio2_stream
     ament_index_cpp::ament_index_cpp
     nlohmann_json::nlohmann_json
     CURL::libcurl
+    pluginlib::pluginlib
     ${audio2_stream_msgs_TARGETS}
 )
 
@@ -114,6 +117,22 @@ target_link_libraries(audio2_capture_node
     ${audio2_stream_msgs_TARGETS}
 )
 
+
+# Interface for text-to-speech engine plugins (TtsEngine.hpp), exported for plugin packages
+# as audio2_stream::tts_engine
+add_library(tts_engine INTERFACE)
+target_include_directories(tts_engine INTERFACE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_link_libraries(tts_engine INTERFACE rclcpp::rclcpp)
+install(TARGETS tts_engine EXPORT export_${PROJECT_NAME})
+ament_export_targets(export_${PROJECT_NAME})
+ament_export_dependencies(rclcpp)
+
+# Built-in engine plugin "tone", which beeps in place of speech
+add_library(${PROJECT_NAME}_tone_engine SHARED src/plugins/ToneEngine.cpp)
+target_link_libraries(${PROJECT_NAME}_tone_engine PRIVATE tts_engine pluginlib::pluginlib)
+pluginlib_export_plugin_description_file(${PROJECT_NAME} plugins.xml)
 
 # Attach sndfile headers to the library (SYSTEM, propagated to everything linking it) rather
 # than directory-wide. A directory-wide include of a shared prefix such as the pixi/conda
@@ -158,6 +177,17 @@ if(BUILD_TESTING)
   target_include_directories(test_audio_stream PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
+  )
+
+  # Text-to-speech engine registry, and TtsSource with engines
+  ament_add_gtest(test_tts_engine
+    test/test_tts_engine.cpp
+  )
+  target_link_libraries(test_tts_engine
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
   )
 
   # Stream handle (StreamHeader.handle) policy
@@ -257,6 +287,7 @@ endif()
 
 install(TARGETS
   ${PROJECT_NAME}
+  ${PROJECT_NAME}_tone_engine
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION bin)

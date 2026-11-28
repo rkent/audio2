@@ -696,6 +696,9 @@ void AudioStream::request_shutdown()
   shutdown_flag_.store(true);
   data_available_.store(true);
   data_available_.notify_all();
+  if (source_) {
+    source_->on_shutdown_requested();
+  }
   if (!sink_thread_ && !source_thread_) {
     // No thread will complete the shutdown
     shutdown_complete_.store(true);
@@ -709,6 +712,9 @@ void AudioStream::shutdown()
   shutdown_flag_.store(true);
   data_available_.store(true);
   data_available_.notify_all();
+  if (source_) {
+    source_->on_shutdown_requested();
+  }
 
   // The stream's own threads never join: a thread cannot join itself, and the sink calls this
   // when it finishes, possibly while another thread is also shutting the stream down. Two
@@ -910,6 +916,26 @@ std::optional<std::string> AudioStream::flush_source_audio()
   }
   int samples = pending.size() / sample_size_from_sfg_format(source_pending_format_);
   return push_source_chunk(pending.data(), samples, source_pending_format_);
+}
+
+std::optional<std::string> AudioStream::set_source_format(int samplerate, int channels)
+{
+  if (parms_fixed()) {
+    if (samplerate != samplerate_ || channels != channels_) {
+      return std::format("source format {} Hz, {} channels differs from the stream's {} Hz, "
+               "{} channels", samplerate, channels, samplerate_, channels_);
+    }
+    return std::nullopt;
+  }
+  if (source_) {
+    source_->config_ranges_->samplerate_values = {samplerate};
+    source_->config_ranges_->channel_values = {channels};
+    source_->are_parms_bound_ = true;
+  }
+  if (auto fix_result = fix_parms()) {
+    return std::format("cannot play {} Hz, {} channels: {}", samplerate, channels, *fix_result);
+  }
+  return std::nullopt;
 }
 
 std::optional<std::string> AudioStream::push_source_chunk(
@@ -1210,6 +1236,107 @@ void TtsSource::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
   printf("TtsSource::run started at %s\n", format_timestamp().c_str());
+  if (slot_) {
+    run_engine(audio_stream);
+  } else {
+    run_builtin(audio_stream);
+  }
+  // push to queue one last time to signal end of stream
+  audio_stream->push_empty_to_queue();
+  RCLCPP_INFO(rcl_logger, "TtsSource::run completed at %s\n", format_timestamp().c_str());
+}
+
+void TtsSource::on_shutdown_requested()
+{
+  if (slot_) {
+    slot_->wake();
+  }
+}
+
+namespace
+{
+
+SfgRwFormat sfg_format_from_tts(audio2_stream::TtsSampleFormat format)
+{
+  switch (format) {
+    case audio2_stream::TtsSampleFormat::S16:
+      return SFG_SHORT;
+    case audio2_stream::TtsSampleFormat::S32:
+      return SFG_INT;
+    case audio2_stream::TtsSampleFormat::F32:
+      return SFG_FLOAT;
+  }
+  return SFG_INVALID;
+}
+
+}  // namespace
+
+void TtsSource::run_engine(AudioStream * audio_stream)
+{
+  const std::atomic<bool> & stop = audio_stream->shutdown_flag_;
+  std::optional<std::string> error;
+  do {
+    if ((error = slot_->ensure_ready(stop))) {
+      break;
+    }
+    audio2_stream::TtsEngineSlot::Use use(*slot_, stop);
+    if (!use) {
+      break;  // Stopped while waiting for another stream to finish with the engine
+    }
+
+    // Errors found here are reported in place of the engine's, which may only say it stopped
+    std::optional<std::string> stream_error;
+    std::optional<SfgRwFormat> r_format;
+    auto on_format = [&](const audio2_stream::TtsAudioFormat & format) {
+        if (r_format) {
+          stream_error = "the engine reported its format more than once";
+          return false;
+        }
+        auto sfg_format = sfg_format_from_tts(format.sample_format);
+        if (sfg_format == SFG_INVALID) {
+          stream_error = "the engine reported an invalid sample format";
+          return false;
+        }
+        if (auto result = audio_stream->set_source_format(format.samplerate, format.channels)) {
+          stream_error = result;
+          return false;
+        }
+        r_format = sfg_format;
+        return !stop.load();
+      };
+    auto on_audio = [&](const void * data, std::size_t frames) {
+        if (!r_format) {
+          stream_error = "the engine sent audio before its format";
+          return false;
+        }
+        if (auto result = audio_stream->push_source_audio(data, frames, *r_format)) {
+          stream_error = result;
+          return false;
+        }
+        return !stop.load();
+      };
+
+    printf("TtsSource::run_engine synthesizing with %s at %s\n", name_.c_str(),
+      format_timestamp().c_str());
+    auto result = slot_->engine().synthesize(
+      {text_, voice_, model_, tts_format_}, on_format, on_audio, stop);
+    error = stream_error ? stream_error : result;
+    if (!error && r_format) {
+      error = audio_stream->flush_source_audio();
+    } else if (!error && !stop.load()) {
+      error = "the engine produced no audio";
+    }
+  } while (false);
+
+  // Errors after a stop are expected, from requests cancelled partway
+  if (error && !stop.load()) {
+    RCLCPP_ERROR(rcl_logger, "TtsSource: text-to-speech engine %s failed: %s", name_.c_str(),
+      error->c_str());
+  }
+}
+
+void TtsSource::run_builtin(AudioStream * audio_stream)
+{
 
   // TODO: add an option to normalize the volume of results.
   do {
@@ -1264,7 +1391,4 @@ void TtsSource::run(AudioStream * audio_stream)
       audio_stream->process_fileh(vio_handle.fileh);
     }
   } while (false);
-      // push to queue one last time to signal end of stream
-  audio_stream->push_empty_to_queue();
-  RCLCPP_INFO(rcl_logger, "TtsSource::run completed at %s\n", format_timestamp().c_str());
 }

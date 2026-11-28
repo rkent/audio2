@@ -1,0 +1,262 @@
+#include "audio2_stream/TtsEngineRegistry.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <exception>
+#include <filesystem>
+#include <utility>
+
+#include <ament_index_cpp/get_package_share_directory.hpp>
+#include <pluginlib/class_loader.hpp>
+
+namespace audio2_stream
+{
+
+namespace
+{
+
+auto registry_logger = rclcpp::get_logger("audio2_stream/TtsEngineRegistry");
+
+int64_t now_ns()
+{
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace
+
+TtsEngineSlot::TtsEngineSlot(
+  std::string name, EnginePtr engine, rclcpp::Node & node,
+  std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive)
+: keep_alive_(std::move(keep_alive)),
+  engine_(std::move(engine)),
+  name_(std::move(name)),
+  node_(&node),
+  retry_interval_(retry_interval)
+{
+}
+
+TtsEngineSlot::TtsEngineSlot(std::string name, std::string load_error)
+: name_(std::move(name)),
+  state_(UNAVAILABLE),
+  error_(std::make_shared<const std::string>(std::move(load_error)))
+{
+}
+
+TtsEngineSlot::~TtsEngineSlot()
+{
+  // Destroy the engine while keep_alive_ (its plugin loader) still exists
+  engine_.reset();
+}
+
+void TtsEngineSlot::bump()
+{
+  wake_seq_.fetch_add(1);
+  wake_seq_.notify_all();
+}
+
+std::string TtsEngineSlot::error() const
+{
+  auto error = error_.load();
+  return error ? *error : std::string("unknown error");
+}
+
+std::optional<std::string> TtsEngineSlot::ensure_ready(const std::atomic<bool> & stop)
+{
+  for (;; ) {
+    // Read the sequence before the state: a change of state after this increments it, so
+    // the wait below cannot miss it
+    uint32_t seq = wake_seq_.load();
+    uint8_t state = state_.load(std::memory_order_acquire);
+    switch (state) {
+      case READY:
+        return std::nullopt;
+      case UNAVAILABLE:
+        return error();
+      case FAILED:
+        if (now_ns() - failed_at_ns_.load() <
+          std::chrono::duration_cast<std::chrono::nanoseconds>(retry_interval_).count())
+        {
+          return error();
+        }
+        [[fallthrough]];
+      case EMPTY:
+        // The thread that claims the slot initializes it; others wait for it
+        if (state_.compare_exchange_strong(state, INITIALIZING, std::memory_order_acquire)) {
+          return initialize_now();
+        }
+        continue;
+      default:  // INITIALIZING
+        if (stop.load()) {
+          return std::string("stopped while waiting for the engine to initialize");
+        }
+        wake_seq_.wait(seq);
+        continue;
+    }
+  }
+}
+
+std::optional<std::string> TtsEngineSlot::initialize_now()
+{
+  RCLCPP_INFO(registry_logger, "Initializing text-to-speech engine %s", name_.c_str());
+  std::optional<std::string> result;
+  try {
+    result = engine_->initialize(*node_, name_);
+  } catch (const std::exception & e) {
+    result = std::string("initialize threw: ") + e.what();
+  } catch (...) {
+    result = std::string("initialize threw an unknown exception");
+  }
+  if (result) {
+    RCLCPP_ERROR(registry_logger, "Text-to-speech engine %s failed to initialize: %s",
+      name_.c_str(), result->c_str());
+    error_.store(std::make_shared<const std::string>(*result));
+    failed_at_ns_.store(now_ns());
+    state_.store(FAILED, std::memory_order_release);
+  } else {
+    RCLCPP_INFO(registry_logger, "Text-to-speech engine %s is ready", name_.c_str());
+    state_.store(READY, std::memory_order_release);
+  }
+  bump();
+  return result;
+}
+
+void TtsEngineSlot::wake()
+{
+  bump();
+  if (engine_) {
+    engine_->wake();
+  }
+}
+
+TtsEngineSlot::Use::Use(TtsEngineSlot & slot, const std::atomic<bool> & stop)
+: slot_(slot)
+{
+  if (slot_.engine_->thread_safe()) {
+    acquired_ = !stop.load();
+    return;
+  }
+  for (;; ) {
+    // As in ensure_ready(), read the sequence first so a release or wake is not missed
+    uint32_t seq = slot_.wake_seq_.load();
+    if (stop.load()) {
+      return;
+    }
+    if (!slot_.busy_.exchange(true, std::memory_order_acquire)) {
+      acquired_ = true;
+      holds_busy_ = true;
+      return;
+    }
+    slot_.wake_seq_.wait(seq);
+  }
+}
+
+TtsEngineSlot::Use::~Use()
+{
+  if (holds_busy_) {
+    slot_.busy_.store(false, std::memory_order_release);
+    slot_.bump();
+  }
+}
+
+bool TtsEngineRegistry::is_builtin(const std::string & provider)
+{
+  return provider.empty() || provider == "espeak" || provider == "piper";
+}
+
+bool TtsEngineRegistry::is_valid_name(const std::string & provider)
+{
+  return !provider.empty() && std::all_of(provider.begin(), provider.end(), [](unsigned char c) {
+             return std::isalnum(c) || c == '-' || c == '_';
+           });
+}
+
+void TtsEngineRegistry::add(
+  const std::string & name, TtsEngineSlot::EnginePtr engine, rclcpp::Node & node,
+  std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive)
+{
+  if (!is_valid_name(name)) {
+    RCLCPP_WARN(registry_logger, "Ignoring text-to-speech engine with invalid provider name '%s'",
+      name.c_str());
+    return;
+  }
+  if (is_builtin(name)) {
+    RCLCPP_WARN(registry_logger,
+      "Ignoring text-to-speech engine %s: the built-in provider of that name takes precedence",
+      name.c_str());
+    return;
+  }
+  slots_[name] = std::make_shared<TtsEngineSlot>(name, std::move(engine), node, retry_interval,
+      std::move(keep_alive));
+}
+
+TtsEngineRegistry::TtsEngineRegistry(
+  rclcpp::Node & node, std::map<std::string, TtsEngineSlot::EnginePtr> engines,
+  std::chrono::steady_clock::duration retry_interval)
+{
+  for (auto & [name, engine] : engines) {
+    add(name, std::move(engine), node, retry_interval, nullptr);
+  }
+}
+
+TtsEngineRegistry::TtsEngineRegistry(
+  rclcpp::Node & node,
+  std::chrono::steady_clock::duration retry_interval)
+{
+  std::shared_ptr<pluginlib::ClassLoader<TtsEngine>> loader;
+  try {
+    loader = std::make_shared<pluginlib::ClassLoader<TtsEngine>>(
+      "audio2_stream", "audio2_stream::TtsEngine");
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR(registry_logger, "Cannot look for text-to-speech engine plugins: %s", e.what());
+    return;
+  }
+
+  std::string template_dir;
+  try {
+    template_dir = ament_index_cpp::get_package_share_directory("audio2_stream") +
+      "/templates/tts/";
+  } catch (const std::exception &) {
+  }
+
+  for (const auto & name : loader->getDeclaredClasses()) {
+    if (!is_valid_name(name) || is_builtin(name)) {
+      add(name, nullptr, node, retry_interval, nullptr);  // Logs why it is ignored
+      continue;
+    }
+    // Every engine is created now, from this thread: pluginlib's loader is not documented as
+    // safe to use from several threads, and this keeps the set of engines fixed
+    try {
+      TtsEngineSlot::EnginePtr engine = loader->createUniqueInstance(name);
+      add(name, std::move(engine), node, retry_interval, loader);
+      RCLCPP_INFO(registry_logger, "Loaded text-to-speech engine %s", name.c_str());
+    } catch (const std::exception & e) {
+      RCLCPP_ERROR(registry_logger, "Cannot load text-to-speech engine %s: %s", name.c_str(),
+        e.what());
+      slots_[name] = std::make_shared<TtsEngineSlot>(name,
+          std::string("engine could not be loaded: ") + e.what());
+    }
+    if (!template_dir.empty() && std::filesystem::exists(template_dir + name + ".json")) {
+      RCLCPP_WARN(registry_logger,
+        "Text-to-speech engine %s takes precedence over the template of the same name",
+        name.c_str());
+    }
+  }
+}
+
+std::shared_ptr<TtsEngineSlot> TtsEngineRegistry::find(const std::string & provider) const
+{
+  auto it = slots_.find(provider);
+  return it == slots_.end() ? nullptr : it->second;
+}
+
+std::vector<std::string> TtsEngineRegistry::names() const
+{
+  std::vector<std::string> result;
+  for (const auto & [name, slot] : slots_) {
+    result.push_back(name);
+  }
+  return result;
+}
+
+}  // namespace audio2_stream

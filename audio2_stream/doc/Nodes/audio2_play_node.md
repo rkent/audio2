@@ -19,6 +19,17 @@ ROS2 node for playing audio through an audio device (ALSA on Linux, WASAPI on Wi
 | `device_name` | string | `"default"` | Audio device for playback. Linux: ALSA device name. Windows: `"default"` for the default endpoint, or part of a device's friendly name, or its endpoint ID |
 | `sample_format` | integer | `14` (`SampleFormat::Float`) | Audio sample format for playback (`SampleFormat` value) |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
+| `tts_preload` | string array | `[]` | Text-to-speech engine plugins to initialize at startup (in the background), by provider name. Other engines are initialized on first use. Read-only |
+
+## Text-to-Speech Providers
+
+`TtsRequest.provider.name` selects how the text is spoken. It may contain only letters, digits, `-` and `_`. Names are looked up in this order:
+
+1. **Built-in programs:** `espeak` (also used when the name is empty) and `piper`, run once per request.
+2. **Engine plugins:** pluginlib classes derived from `audio2_stream::TtsEngine` ([`TtsEngine.hpp`](../../include/audio2_stream/TtsEngine.hpp)), from any installed package. The provider name is the class's lookup name in the package's plugin description file. Each engine is created when the node starts and initialized (for example, loading its models) once, on first use or at startup if listed in `tts_preload`. Engines deliver audio as they produce it, and are used by one stream at a time unless they declare themselves thread-safe. `audio2_stream` installs one, `tone`, which plays a beep per word (the voice, if set, is the frequency in Hz) for testing audio output without a speech engine.
+3. **HTTP templates:** `templates/tts/<name>.json` in this package's share directory, describing a request to a speech server.
+
+A plugin package links to `audio2_stream::tts_engine` and exports its classes with `pluginlib_export_plugin_description_file(audio2_stream plugins.xml)`; see [`ToneEngine.cpp`](../../src/plugins/ToneEngine.cpp) and [`plugins.xml`](../../plugins.xml).
 
 ## Stream Handling
 
@@ -55,6 +66,10 @@ ros2 run audio2_stream audio2_play_node --ros-args \
 # Test TTS playback
 ros2 topic pub /tts_request audio2_stream_msgs/msg/TtsRequest \
   "{text: 'Hello world', provider: {name: 'piper', voice: 'en_US-bryce-medium'}}"
+
+# Test the tone engine plugin
+ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
+  "{text: 'one two three', provider: {name: 'tone'}}"
 
 # Test file playback
 ros2 topic pub /play_file_local audio2_stream_msgs/msg/PlayFile \

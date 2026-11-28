@@ -1,0 +1,8 @@
+<library path="audio2_stream_tone_engine">
+  <class name="tone" type="audio2_stream::ToneEngine" base_class_type="audio2_stream::TtsEngine">
+    <description>
+      Plays a beep for each word of the text in place of speech. For testing the engine plugin
+      mechanism and audio output without a speech engine.
+    </description>
+  </class>
+</library>

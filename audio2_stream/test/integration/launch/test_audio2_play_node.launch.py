@@ -247,6 +247,17 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         proc_output.assertWaitFor('Invalid TTS provider name: ../tts/openai',
                                   process=node_under_test, timeout=10)
 
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_tts_engine_plugin_plays(self, proc_output, node_under_test):
+        """Test that a provider implemented by an engine plugin (the built-in tone) plays."""
+        self.publish_tts('tone', 'beep beep')
+        # The tone engine plays 8000 Hz mono, a format no other test uses
+        proc_output.assertWaitFor(
+            'DeviceTerminal::open called with params: device=null, channels=1, samplerate=8000',
+            process=node_under_test, timeout=10, stream='stdout')
+        proc_output.assertWaitFor('called for tts request with text beep beep...',
+                                  process=node_under_test, timeout=10, stream='stdout')
+
     def test_tts_empty_text_rejected(self, proc_output, node_under_test):
         """Test that a request with no text is rejected."""
         self.publish_tts('espeak', '')

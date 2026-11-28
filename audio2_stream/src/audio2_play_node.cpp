@@ -69,6 +69,17 @@ public:
     param_desc.read_only = false;
     this->declare_parameter<int>("stream_queue_frames", STREAM_QUEUE_FRAMES, param_desc);
 
+    param_desc.description = "Text-to-speech engines to initialize at startup";
+    param_desc.additional_constraints =
+      "Provider names of engine plugins. Other engines are initialized on first use.";
+    param_desc.read_only = true;
+    this->declare_parameter<std::vector<std::string>>("tts_preload", std::vector<std::string>{},
+      param_desc);
+
+        // Text-to-speech engine plugins, constructed now and initialized on first use
+    tts_engines_ = std::make_unique<audio2_stream::TtsEngineRegistry>(*this);
+    preload_tts_engines(get_parameter("tts_preload").as_string_array());
+
         // Subscriber for TtsRequest messages
     tts_request_subscriber_ = this->create_subscription<audio2_stream_msgs::msg::TtsRequest>(
             "tts_request", 10,
@@ -104,19 +115,62 @@ public:
   ~Audio2PlayNode()
   {
     RCLCPP_INFO(rcl_logger, "Audio2PlayNode shutting down.");
+    if (preload_thread_) {
+      // An engine's initialize() cannot be interrupted, but waits for one can
+      preload_stop_.store(true);
+      for (const auto & name : tts_engines_->names()) {
+        tts_engines_->find(name)->wake();
+      }
+      preload_thread_->join();
+    }
+  }
+
+  // Initialize engines in a separate thread, since loading models can take a while
+  void preload_tts_engines(const std::vector<std::string> & names)
+  {
+    if (names.empty()) {
+      return;
+    }
+    std::vector<std::shared_ptr<audio2_stream::TtsEngineSlot>> slots;
+    for (const auto & name : names) {
+      if (auto slot = tts_engines_->find(name)) {
+        slots.push_back(slot);
+      } else {
+        RCLCPP_WARN(rcl_logger, "Cannot preload text-to-speech engine %s: no such engine",
+          name.c_str());
+      }
+    }
+    preload_thread_ = std::make_unique<std::jthread>([this, slots]() {
+          for (const auto & slot : slots) {
+            if (preload_stop_.load()) {
+              return;
+            }
+            // ensure_ready() logs the result
+            slot->ensure_ready(preload_stop_);
+          }
+        });
   }
 
   void tts_request_callback(const audio2_stream_msgs::msg::TtsRequest::SharedPtr msg)
   {
     RCLCPP_INFO(rcl_logger, "Received TtsRequest message, text: %s",
             msg->text.c_str());
-    std::unique_ptr<TtsSource> tts_source = std::make_unique<TtsSource>(
-            msg->provider.name,
-            msg->text,
-            msg->provider.voice,
-            msg->provider.model,
-            msg->provider.format
-    );
+    std::unique_ptr<TtsSource> tts_source;
+    if (auto slot = tts_engines_->find(msg->provider.name)) {
+      tts_source = std::make_unique<TtsSource>(
+        audio2_stream::TtsParams{msg->text, msg->provider.voice, msg->provider.model,
+          msg->provider.format},
+        slot);
+    } else {
+      // A built-in provider or a template
+      tts_source = std::make_unique<TtsSource>(
+        msg->provider.name,
+        msg->text,
+        msg->provider.voice,
+        msg->provider.model,
+        msg->provider.format
+      );
+    }
 
     RCLCPP_INFO(rcl_logger, "Opening audio device");
 
@@ -495,6 +549,11 @@ public:
   }
 
 private:
+  // Declared before the streams so it is destroyed after them. Streams also hold the engines
+  // they use, so engines outlive the streams regardless.
+  std::unique_ptr<audio2_stream::TtsEngineRegistry> tts_engines_;
+  std::atomic<bool> preload_stop_{false};
+  std::unique_ptr<std::jthread> preload_thread_;
   rclcpp::Subscription<audio2_stream_msgs::msg::PlayFile>::SharedPtr play_file_local_subscriber_;
   rclcpp::Subscription<audio2_stream_msgs::msg::AudioChunk>::SharedPtr chunk_subscriber_;
   rclcpp::Subscription<audio2_stream_msgs::msg::TtsRequest>::SharedPtr tts_request_subscriber_;
