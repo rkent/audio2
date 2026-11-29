@@ -69,27 +69,27 @@ Generated test audio files in WAV format:
 ### Build the Package
 
 ```bash
-docker/run.sh kilted colcon build --packages-select audio2_stream --cmake-args -DCMAKE_BUILD_TYPE=Debug --symlink-install
+docker/run.sh jazzy colcon build --packages-select audio2_stream --cmake-args -DCMAKE_BUILD_TYPE=Debug --symlink-install
 ```
 
 ### Run All Tests
 
 ```bash
 # Run all tests (unit + integration)
-docker/run.sh kilted colcon test --packages-select audio2_stream
+docker/run.sh jazzy colcon test --packages-select audio2_stream
 
 # View results
-docker/run.sh kilted colcon test-result --all
+docker/run.sh jazzy colcon test-result --all
 ```
 
 ### Run Only Integration Tests
 
 ```bash
 # Run integration tests only
-docker/run.sh kilted colcon test --packages-select audio2_stream --ctest-args -R test_audio2_play_node_integration
+docker/run.sh jazzy colcon test --packages-select audio2_stream --ctest-args -R test_audio2_play_node_integration
 
 # View detailed results
-docker/run.sh kilted colcon test-result --verbose
+docker/run.sh jazzy colcon test-result --verbose
 ```
 
 ## Test Results

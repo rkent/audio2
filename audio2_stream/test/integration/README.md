@@ -38,37 +38,37 @@ All tests run inside the Docker container. The integration tests use the ALSA "n
 
 ```bash
 # Build the package with integration tests enabled
-docker/run.sh kilted colcon build --packages-select audio2_stream --cmake-args -DCMAKE_BUILD_TYPE=Debug --symlink-install
+docker/run.sh jazzy colcon build --packages-select audio2_stream --cmake-args -DCMAKE_BUILD_TYPE=Debug --symlink-install
 ```
 
 ### Run All Tests
 
 ```bash
 # Run all tests (unit + integration)
-docker/run.sh kilted colcon test --packages-select audio2_stream
+docker/run.sh jazzy colcon test --packages-select audio2_stream
 
 # View test results
-docker/run.sh kilted colcon test-result --verbose
+docker/run.sh jazzy colcon test-result --verbose
 ```
 
 ### Run Only Integration Tests
 
 ```bash
 # Run only integration tests
-docker/run.sh kilted colcon test --packages-select audio2_stream --pytest-args -k integration
+docker/run.sh jazzy colcon test --packages-select audio2_stream --pytest-args -k integration
 
 # View detailed output
-docker/run.sh kilted colcon test-result --verbose
+docker/run.sh jazzy colcon test-result --verbose
 ```
 
 ### Run Specific Test Cases
 
 ```bash
 # Run a specific test method
-docker/run.sh kilted colcon test --packages-select audio2_stream --pytest-args -k test_tts_request_message_accepted
+docker/run.sh jazzy colcon test --packages-select audio2_stream --pytest-args -k test_tts_request_message_accepted
 
 # Run with verbose output
-docker/run.sh kilted colcon test --packages-select audio2_stream --pytest-args "-v -k integration"
+docker/run.sh jazzy colcon test --packages-select audio2_stream --pytest-args "-v -k integration"
 ```
 
 ## Test Cases
@@ -119,7 +119,7 @@ This creates:
 ### Tests Fail to Find Node
 
 If tests report that `audio2_play_node_test` is not found:
-- Ensure the package is built: `docker/run.sh kilted colcon build --packages-select audio2_stream`
+- Ensure the package is built: `docker/run.sh jazzy colcon build --packages-select audio2_stream`
 - Check that the node is in the install space: `ls install/audio2_stream/lib/audio2_stream/`
 
 ### ALSA Errors
@@ -149,13 +149,13 @@ These tests are designed to run in CI/CD pipelines:
 ```yaml
 # Example GitHub Actions workflow snippet
 - name: Build ROS 2 Packages
-  run: docker/run.sh kilted colcon build --packages-select audio2_stream
+  run: docker/run.sh jazzy colcon build --packages-select audio2_stream
 
 - name: Run Tests
-  run: docker/run.sh kilted colcon test --packages-select audio2_stream
+  run: docker/run.sh jazzy colcon test --packages-select audio2_stream
 
 - name: Show Test Results
-  run: docker/run.sh kilted colcon test-result --verbose
+  run: docker/run.sh jazzy colcon test-result --verbose
   if: always()
 ```
 
@@ -179,8 +179,8 @@ To add new integration tests:
 
 4. Rebuild and run tests:
    ```bash
-   docker/run.sh kilted colcon build --packages-select audio2_stream
-   docker/run.sh kilted colcon test --packages-select audio2_stream
+   docker/run.sh jazzy colcon build --packages-select audio2_stream
+   docker/run.sh jazzy colcon test --packages-select audio2_stream
    ```
 
 ## Coverage Analysis
@@ -189,14 +189,14 @@ To analyze test coverage:
 
 ```bash
 # Build with coverage flags
-docker/run.sh kilted colcon build --packages-select audio2_stream \
+docker/run.sh jazzy colcon build --packages-select audio2_stream \
   --cmake-args -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage"
 
 # Run tests
-docker/run.sh kilted colcon test --packages-select audio2_stream
+docker/run.sh jazzy colcon test --packages-select audio2_stream
 
 # Generate coverage report
-docker/run.sh kilted bash -c "cd build/audio2_stream && gcov *.gcno"
+docker/run.sh jazzy bash -c "cd build/audio2_stream && gcov *.gcno"
 ```
 
 ## Related Documentation
