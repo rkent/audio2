@@ -22,15 +22,20 @@ import subprocess
 import sys
 from typing import List, Tuple
 
+import numpy as np
 import pytest
-from tiny_tts_server.tiny_tts_worker import split_sentences
+from tiny_tts_server.tiny_tts_worker import EDGE_MARGIN_S, split_sentences, trim_silence
 
 PACKAGE_DIR = Path(__file__).resolve().parent.parent
 
 # Runs the worker with tiny_tts_server.engine replaced by a fake, so torch is not needed. The
-# fake "speaks" 10 samples of 0.5 per character of the sentence.
+# fake "speaks" 10 samples of 0.5 per character of the sentence, between LEAD samples of
+# silence before and TRAIL after, as TinyTTS does.
+LEAD = 1000
+TRAIL = 2000
 FAKE_WORKER = """
-import array, sys, types
+import sys, types
+import numpy as np
 import tiny_tts_server
 fake = types.ModuleType('tiny_tts_server.engine')
 fake.SAMPLE_RATE = 44100
@@ -43,7 +48,7 @@ def load_model(checkpoint, cuda):
 def synthesize_pcm(model, text, speaker='MALE', speed=1.0):
     if speaker != 'FEMALE':
         raise ValueError('expected the FEMALE speaker, not ' + speaker)
-    return array.array('f', [0.5] * (10 * len(text))).tobytes()
+    return np.concatenate([np.zeros(LEAD), np.full(10 * len(text), 0.5), np.zeros(TRAIL)])
 fake.resolve_speaker = resolve_speaker
 fake.load_model = load_model
 fake.synthesize_pcm = synthesize_pcm
@@ -51,7 +56,7 @@ sys.modules['tiny_tts_server.engine'] = fake
 tiny_tts_server.engine = fake
 from tiny_tts_server.tiny_tts_worker import main
 main(sys.argv[1:])
-"""
+""".replace('LEAD', str(LEAD)).replace('TRAIL', str(TRAIL))
 
 Frame = Tuple[bytes, bytes]
 
@@ -84,11 +89,26 @@ def test_split_sentences() -> None:
     assert split_sentences(' ... !! ') == []
 
 
+def test_trim_silence() -> None:
+    rate = 1000
+    margin = int(EDGE_MARGIN_S * rate)
+    speech = np.concatenate([np.full(5, 0.3), np.full(3, -0.001), np.full(5, -0.3)])
+    padded = np.concatenate([np.zeros(200), speech, np.zeros(500)])
+    trimmed = trim_silence(padded, rate)
+    # Quiet samples inside the speech stay; the margin is kept on each side
+    assert len(trimmed) == margin + len(speech) + margin
+    assert np.array_equal(trimmed[margin:margin + len(speech)], speech)
+    # Silence shorter than the margin is kept whole, and none is added where there was none
+    assert len(trim_silence(np.concatenate([np.zeros(10), speech]), rate)) == 10 + len(speech)
+    assert len(trim_silence(np.zeros(100), rate)) == 0
+
+
 def test_sentences_sent_as_synthesized() -> None:
     pytest.importorskip('audio2_stream_tts_worker')
     text = 'Hello there. How are you?'
     frames = run_worker(
-        [{'op': 'synthesize', 'id': 1, 'text': text, 'voice': 'female'}], ['--speed', '1.2'])
+        [{'op': 'synthesize', 'id': 1, 'text': text, 'voice': 'female'}],
+        ['--speed', '1.2', '--sentence-pause', '0.1'])
     types = [frame_type for frame_type, _ in frames]
     assert types[0] == b'H'
     assert json.loads(frames[0][1]) == {'protocol': 1, 'voices': ['MALE', 'FEMALE']}
@@ -96,9 +116,15 @@ def test_sentences_sent_as_synthesized() -> None:
     assert json.loads(frames[1][1]) == {
         'id': 1, 'samplerate': 44100, 'channels': 1, 'sample_format': 'f32'}
     audio = [payload for frame_type, payload in frames if frame_type == b'A']
-    # One piece per sentence, each the request id and then float samples
-    assert [len(piece) - 4 for piece in audio] == [
-        4 * 10 * len('Hello there.'), 4 * 10 * len('How are you?')]
+    # Each sentence trimmed to the margin around its speech, with the pause between them;
+    # each piece is the request id and then float samples
+    margin = int(EDGE_MARGIN_S * 44100)
+    pause = int(0.1 * 44100)
+    assert [(len(piece) - 4) // 4 for piece in audio] == [
+        min(LEAD, margin) + 10 * len('Hello there.') + min(TRAIL, margin),
+        pause,
+        min(LEAD, margin) + 10 * len('How are you?') + min(TRAIL, margin)]
+    assert struct.unpack(f'<{pause}f', audio[1][4:]) == (0.0,) * pause
     assert all(struct.unpack('<I', piece[:4])[0] == 1 for piece in audio)
     assert types[-1] == b'E'
     assert json.loads(frames[-1][1]) == {'id': 1, 'error': None}

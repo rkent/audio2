@@ -33,10 +33,13 @@ ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
 
 The node starts the worker on the first such request (or at startup, with
 `-p tts_preload:="['tiny-tts']"`), and it then stays loaded. The text is split into
-sentences, and each sentence plays as soon as it has been synthesized. `provider.voice`
-selects the speaker, as for the server. Unlike the server, the worker needs neither Flask nor
-waitress. Its options (`--checkpoint`, `--speaker`, `--speed`, `--cuda`) can be added as
-`args` in the package's `resource/tiny-tts` registration.
+sentences, and each sentence plays as soon as it has been synthesized. TinyTTS surrounds each
+sentence with silence (about 0.2 s before and 0.4 s after), so the worker trims it and puts a
+fixed pause between sentences instead, close to the pause TinyTTS makes within one text; this
+also starts the speech sooner. `provider.voice` selects the speaker, as for the server. Unlike
+the server, the worker needs neither Flask nor waitress. Its options (`--checkpoint`,
+`--speaker`, `--speed`, `--sentence-pause` in seconds, default 0.2, and `--cuda`) can be added
+as `args` in the package's `resource/tiny-tts` registration.
 
 The HTTP server below remains available, for clients other than `audio2_play_node` or for
 running TinyTTS on another machine (provider `tiny-tts-http`).
