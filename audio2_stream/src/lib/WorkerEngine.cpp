@@ -1,7 +1,7 @@
 #include "WorkerEngine.hpp"
 
 #include <algorithm>
-#include <format>
+#include "format.hpp"
 #include <utility>
 
 #include "nlohmann/json.hpp"
@@ -190,7 +190,8 @@ std::optional<std::string> WorkerEngine::start_worker()
       } else if (auto it = hello.find("error"); it != hello.end() && !it->is_null()) {
         error = it->is_string() ? it->get<std::string>() : it->dump();
       } else if (protocol != PROTOCOL_VERSION) {
-        error = std::format("worker uses protocol {}, not {}", protocol, PROTOCOL_VERSION);
+        error = audio2_stream::format("worker uses protocol {}, not {}", protocol,
+            PROTOCOL_VERSION);
       }
       if (error) {
         stop_worker();
@@ -209,11 +210,11 @@ std::optional<std::string> WorkerEngine::start_worker()
     if (worker_done_.load() && frames_.read_available() == 0) {
       int code = process_->wait();
       stop_worker();
-      return std::format("worker exited (code {}) before it was ready", code);
+      return audio2_stream::format("worker exited (code {}) before it was ready", code);
     }
     if (Clock::now() >= deadline) {
       stop_worker(false);
-      return std::format("worker was not ready within {} s",
+      return audio2_stream::format("worker was not ready within {} s",
                std::chrono::duration_cast<std::chrono::seconds>(timeout).count());
     }
   }
@@ -282,7 +283,7 @@ std::optional<std::string> WorkerEngine::synthesize(
   std::optional<Clock::time_point> cancel_deadline;
   auto cancel = [&]() {
       if (!cancel_deadline) {
-        send(std::format("{{\"op\":\"cancel\",\"id\":{}}}\n", id));
+        send(audio2_stream::format("{{\"op\":\"cancel\",\"id\":{}}}\n", id));
         cancel_deadline = Clock::now() + STOP_TIMEOUT;
       }
     };
@@ -302,7 +303,8 @@ std::optional<std::string> WorkerEngine::synthesize(
       if (worker_done_.load() && frames_.read_available() == 0) {
         int code = process_->wait();
         stop_worker();
-        return error ? error : std::format("worker exited (code {}) during the request", code);
+        return error ? error : audio2_stream::format("worker exited (code {}) during the request",
+            code);
       }
       if (cancel_deadline && Clock::now() >= *cancel_deadline) {
         RCLCPP_WARN(logger_, "Worker %s did not end a cancelled request; restarting it",
@@ -341,7 +343,7 @@ std::optional<std::string> WorkerEngine::synthesize(
       }
       auto json = parse_json(frame->payload);
       if (!json.is_object() || !json.contains("id")) {
-        fail(std::format("worker sent an invalid '{}' frame", frame->type));
+        fail(audio2_stream::format("worker sent an invalid '{}' frame", frame->type));
         continue;
       }
       if (json.value("id", 0u) != id) {

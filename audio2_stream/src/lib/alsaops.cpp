@@ -4,7 +4,7 @@
 #include "rclcpp/rclcpp.hpp"
 
 #include <atomic>
-#include <format>
+#include "format.hpp"
 #include <string>
 #include <optional>
 #include <cstring>
@@ -137,7 +137,7 @@ int alsa_write(
 // We allow either a std::string or a const char* to be passed in as estr
 #define ECALL(func, estr, ...) \
   if ((err = func(__VA_ARGS__)) < 0) { \
-    error_str = std::format("alsa_open error: {} ({})", estr, snd_strerror (err)); \
+    error_str = audio2_stream::format("alsa_open error: {} ({})", estr, snd_strerror (err)); \
     continue; \
   };
 

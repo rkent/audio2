@@ -265,7 +265,8 @@ TEST_F(AudioStreamTest, SndfileFormatMapping)
   EXPECT_EQ(sfg_format_from_sndfile_format(SF_FORMAT_FLAC | SF_FORMAT_PCM_16), SFG_SHORT);
   EXPECT_EQ(sfg_format_from_sndfile_format(SF_FORMAT_OGG | SF_FORMAT_VORBIS), SFG_INT);
   EXPECT_EQ(sfg_format_from_sndfile_format(SF_FORMAT_OGG | SF_FORMAT_OPUS), SFG_INT);
-  EXPECT_EQ(sfg_format_from_sndfile_format(SF_FORMAT_MPEG | SF_FORMAT_MPEG_LAYER_III), SFG_SHORT);
+  EXPECT_EQ(sfg_format_from_sndfile_format(SNDFILE_FORMAT_MPEG | SNDFILE_FORMAT_MPEG_LAYER_III),
+    SFG_SHORT);
   // Apple Lossless: the narrowest type that holds the stored bit depth
   EXPECT_EQ(sfg_format_from_sndfile_format(SF_FORMAT_CAF | SF_FORMAT_ALAC_16), SFG_SHORT);
   EXPECT_EQ(sfg_format_from_sndfile_format(SF_FORMAT_CAF | SF_FORMAT_ALAC_20), SFG_INT);

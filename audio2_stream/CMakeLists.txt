@@ -154,6 +154,11 @@ if(BUILD_TESTING)
   # comment the line when this package is in a git repo and when
   # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
+  # The code is formatted for the uncrustify of newer distros; Humble's older one formats some
+  # constructs the other way, so skip the check there
+  if("$ENV{ROS_DISTRO}" STREQUAL "humble")
+    set(ament_cmake_uncrustify_FOUND TRUE)
+  endif()
   list(APPEND AMENT_LINT_AUTO_FILE_EXCLUDE "include/inja/inja.hpp")
   # cppcheck still reads inja.hpp through #include, and refers to it by a path the exclude
   # above does not match, so also suppress it by pattern (cppcheck-only setting)

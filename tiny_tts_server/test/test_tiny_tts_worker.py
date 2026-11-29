@@ -20,7 +20,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-from typing import List, Tuple
+from typing import IO, List, Tuple
 
 import numpy as np
 import pytest
@@ -61,24 +61,46 @@ main(sys.argv[1:])
 Frame = Tuple[bytes, bytes]
 
 
-def read_frames(output: bytes) -> List[Frame]:
-    frames = []
-    offset = 0
-    while offset < len(output):
-        frame_type = output[offset:offset + 1]
-        (length,) = struct.unpack('<I', output[offset + 1:offset + 5])
-        frames.append((frame_type, output[offset + 5:offset + 5 + length]))
-        offset += 5 + length
-    return frames
+def read_exact(stream: IO[bytes], size: int) -> bytes:
+    data = b''
+    while len(data) < size:
+        chunk = stream.read(size - len(data))
+        if not chunk:
+            raise EOFError('the worker closed its stdout')
+        data += chunk
+    return data
+
+
+def read_frame(stream: IO[bytes]) -> Frame:
+    header = read_exact(stream, 5)
+    (length,) = struct.unpack('<I', header[1:])
+    return header[:1], read_exact(stream, length)
 
 
 def run_worker(requests: List[dict], args: List[str]) -> List[Frame]:
     env = dict(os.environ)
     env['PYTHONPATH'] = str(PACKAGE_DIR) + os.pathsep + env.get('PYTHONPATH', '')
-    stdin = ''.join(json.dumps(request) + '\n' for request in requests)
-    result = subprocess.run([sys.executable, '-c', FAKE_WORKER, *args], input=stdin.encode(),
-                            stdout=subprocess.PIPE, env=env, timeout=30, check=True)
-    return read_frames(result.stdout)
+    worker = subprocess.Popen([sys.executable, '-c', FAKE_WORKER, *args],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+    assert worker.stdin is not None and worker.stdout is not None
+    try:
+        for request in requests:
+            worker.stdin.write((json.dumps(request) + '\n').encode())
+        worker.stdin.flush()
+        # stdin stays open until every request has ended: the worker takes its closing to
+        # mean the node is done, and cancels the request it is working on
+        frames = []
+        ends = 0
+        while ends < len(requests):
+            frames.append(read_frame(worker.stdout))
+            ends += frames[-1][0] == b'E'
+        worker.stdin.close()
+        assert worker.wait(timeout=30) == 0
+        return frames
+    finally:
+        if worker.poll() is None:
+            worker.kill()
+            worker.wait()
 
 
 def test_split_sentences() -> None:

@@ -9,7 +9,9 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
+#include <version>
 
 #include "audio2_stream/TtsEngine.hpp"
 #include "audio2_stream/visibility_control.hpp"
@@ -17,6 +19,37 @@
 
 namespace audio2_stream
 {
+
+namespace detail
+{
+
+// A shared_ptr that threads load and store atomically: std::atomic<std::shared_ptr> where the
+// standard library has it; otherwise (GCC 11, Ubuntu 22.04) the older atomic functions for
+// shared_ptr, which C++20 deprecates.
+template<typename T>
+class AtomicSharedPtr
+{
+public:
+  AtomicSharedPtr() = default;
+  explicit AtomicSharedPtr(std::shared_ptr<T> value)
+  : ptr_(std::move(value)) {}
+
+#ifdef __cpp_lib_atomic_shared_ptr
+  std::shared_ptr<T> load() const {return ptr_.load();}
+  void store(std::shared_ptr<T> value) {ptr_.store(std::move(value));}
+
+private:
+  std::atomic<std::shared_ptr<T>> ptr_;
+#else
+  std::shared_ptr<T> load() const {return std::atomic_load(&ptr_);}
+  void store(std::shared_ptr<T> value) {std::atomic_store(&ptr_, std::move(value));}
+
+private:
+  std::shared_ptr<T> ptr_;
+#endif
+};
+
+}  // namespace detail
 
 // One engine of the registry: the engine, whether it has been initialized, and whether a
 // stream is using it. Shared by the registry and the streams using the engine, so an engine
@@ -97,7 +130,7 @@ private:
   std::chrono::steady_clock::duration retry_interval_{};
   std::atomic<uint8_t> state_{EMPTY};
   // Error of the last failed initialization, or why the engine could not be created
-  std::atomic<std::shared_ptr<const std::string>> error_;
+  detail::AtomicSharedPtr<const std::string> error_;
   // When initialization last failed, as steady_clock nanoseconds since its epoch
   std::atomic<int64_t> failed_at_ns_{0};
   // A stream is using the engine (only for engines that are not thread-safe)

@@ -14,6 +14,11 @@
 #include <string>
 #include "boost/lockfree/spsc_queue.hpp"
 
+// MP3, added in libsndfile 1.1.0. These are its values, so this builds against older
+// versions (Ubuntu 22.04 has 1.0.31), which never report them.
+constexpr int SNDFILE_FORMAT_MPEG = 0x230000;  // SF_FORMAT_MPEG
+constexpr int SNDFILE_FORMAT_MPEG_LAYER_III = 0x0082;  // SF_FORMAT_MPEG_LAYER_III
+
 /**
  * Convert sndfile format to human-readable string.
  * \param format The sndfile format integer.

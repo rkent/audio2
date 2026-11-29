@@ -5,7 +5,7 @@
 #include <iterator>
 #include <fstream>
 #include <cstdio>
-#include <format>
+#include "format.hpp"
 #include <audio2_stream/IAudioDeviceProxy.hpp>
 #include <audio2_stream/AudioStream.hpp>
 
@@ -891,7 +891,8 @@ std::optional<std::string> AudioStream::set_source_format(int samplerate, int ch
 {
   if (parms_fixed()) {
     if (samplerate != samplerate_ || channels != channels_) {
-      return std::format("source format {} Hz, {} channels differs from the stream's {} Hz, "
+      return audio2_stream::format(
+        "source format {} Hz, {} channels differs from the stream's {} Hz, "
                "{} channels", samplerate, channels, samplerate_, channels_);
     }
     return std::nullopt;
@@ -902,7 +903,8 @@ std::optional<std::string> AudioStream::set_source_format(int samplerate, int ch
     source_->are_parms_bound_ = true;
   }
   if (auto fix_result = fix_parms()) {
-    return std::format("cannot play {} Hz, {} channels: {}", samplerate, channels, *fix_result);
+    return audio2_stream::format("cannot play {} Hz, {} channels: {}", samplerate, channels,
+      *fix_result);
   }
   return std::nullopt;
 }
@@ -916,9 +918,11 @@ std::optional<std::string> AudioStream::push_source_chunk(
     sample_size_from_sfg_format(w_format));
   int samples_converted = convert_types(r_format, w_format, data, w_buffer.data(), samples);
   if (samples_converted < 0) {
-    return std::format("Error converting audio data for streaming: {}", samples_converted);
+    return audio2_stream::format("Error converting audio data for streaming: {}",
+      samples_converted);
   } else if (samples_converted != samples) {
-    return std::format("Mismatch in converted samples count: expected {}, got {}", samples,
+    return audio2_stream::format("Mismatch in converted samples count: expected {}, got {}",
+      samples,
       samples_converted);
   }
 

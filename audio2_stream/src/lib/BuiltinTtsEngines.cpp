@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <format>
+#include "format.hpp"
 #include <thread>
 #include <utility>
 
@@ -133,7 +133,8 @@ bool WavStreamParser::parse_header()
       } else if (tag == 3 && bits == 32) {
         sample_format = TtsSampleFormat::F32;
       } else {
-        return fail(std::format("unsupported WAV sample format (format {}, {} bits)", tag, bits));
+        return fail(audio2_stream::format("unsupported WAV sample format (format {}, {} bits)", tag,
+            bits));
       }
       if (channels == 0) {
         return fail("WAV file has no channels");
@@ -275,7 +276,7 @@ std::optional<std::string> EspeakEngine::synthesize(
       return std::nullopt;
     }
     if (exit_code != 0) {
-      return std::format("{} failed with code {}", program, exit_code.value_or(-1));
+      return audio2_stream::format("{} failed with code {}", program, exit_code.value_or(-1));
     }
     if (!parser.has_format()) {
       return program + " produced no audio";
@@ -351,7 +352,7 @@ std::optional<std::string> PiperEngine::synthesize(
     return std::nullopt;
   }
   if (exit_code != 0) {
-    return std::format("piper failed with code {}", exit_code.value_or(-1));
+    return audio2_stream::format("piper failed with code {}", exit_code.value_or(-1));
   }
   if (!any_audio) {
     return std::string("piper produced no audio");
@@ -516,7 +517,7 @@ std::optional<std::string> HttpTemplateEngine::synthesize(
     return std::string("CURL error: ") + curl_easy_strerror(res);
   }
   if (http_code != 200) {
-    return std::format("HTTP error code: {}", http_code);
+    return audio2_stream::format("HTTP error code: {}", http_code);
   }
   if (reply.empty()) {
     return std::string("No audio data received");
