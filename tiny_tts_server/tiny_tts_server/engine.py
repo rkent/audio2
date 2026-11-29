@@ -46,12 +46,45 @@ def vendored_checkpoint() -> Optional[str]:
     return str(checkpoint) if checkpoint.is_file() else None
 
 
+def check_checkpoint(model: TinyTTS, checkpoint_path: str) -> None:
+    """
+    Raise ValueError unless the checkpoint holds every weight of the model, in its shape.
+
+    TinyTTS loads a checkpoint leniently: weights that are missing or the wrong shape are
+    skipped with a printed warning, and left random. A checkpoint for another version of the
+    model then loads "successfully" and produces noise.
+    """
+    state = torch.load(checkpoint_path, map_location='cpu')['model']
+    weights = {key[7:] if key.startswith('module.') else key: value
+               for key, value in state.items()}
+    model_state = model.model.state_dict()
+
+    def fits(key: str, shape: torch.Size) -> bool:
+        if key in weights:
+            return weights[key].shape == shape
+        # After loading, TinyTTS folds each weight-normalized layer's weight_g and weight_v
+        # into one weight, the shape of weight_v
+        if key.endswith('.weight'):
+            stem = key[:-len('weight')]
+            return (stem + 'weight_g' in weights and stem + 'weight_v' in weights and
+                    weights[stem + 'weight_v'].shape == shape)
+        return False
+
+    wrong = [key for key, value in model_state.items() if not fits(key, value.shape)]
+    if wrong:
+        raise ValueError(
+            f'Checkpoint {checkpoint_path} does not fit this TinyTTS model: {len(wrong)} of '
+            f'{len(model_state)} weights are missing or the wrong shape (the first is '
+            f"'{wrong[0]}'). It is probably for another version of TinyTTS.")
+
+
 def load_model(checkpoint: Optional[str] = None, cuda: bool = False) -> TinyTTS:
     """
     Load the TinyTTS model.
 
     Without a checkpoint, uses the one installed by tiny_tts_vendor; failing that, TinyTTS
-    downloads it from Hugging Face. CUDA is used if requested and available.
+    downloads it from Hugging Face. CUDA is used if requested and available. Raises ValueError
+    if the checkpoint does not fit the model.
     """
     if cuda and torch.cuda.is_available():
         device = 'cuda'
@@ -63,6 +96,8 @@ def load_model(checkpoint: Optional[str] = None, cuda: bool = False) -> TinyTTS:
     _LOGGER.info('Loading TinyTTS model (device=%s, checkpoint=%s)', device,
                  checkpoint_path or 'auto')
     model = TinyTTS(checkpoint_path=checkpoint_path, device=device)
+    if checkpoint_path:
+        check_checkpoint(model, checkpoint_path)
     _LOGGER.info('TinyTTS model loaded')
     return model
 

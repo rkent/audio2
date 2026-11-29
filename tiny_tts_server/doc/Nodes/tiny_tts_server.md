@@ -11,8 +11,14 @@ The HTTP API is compatible with the OpenAI text-to-speech protocol used by the
 `audio2_play_node` in `audio2_stream`.
 
 TinyTTS and its `G.pth` model checkpoint are provided by the `tiny_tts_vendor` package,
-which installs them from a pinned upstream commit. TinyTTS's own Python dependencies
-(torch, g2p-en, transformers and others) are installed with pip.
+which installs TinyTTS from a pinned upstream commit and the checkpoint from a pinned
+Hugging Face revision. TinyTTS's own Python dependencies (torch, g2p-en, transformers and
+others) are installed with pip.
+
+A checkpoint must be for the same version of the model as the TinyTTS code. TinyTTS itself
+loads one that is not by skipping the weights that do not fit, and then produces noise, so
+the server and the worker check the checkpoint when they load it and fail with an error
+instead.
 
 ## Worker: provider `tiny-tts`
 

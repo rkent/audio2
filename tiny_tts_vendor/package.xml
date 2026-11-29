@@ -5,8 +5,9 @@
   <version>0.1.0</version>
   <description>
     Vendor package for TinyTTS (https://github.com/tronghieuit/tiny-tts), an ultra-lightweight
-    English text-to-speech engine. Installs the tiny_tts Python package and its G.pth model
-    checkpoint from a pinned upstream commit.
+    English text-to-speech engine. Installs the tiny_tts Python package from a pinned upstream
+    commit, and its G.pth model checkpoint from a pinned Hugging Face revision
+    (backtracking/tiny-tts).
   </description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>Apache-2.0</license>
