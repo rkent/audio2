@@ -12,12 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from pathlib import Path
+
 from ament_mypy.main import main
 import pytest
+
+# ament_mypy's default configuration, with torch left unanalyzed (see the file)
+CONFIG = Path(__file__).parent / 'mypy.ini'
 
 
 @pytest.mark.linter
 @pytest.mark.mypy
 def test_mypy() -> None:
-    rc = main(argv=[])
+    rc = main(argv=['--config', str(CONFIG)])
     assert rc == 0, 'Found type errors'

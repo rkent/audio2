@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tests of tiny_tts_server.engine with the real model; skipped where torch is not installed."""
+"""Tests of tiny_tts_server.engine with the real model; skipped where TinyTTS cannot run."""
 
 import importlib.util
 from pathlib import Path
@@ -20,10 +20,14 @@ from typing import Any
 
 import pytest
 
-# Checked without importing torch, which is slow; a module-level skip would also stop pytest
+# TinyTTS's run-time dependencies, installed with pip rather than declared in package.xml
+TINY_TTS_DEPENDENCIES = ['torch', 'g2p_en', 'transformers', 'numba', 'soundfile',
+                         'huggingface_hub']
+_missing = [name for name in TINY_TTS_DEPENDENCIES if importlib.util.find_spec(name) is None]
+
+# Checked without importing them, which is slow; a module-level skip would also stop pytest
 # collecting the other test files
-pytestmark = pytest.mark.skipif(importlib.util.find_spec('torch') is None,
-                                reason='torch is not installed')
+pytestmark = pytest.mark.skipif(bool(_missing), reason=f'not installed: {", ".join(_missing)}')
 
 
 @pytest.fixture(scope='module')
