@@ -101,7 +101,9 @@ def ros_main(args: Any = None) -> None:
 
         logging.basicConfig(level=logging.DEBUG if debug else logging.INFO)
         # Hugging Face's HTTP client logs every request of a model download at INFO
-        logging.getLogger('httpx').setLevel(logging.WARNING)
+        # (httpx2 from huggingface_hub 2, httpx before it)
+        for name in ('httpx', 'httpx2'):
+            logging.getLogger(name).setLevel(logging.WARNING)
         node.get_logger().info(f'Loading KittenTTS model {model}')
         engine = KittenEngine(model, voice=voice, speed=speed, backend=backend,
                               cache_dir=cache_dir)

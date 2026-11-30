@@ -72,7 +72,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format='kitten_tts_worker: %(message)s')
     # Hugging Face's HTTP client logs every request of a model download at INFO
-    logging.getLogger('httpx').setLevel(logging.WARNING)
+    # (httpx2 from huggingface_hub 2, httpx before it)
+    for name in ('httpx', 'httpx2'):
+        logging.getLogger(name).setLevel(logging.WARNING)
     serve(lambda: KittenTtsWorkerEngine(options))
 
 
