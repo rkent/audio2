@@ -147,8 +147,11 @@ public:
   // ament index resource type under which packages register text-to-speech workers
   // (doc/tts_worker_protocol.md)
   static constexpr const char * WORKER_RESOURCE_TYPE = "audio2_stream_tts_workers";
+  // Provider used when a request names none. It is not built in: the espeak_tts_worker package
+  // registers a worker of that name.
+  static constexpr const char * DEFAULT_PROVIDER = "espeak";
 
-  // Construct every engine, in order of precedence: the built-in espeak and piper, pluginlib
+  // Construct every engine, in order of precedence: the built-in piper, pluginlib
   // plugins of audio2_stream::TtsEngine, registered workers, and the HTTP templates installed
   // in templates/tts. A name taken by an earlier source is not replaced by a later one.
   // Engines are initialized later, on first use.
@@ -160,7 +163,8 @@ public:
     rclcpp::Node & node, std::map<std::string, TtsEngineSlot::EnginePtr> engines,
     std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
 
-  // The engine for a provider name (espeak for an empty name), or nullptr if there is none
+  // The engine for a provider name (DEFAULT_PROVIDER for an empty name), or nullptr if there
+  // is none
   std::shared_ptr<TtsEngineSlot> find(const std::string & provider) const;
   std::vector<std::string> names() const;
 

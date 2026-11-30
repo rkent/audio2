@@ -1,0 +1,2 @@
+# espeak-ng is preferred over espeak (from package.xml) by the worker
+espeak-ng

@@ -1,5 +1,3 @@
-# espeak-ng is preferred over espeak (from package.xml) by the built-in espeak engine
-espeak-ng
 libasound2-dev
 # aplay -L, to list ALSA devices; sndfile-info etc. for inspecting audio files
 alsa-utils

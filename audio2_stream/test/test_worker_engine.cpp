@@ -280,7 +280,7 @@ TEST_F(WorkerEngineTest, RegistryFindsRegisteredWorkers)
   std::ofstream(index / "fake-worker") << nlohmann::json{
     {"executable", PYTHON_EXECUTABLE}, {"args", {FAKE_TTS_WORKER}}}.dump();
   std::ofstream(index / "broken-worker") << R"({"executable": "lib/none/missing"})";
-  std::ofstream(index / "espeak") << R"({"executable": "lib/none/missing"})";
+  std::ofstream(index / "piper") << R"({"executable": "lib/none/missing"})";
 
   const char * old_path = std::getenv("AMENT_PREFIX_PATH");
   std::string saved = old_path ? old_path : "";
@@ -294,11 +294,11 @@ TEST_F(WorkerEngineTest, RegistryFindsRegisteredWorkers)
   set_env("AMENT_PREFIX_PATH", saved);
 
   std::atomic<bool> stop{false};
-  // The worker registered as espeak, whose program does not exist, must not replace the
-  // built-in espeak, which needs no initialization
-  auto espeak = registry->find("espeak");
-  ASSERT_NE(espeak, nullptr);
-  EXPECT_EQ(espeak->ensure_ready(stop), std::nullopt) << "built-in names take precedence";
+  // The worker registered as piper, whose program does not exist, must not replace the
+  // built-in piper, which needs no initialization
+  auto piper = registry->find("piper");
+  ASSERT_NE(piper, nullptr);
+  EXPECT_EQ(piper->ensure_ready(stop), std::nullopt) << "built-in names take precedence";
   auto broken = registry->find("broken-worker");
   ASSERT_NE(broken, nullptr);
   auto broken_error = broken->ensure_ready(stop);

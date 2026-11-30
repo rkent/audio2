@@ -7,7 +7,6 @@ import json
 import math
 import os
 from pathlib import Path
-import shutil
 import struct
 import sys
 import tempfile
@@ -223,20 +222,6 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         return server
 
     @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
-    @unittest.skipUnless(shutil.which('espeak-ng') or shutil.which('espeak'),
-                         'espeak is not installed')
-    def test_tts_espeak_plays(self, proc_output, node_under_test):
-        """Test that an espeak request plays at espeak's format and the source finishes."""
-        self.publish_tts('espeak', 'Testing espeak')
-        # espeak writes 22050 Hz mono, a format no other test uses
-        proc_output.assertWaitFor(
-            'DeviceTerminal::open called with params: device=null, channels=1, samplerate=22050',
-            process=node_under_test, timeout=10, stream='stdout')
-        # The node destroys the stream once it has finished playing
-        proc_output.assertWaitFor('called for tts request with text Testing espeak...',
-                                  process=node_under_test, timeout=15, stream='stdout')
-
-    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
     def test_tts_template_sends_request_and_plays(self, proc_output, node_under_test):
         """Test that a template provider posts the escaped request and plays the reply."""
         server = self.start_fake_server(200, make_wav_chunk(32000, 2, 3200))
@@ -294,7 +279,7 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
 
     def test_tts_empty_text_rejected(self, proc_output, node_under_test):
         """Test that a request with no text is rejected."""
-        self.publish_tts('espeak', '')
+        self.publish_tts('tone', '')
         proc_output.assertWaitFor('TTS text cannot be empty', process=node_under_test,
                                   timeout=10)
 

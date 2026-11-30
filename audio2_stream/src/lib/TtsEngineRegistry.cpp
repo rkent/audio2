@@ -168,7 +168,7 @@ TtsEngineSlot::Use::~Use()
 
 bool TtsEngineRegistry::is_builtin(const std::string & provider)
 {
-  return provider.empty() || provider == "espeak" || provider == "piper";
+  return provider.empty() || provider == "piper";
 }
 
 bool TtsEngineRegistry::is_valid_name(const std::string & provider)
@@ -268,7 +268,6 @@ TtsEngineRegistry::TtsEngineRegistry(
   auto engine = [](TtsEngine * e) {
       return TtsEngineSlot::EnginePtr(e, [](TtsEngine * p) {delete p;});
     };
-  add_engine("espeak", engine(new EspeakEngine()), node, retry_interval, nullptr);
   add_engine("piper", engine(new PiperEngine()), node, retry_interval, nullptr);
   load_plugins(node, retry_interval);
   load_workers(node, retry_interval);
@@ -381,8 +380,8 @@ void TtsEngineRegistry::load_workers(
 
 std::shared_ptr<TtsEngineSlot> TtsEngineRegistry::find(const std::string & provider) const
 {
-  // No name means espeak, which is always installed with audio2_stream
-  auto it = slots_.find(provider.empty() ? std::string("espeak") : provider);
+  // No name means the default provider, if a package (espeak_tts_worker) provides it
+  auto it = slots_.find(provider.empty() ? std::string(DEFAULT_PROVIDER) : provider);
   return it == slots_.end() ? nullptr : it->second;
 }
 

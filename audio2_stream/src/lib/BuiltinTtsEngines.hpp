@@ -3,7 +3,8 @@
 
 // Internal to the audio2_stream library; not installed.
 //
-// The text-to-speech providers built into audio2_stream: espeak, piper, and HTTP templates.
+// The text-to-speech providers built into audio2_stream: piper and HTTP templates. (espeak is
+// a worker, in the espeak_tts_worker package.)
 
 #include <atomic>
 #include <cstddef>
@@ -19,39 +20,6 @@
 
 namespace audio2_stream
 {
-
-// Parses a WAV file as it arrives, in pieces of any size, passing on its format and then its
-// audio in whole frames. Handles PCM (16 or 32 bits), 32-bit float, and the extensible forms
-// of both, which covers what speech programs write.
-class AUDIO2_STREAM_PUBLIC WavStreamParser
-{
-public:
-  WavStreamParser(TtsEngine::FormatCallback on_format, TtsEngine::AudioCallback on_audio);
-
-  // Returns false once parsing has stopped: a callback returned false, or the data is not a
-  // WAV file this can read (error() then says why)
-  bool feed(const uint8_t * data, std::size_t size);
-  const std::optional<std::string> & error() const {return error_;}
-  bool has_format() const {return frame_bytes_ > 0;}
-
-private:
-  bool parse_header();
-  bool fail(std::string message);
-  bool emit(const uint8_t * data, std::size_t size);
-
-  TtsEngine::FormatCallback on_format_;
-  TtsEngine::AudioCallback on_audio_;
-  std::optional<std::string> error_;
-  bool stopped_ = false;
-  // Bytes before the audio, kept until the header has been parsed
-  std::vector<uint8_t> header_;
-  std::optional<TtsAudioFormat> format_;
-  std::size_t frame_bytes_ = 0;
-  // Audio bytes still to come, if the header says
-  std::optional<uint64_t> data_remaining_;
-  // Part of a frame, kept until the rest arrives
-  std::vector<uint8_t> partial_;
-};
 
 // Runs a program with input on its stdin, passing its stdout to on_output as it arrives, until
 // the program exits, on_output returns false, or stop is set. Then the program is terminated if
@@ -77,22 +45,6 @@ public:
 
 protected:
   std::atomic<uint32_t> wake_seq_{0};
-};
-
-// espeak-ng (or espeak), which writes a WAV file to stdout as it speaks
-class AUDIO2_STREAM_PUBLIC EspeakEngine : public ProgramEngine
-{
-public:
-  // programs are tried in order until one starts
-  explicit EspeakEngine(std::vector<std::string> programs = {"espeak-ng", "espeak"});
-
-  std::optional<std::string> initialize(rclcpp::Node & node, const std::string & name) override;
-  std::optional<std::string> synthesize(
-    const TtsParams & params, const FormatCallback & on_format,
-    const AudioCallback & on_audio, const std::atomic<bool> & stop) override;
-
-private:
-  std::vector<std::string> programs_;
 };
 
 // piper, which writes 16-bit mono audio to stdout as it speaks, at a rate set by the voice

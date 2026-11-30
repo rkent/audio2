@@ -375,9 +375,10 @@ TEST_F(TtsEngineTest, BuiltinAndInvalidNamesIgnored)
     engines[name] = TtsEngineSlot::EnginePtr(new FakeEngine(), [](TtsEngine * e) {delete e;});
   }
   TtsEngineRegistry registry(*node_, std::move(engines));
-  EXPECT_EQ(registry.names(), std::vector<std::string>{"ok-name_2"});
-  EXPECT_EQ(registry.find("espeak"), nullptr);
-  EXPECT_EQ(registry.find(""), nullptr);
+  // espeak is not built in (espeak_tts_worker provides it), so an engine may take the name
+  EXPECT_EQ(registry.names(), (std::vector<std::string>{"espeak", "ok-name_2"}));
+  ASSERT_NE(registry.find("espeak"), nullptr);
+  EXPECT_EQ(registry.find(""), registry.find("espeak")) << "no name means espeak";
   EXPECT_EQ(registry.find("missing"), nullptr);
 }
 

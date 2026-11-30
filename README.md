@@ -10,6 +10,7 @@ Audio transport and processing for ROS2
 | [`audio2_samples`](audio2_samples/README.md) | Short public domain (CC0) audio files in many formats and sample rates, for tests and demos |
 | `alsa_gain` | Node that sets the gain of audio sources and sinks through ALSA mixer controls (Linux) |
 | `alsa_gain_msgs` | Messages for `alsa_gain` |
+| [`espeak_tts_worker`](espeak_tts_worker/README.md) | espeak-ng (or espeak) text-to-speech as a worker that `audio2_play_node` runs itself: provider `espeak`, also used when a request names no provider |
 | `piper_tts_server` | HTTP text-to-speech server using [Piper](https://github.com/rhasspy/piper); `audio2_stream` reaches it through its `piper-http` TTS template |
 | `tiny_tts_server` | TinyTTS text-to-speech: a worker that `audio2_play_node` runs itself (provider `tiny-tts`), and an OpenAI-compatible HTTP server that `audio2_stream` reaches through its `tiny-tts-http` template |
 | `tiny_tts_vendor` | Vendor package that installs [TinyTTS](https://github.com/tronghieuit/tiny-tts) from a pinned upstream commit, and its model checkpoint from a pinned Hugging Face revision, for `tiny_tts_server` |

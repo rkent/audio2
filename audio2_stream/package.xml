@@ -19,7 +19,6 @@
   <depend>curl</depend>
   <depend>nlohmann-json-dev</depend>
   <depend>pluginlib</depend>
-  <exec_depend>espeak</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <test_depend>ament_lint_auto</test_depend>

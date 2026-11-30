@@ -222,7 +222,7 @@ if(BUILD_TESTING)
     ${audio2_stream_msgs_TARGETS}
   )
 
-  # Built-in text-to-speech engines: espeak, piper (against a fake), templates
+  # Built-in text-to-speech engines: piper (against a fake), templates
   ament_add_gtest(test_builtin_tts_engines
     test/test_builtin_tts_engines.cpp
     TIMEOUT 60

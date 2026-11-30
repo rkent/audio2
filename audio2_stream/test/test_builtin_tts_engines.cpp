@@ -1,4 +1,4 @@
-// Tests of the built-in text-to-speech engines (espeak, piper, templates) and their helpers
+// Tests of the built-in text-to-speech engines (piper, templates) and their helpers
 
 #include <gtest/gtest.h>
 
@@ -15,13 +15,11 @@
 #include "audio2_stream/TtsEngineRegistry.hpp"
 #include "BuiltinTtsEngines.hpp"
 
-using audio2_stream::EspeakEngine;
 using audio2_stream::PiperEngine;
 using audio2_stream::TtsAudioFormat;
 using audio2_stream::TtsEngineRegistry;
 using audio2_stream::TtsParams;
 using audio2_stream::TtsSampleFormat;
-using audio2_stream::WavStreamParser;
 using namespace std::chrono_literals;
 
 namespace
@@ -46,10 +44,8 @@ void put_id(std::vector<uint8_t> & out, const char * id)
 }
 
 // A WAV file of the given 16-bit samples, with an odd-sized chunk before the audio (which must
-// be skipped, with its padding byte) and data_size in place of the true audio size if set
-std::vector<uint8_t> make_wav(
-  const std::vector<int16_t> & samples, int samplerate, int channels,
-  std::optional<uint32_t> data_size = std::nullopt)
+// be skipped, with its padding byte)
+std::vector<uint8_t> make_wav(const std::vector<int16_t> & samples, int samplerate, int channels)
 {
   std::vector<uint8_t> wav;
   put_id(wav, "RIFF");
@@ -67,7 +63,7 @@ std::vector<uint8_t> make_wav(
   put16(wav, channels * 2);
   put16(wav, 16);
   put_id(wav, "data");
-  put32(wav, data_size.value_or(static_cast<uint32_t>(samples.size() * 2)));
+  put32(wav, static_cast<uint32_t>(samples.size() * 2));
   for (int16_t sample : samples) {
     put16(wav, static_cast<uint16_t>(sample));
   }
@@ -119,89 +115,6 @@ struct Collected
 };
 
 }  // namespace
-
-TEST(WavStreamParser, ParsesByteByByte)
-{
-  auto samples = ramp(1001 * 2);
-  auto wav = make_wav(samples, 22050, 2);
-  Collected got;
-  WavStreamParser parser(got.on_format(), got.on_audio());
-  for (uint8_t byte : wav) {
-    ASSERT_TRUE(parser.feed(&byte, 1)) << *parser.error();
-  }
-  ASSERT_TRUE(got.format);
-  EXPECT_EQ(got.format->samplerate, 22050);
-  EXPECT_EQ(got.format->channels, 2);
-  EXPECT_EQ(got.format->sample_format, TtsSampleFormat::S16);
-  EXPECT_EQ(got.frames, 1001u);
-  EXPECT_EQ(got.samples16(), samples);
-}
-
-TEST(WavStreamParser, ParsesInOddPieces)
-{
-  auto samples = ramp(5000);
-  auto wav = make_wav(samples, 16000, 1);
-  Collected got;
-  WavStreamParser parser(got.on_format(), got.on_audio());
-  std::size_t offset = 0;
-  for (std::size_t piece = 1; offset < wav.size(); piece = piece * 3 + 1) {
-    std::size_t size = std::min(piece, wav.size() - offset);
-    ASSERT_TRUE(parser.feed(wav.data() + offset, size)) << *parser.error();
-    offset += size;
-  }
-  EXPECT_EQ(got.samples16(), samples);
-}
-
-TEST(WavStreamParser, StopsAtTheDataSize)
-{
-  auto samples = ramp(100);
-  auto wav = make_wav(samples, 16000, 1);
-  // A chunk after the audio must not be played as audio
-  put_id(wav, "LIST");
-  put32(wav, 4);
-  put32(wav, 0x12345678);
-  Collected got;
-  WavStreamParser parser(got.on_format(), got.on_audio());
-  ASSERT_TRUE(parser.feed(wav.data(), wav.size()));
-  EXPECT_EQ(got.samples16(), samples);
-}
-
-TEST(WavStreamParser, PlaceholderSizeMeansUntilTheEnd)
-{
-  // What espeak writes to a pipe, where it cannot know the length
-  auto samples = ramp(300);
-  auto wav = make_wav(samples, 22050, 1, 0x7ffff000);
-  Collected got;
-  WavStreamParser parser(got.on_format(), got.on_audio());
-  ASSERT_TRUE(parser.feed(wav.data(), wav.size()));
-  EXPECT_EQ(got.samples16(), samples);
-}
-
-TEST(WavStreamParser, RejectsOtherFiles)
-{
-  std::string text = "this is not a sound file at all";
-  Collected got;
-  WavStreamParser parser(got.on_format(), got.on_audio());
-  EXPECT_FALSE(parser.feed(reinterpret_cast<const uint8_t *>(text.data()), text.size()));
-  ASSERT_TRUE(parser.error());
-  EXPECT_FALSE(got.format);
-}
-
-TEST(WavStreamParser, StopsWhenAudioRefused)
-{
-  auto wav = make_wav(ramp(1000), 16000, 1);
-  int calls = 0;
-  WavStreamParser parser([](const TtsAudioFormat &) {return true;},
-    [&](const void *, std::size_t) {return ++calls < 2;});
-  // Byte by byte, so audio arrives in many calls
-  bool going = true;
-  for (std::size_t i = 0; i < wav.size() && going; i++) {
-    going = parser.feed(&wav[i], 1);
-  }
-  EXPECT_FALSE(going);
-  EXPECT_EQ(calls, 2);
-  EXPECT_FALSE(parser.error()) << "refusing audio is not an error";
-}
 
 TEST(DecodeSoundFile, DecodesToFloat)
 {
@@ -310,33 +223,6 @@ TEST(PiperEngine, StopEndsTheProgram)
   EXPECT_EQ(got.frames, 0u);
 }
 
-TEST(EspeakEngine, MissingProgramReported)
-{
-  EspeakEngine espeak({"audio2_stream_no_such_espeak"});
-  Collected got;
-  std::atomic<bool> stop{false};
-  auto error = espeak.synthesize({"hello", "", "", ""}, got.on_format(), got.on_audio(), stop);
-  ASSERT_TRUE(error);
-  EXPECT_NE(error->find("could be run"), std::string::npos) << *error;
-}
-
-TEST(EspeakEngine, SpeaksIfInstalled)
-{
-  EspeakEngine espeak;
-  Collected got;
-  std::atomic<bool> stop{false};
-  auto error = espeak.synthesize({"hello from the test", "", "", ""}, got.on_format(),
-      got.on_audio(), stop);
-  if (error && error->find("could be run") != std::string::npos) {
-    GTEST_SKIP() << "espeak is not installed";
-  }
-  EXPECT_EQ(error, std::nullopt) << *error;
-  ASSERT_TRUE(got.format);
-  EXPECT_EQ(got.format->samplerate, 22050);
-  EXPECT_EQ(got.format->channels, 1);
-  EXPECT_GT(got.frames, 22050u / 2) << "about a second of speech";
-}
-
 TEST(TtsEngineRegistry, BuiltinsAndTemplatesRegistered)
 {
   if (!rclcpp::ok()) {
@@ -344,9 +230,8 @@ TEST(TtsEngineRegistry, BuiltinsAndTemplatesRegistered)
   }
   auto node = std::make_shared<rclcpp::Node>("builtin_engines_test");
   TtsEngineRegistry registry(*node);
-  auto espeak = registry.find("espeak");
-  ASSERT_NE(espeak, nullptr);
-  EXPECT_EQ(registry.find(""), espeak) << "no name means espeak";
+  // espeak is a worker, registered only if espeak_tts_worker is installed
+  EXPECT_EQ(registry.find(""), registry.find("espeak")) << "no name means espeak";
   EXPECT_NE(registry.find("piper"), nullptr);
   EXPECT_NE(registry.find("tiny-tts-http"), nullptr) << "installed template";
   EXPECT_NE(registry.find("tone"), nullptr) << "plugins are still found";
