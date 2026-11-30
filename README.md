@@ -13,6 +13,7 @@ Audio transport and processing for ROS2
 | [`espeak_tts_worker`](espeak_tts_worker/README.md) | espeak-ng (or espeak) text-to-speech as a worker that `audio2_play_node` runs itself: provider `espeak`, also used when a request names no provider |
 | [`piper_tts_worker`](piper_tts_worker/README.md) | [Piper](https://github.com/OHF-Voice/piper1-gpl) text-to-speech as a worker that `audio2_play_node` runs itself: provider `piper` |
 | `piper_tts_server` | HTTP text-to-speech server using [Piper](https://github.com/rhasspy/piper); `audio2_stream` reaches it through its `piper-http` TTS template |
+| [`kitten_tts`](kitten_tts/README.md) | [KittenTTS](https://github.com/KittenML/KittenTTS) text-to-speech: a worker that `audio2_play_node` runs itself (provider `kitten-tts`), and an HTTP server that `audio2_stream` reaches through its `kitten-tts-http` template |
 | `tiny_tts_server` | TinyTTS text-to-speech: a worker that `audio2_play_node` runs itself (provider `tiny-tts`), and an OpenAI-compatible HTTP server that `audio2_stream` reaches through its `tiny-tts-http` template |
 | `tiny_tts_vendor` | Vendor package that installs [TinyTTS](https://github.com/tronghieuit/tiny-tts) from a pinned upstream commit, and its model checkpoint from a pinned Hugging Face revision, for `tiny_tts_server` |
 
