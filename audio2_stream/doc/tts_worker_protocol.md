@@ -23,7 +23,7 @@ For an `ament_python` package, install the file with `data_files` in `setup.py`:
 
 where `resource/my-provider` contains `{"executable": "lib/my_package/my_worker"}` and `my_worker` is a `console_scripts` entry point.
 
-A built-in provider (`piper`) or an engine plugin with the same name takes precedence over a worker; a worker takes precedence over an HTTP template.
+An engine plugin with the same name takes precedence over a worker; a worker takes precedence over an HTTP template.
 
 ## Lifetime
 

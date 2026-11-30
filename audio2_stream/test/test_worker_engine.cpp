@@ -280,7 +280,7 @@ TEST_F(WorkerEngineTest, RegistryFindsRegisteredWorkers)
   std::ofstream(index / "fake-worker") << nlohmann::json{
     {"executable", PYTHON_EXECUTABLE}, {"args", {FAKE_TTS_WORKER}}}.dump();
   std::ofstream(index / "broken-worker") << R"({"executable": "lib/none/missing"})";
-  std::ofstream(index / "piper") << R"({"executable": "lib/none/missing"})";
+  std::ofstream(index / "tone") << R"({"executable": "lib/none/missing"})";
 
   const char * old_path = std::getenv("AMENT_PREFIX_PATH");
   std::string saved = old_path ? old_path : "";
@@ -294,11 +294,11 @@ TEST_F(WorkerEngineTest, RegistryFindsRegisteredWorkers)
   set_env("AMENT_PREFIX_PATH", saved);
 
   std::atomic<bool> stop{false};
-  // The worker registered as piper, whose program does not exist, must not replace the
-  // built-in piper, which needs no initialization
-  auto piper = registry->find("piper");
-  ASSERT_NE(piper, nullptr);
-  EXPECT_EQ(piper->ensure_ready(stop), std::nullopt) << "built-in names take precedence";
+  // The worker registered as tone, whose program does not exist, must not replace the tone
+  // engine plugin, which initializes without error
+  auto tone = registry->find("tone");
+  ASSERT_NE(tone, nullptr);
+  EXPECT_EQ(tone->ensure_ready(stop), std::nullopt) << "plugins take precedence over workers";
   auto broken = registry->find("broken-worker");
   ASSERT_NE(broken, nullptr);
   auto broken_error = broken->ensure_ready(stop);

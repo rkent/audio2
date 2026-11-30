@@ -1,2 +1,0 @@
-# The "piper" program used by the built-in piper text-to-speech engine
-piper-tts

@@ -173,8 +173,8 @@ class TestAudio2PlayNode(unittest.TestCase):
         msg = TtsRequest()
         msg.text = 'Hello integration test'
         msg.provider = TtsProvider()
-        msg.provider.name = 'piper'
-        msg.provider.voice = 'en_US-joe-medium'
+        msg.provider.name = 'tone'
+        msg.provider.voice = ''
         msg.provider.model = ''
         msg.provider.format = ''
 

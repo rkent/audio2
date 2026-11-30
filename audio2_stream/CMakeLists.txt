@@ -222,14 +222,12 @@ if(BUILD_TESTING)
     ${audio2_stream_msgs_TARGETS}
   )
 
-  # Built-in text-to-speech engines: piper (against a fake), templates
+  # Built-in text-to-speech engines: HTTP templates
   ament_add_gtest(test_builtin_tts_engines
     test/test_builtin_tts_engines.cpp
     TIMEOUT 60
   )
   target_include_directories(test_builtin_tts_engines PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/lib)
-  target_compile_definitions(test_builtin_tts_engines PRIVATE
-    PYTHON_EXECUTABLE="${Python3_EXECUTABLE}")
   target_link_libraries(test_builtin_tts_engines
     ${PROJECT_NAME}
     ${SNDFILE_LIBRARIES}

@@ -166,11 +166,6 @@ TtsEngineSlot::Use::~Use()
   }
 }
 
-bool TtsEngineRegistry::is_builtin(const std::string & provider)
-{
-  return provider.empty() || provider == "piper";
-}
-
 bool TtsEngineRegistry::is_valid_name(const std::string & provider)
 {
   return !provider.empty() && std::all_of(provider.begin(), provider.end(), [](unsigned char c) {
@@ -184,12 +179,6 @@ void TtsEngineRegistry::add(
 {
   if (!is_valid_name(name)) {
     RCLCPP_WARN(registry_logger, "Ignoring text-to-speech engine with invalid provider name '%s'",
-      name.c_str());
-    return;
-  }
-  if (is_builtin(name)) {
-    RCLCPP_WARN(registry_logger,
-      "Ignoring text-to-speech engine %s: the built-in provider of that name takes precedence",
       name.c_str());
     return;
   }
@@ -265,10 +254,6 @@ TtsEngineRegistry::TtsEngineRegistry(
   std::chrono::steady_clock::duration retry_interval)
 {
   // In order of precedence: a later source does not replace a name an earlier one provides
-  auto engine = [](TtsEngine * e) {
-      return TtsEngineSlot::EnginePtr(e, [](TtsEngine * p) {delete p;});
-    };
-  add_engine("piper", engine(new PiperEngine()), node, retry_interval, nullptr);
   load_plugins(node, retry_interval);
   load_workers(node, retry_interval);
   load_templates(node, retry_interval);
@@ -322,7 +307,7 @@ void TtsEngineRegistry::load_plugins(
   }
 
   for (const auto & name : loader->getDeclaredClasses()) {
-    if (!is_valid_name(name) || is_builtin(name)) {
+    if (!is_valid_name(name)) {
       add(name, nullptr, node, retry_interval, nullptr);  // Logs why it is ignored
       continue;
     }
@@ -353,7 +338,7 @@ void TtsEngineRegistry::load_workers(
     return;
   }
   for (const auto & [name, prefix] : resources) {
-    if (!is_valid_name(name) || is_builtin(name)) {
+    if (!is_valid_name(name)) {
       add(name, nullptr, node, retry_interval, nullptr);  // Logs why it is ignored
       continue;
     }

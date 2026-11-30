@@ -11,6 +11,7 @@ Audio transport and processing for ROS2
 | `alsa_gain` | Node that sets the gain of audio sources and sinks through ALSA mixer controls (Linux) |
 | `alsa_gain_msgs` | Messages for `alsa_gain` |
 | [`espeak_tts_worker`](espeak_tts_worker/README.md) | espeak-ng (or espeak) text-to-speech as a worker that `audio2_play_node` runs itself: provider `espeak`, also used when a request names no provider |
+| [`piper_tts_worker`](piper_tts_worker/README.md) | [Piper](https://github.com/OHF-Voice/piper1-gpl) text-to-speech as a worker that `audio2_play_node` runs itself: provider `piper` |
 | `piper_tts_server` | HTTP text-to-speech server using [Piper](https://github.com/rhasspy/piper); `audio2_stream` reaches it through its `piper-http` TTS template |
 | `tiny_tts_server` | TinyTTS text-to-speech: a worker that `audio2_play_node` runs itself (provider `tiny-tts`), and an OpenAI-compatible HTTP server that `audio2_stream` reaches through its `tiny-tts-http` template |
 | `tiny_tts_vendor` | Vendor package that installs [TinyTTS](https://github.com/tronghieuit/tiny-tts) from a pinned upstream commit, and its model checkpoint from a pinned Hugging Face revision, for `tiny_tts_server` |
@@ -21,4 +22,4 @@ the play node.
 ## Licenses
 
 Packages are licensed individually; see each `package.xml`. Most are Apache-2.0,
-`piper_tts_server` is GPL-3.0-only, and `audio2_samples` is CC0-1.0.
+`piper_tts_server` and `piper_tts_worker` are GPL-3.0-only, and `audio2_samples` is CC0-1.0.

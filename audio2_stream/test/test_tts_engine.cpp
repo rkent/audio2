@@ -368,15 +368,15 @@ TEST_F(TtsEngineTest, ShutdownWakesStreamWaitingForInitialization)
   EXPECT_EQ(engine_->synth_calls.load(), 0);
 }
 
-TEST_F(TtsEngineTest, BuiltinAndInvalidNamesIgnored)
+TEST_F(TtsEngineTest, InvalidNamesIgnored)
 {
   std::map<std::string, TtsEngineSlot::EnginePtr> engines;
   for (const char * name : {"espeak", "piper", "bad/name", "ok-name_2"}) {
     engines[name] = TtsEngineSlot::EnginePtr(new FakeEngine(), [](TtsEngine * e) {delete e;});
   }
   TtsEngineRegistry registry(*node_, std::move(engines));
-  // espeak is not built in (espeak_tts_worker provides it), so an engine may take the name
-  EXPECT_EQ(registry.names(), (std::vector<std::string>{"espeak", "ok-name_2"}));
+  // No names are reserved: espeak and piper are workers in their own packages
+  EXPECT_EQ(registry.names(), (std::vector<std::string>{"espeak", "ok-name_2", "piper"}));
   ASSERT_NE(registry.find("espeak"), nullptr);
   EXPECT_EQ(registry.find(""), registry.find("espeak")) << "no name means espeak";
   EXPECT_EQ(registry.find("missing"), nullptr);

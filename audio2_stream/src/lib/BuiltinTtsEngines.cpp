@@ -2,7 +2,6 @@
 
 #include <cstdlib>
 #include "format.hpp"
-#include <thread>
 #include <utility>
 
 #include <curl/curl.h>
@@ -12,7 +11,6 @@
 
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/config.hpp"
-#include "subprocess.hpp"
 
 namespace audio2_stream
 {
@@ -23,143 +21,6 @@ namespace
 auto engine_logger = rclcpp::get_logger("audio2_stream/tts");
 
 }  // namespace
-
-// run_program_streaming
-
-std::optional<std::string> run_program_streaming(
-  const std::vector<std::string> & argv,
-  const std::string & input,
-  const std::function<bool(const uint8_t * data, std::size_t size)> & on_output,
-  const std::atomic<bool> & stop,
-  std::atomic<uint32_t> & wake_seq,
-  std::optional<int> & exit_code)
-{
-  Subprocess child;
-  if (auto error = child.start(argv)) {
-    return error;
-  }
-  // Written from a separate thread, so a program that writes output before reading all its
-  // input cannot deadlock
-  std::thread writer([&child, &input]() {
-      child.write(input.data(), input.size());
-      child.close_stdin();
-    });
-  // Terminates the program once stop is set, which ends the read below
-  std::atomic<bool> done{false};
-  std::thread watcher([&]() {
-      for (;; ) {
-        uint32_t seq = wake_seq.load();
-        if (done.load()) {
-          return;
-        }
-        if (stop.load()) {
-          child.terminate();
-          return;
-        }
-        wake_seq.wait(seq);
-      }
-    });
-
-  uint8_t buffer[4096];
-  long n;
-  bool wanted = true;
-  while ((n = child.read(buffer, sizeof(buffer))) > 0) {
-    if (!on_output(buffer, static_cast<std::size_t>(n))) {
-      wanted = false;
-      break;
-    }
-  }
-  if (!wanted) {
-    child.terminate();
-  }
-  done.store(true);
-  wake_seq.fetch_add(1);
-  wake_seq.notify_all();
-  watcher.join();
-  writer.join();
-  exit_code = child.wait();
-  return std::nullopt;
-}
-
-void ProgramEngine::wake()
-{
-  wake_seq_.fetch_add(1);
-  wake_seq_.notify_all();
-}
-
-// PiperEngine
-
-PiperEngine::PiperEngine(std::vector<std::string> command)
-: command_(std::move(command))
-{
-}
-
-std::optional<std::string> PiperEngine::initialize(rclcpp::Node &, const std::string &)
-{
-  return std::nullopt;
-}
-
-int PiperEngine::samplerate_for_voice(const std::string & voice)
-{
-  return voice.size() >= 3 && voice.substr(voice.size() - 3) == "low" ? 16000 : 22050;
-}
-
-std::optional<std::string> PiperEngine::synthesize(
-  const TtsParams & params, const FormatCallback & on_format,
-  const AudioCallback & on_audio, const std::atomic<bool> & stop)
-{
-  std::string voice = params.voice.empty() ? DEFAULT_VOICE : params.voice;
-  if (voice.starts_with("-")) {
-    return "invalid piper voice " + voice;  // Would be taken as an option
-  }
-  if (!on_format({samplerate_for_voice(voice), 1, TtsSampleFormat::S16})) {
-    return std::nullopt;
-  }
-  // With no text arguments, piper reads the text from stdin, so it can never be taken for an
-  // option
-  auto argv = command_;
-  argv.insert(argv.end(), {"--output-raw", "-m", voice, "--data-dir", PIPER_DATA_DIR});
-  uint8_t odd_byte = 0;
-  bool have_odd_byte = false;
-  bool any_audio = false;
-  std::optional<int> exit_code;
-  auto error = run_program_streaming(argv, params.text,
-      [&](const uint8_t * data, std::size_t size) {
-        any_audio = any_audio || size > 0;
-        // Samples are 2 bytes, and a read may end in the middle of one
-        if (have_odd_byte) {
-          uint8_t sample[2] = {odd_byte, data[0]};
-          if (!on_audio(sample, 1)) {
-            return false;
-          }
-          data++;
-          size--;
-          have_odd_byte = false;
-        }
-        if (size / 2 > 0 && !on_audio(data, size / 2)) {
-          return false;
-        }
-        if (size % 2) {
-          odd_byte = data[size - 1];
-          have_odd_byte = true;
-        }
-        return true;
-      },
-      stop, wake_seq_, exit_code);
-  if (error) {
-    return "cannot run piper: " + *error;
-  }
-  if (stop.load()) {
-    return std::nullopt;
-  }
-  if (exit_code != 0) {
-    return audio2_stream::format("piper failed with code {}", exit_code.value_or(-1));
-  }
-  if (!any_audio) {
-    return std::string("piper produced no audio");
-  }
-  return std::nullopt;
-}
 
 // decode_sound_file
 

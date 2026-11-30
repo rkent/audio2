@@ -151,9 +151,9 @@ public:
   // registers a worker of that name.
   static constexpr const char * DEFAULT_PROVIDER = "espeak";
 
-  // Construct every engine, in order of precedence: the built-in piper, pluginlib
-  // plugins of audio2_stream::TtsEngine, registered workers, and the HTTP templates installed
-  // in templates/tts. A name taken by an earlier source is not replaced by a later one.
+  // Construct every engine, in order of precedence: pluginlib plugins of
+  // audio2_stream::TtsEngine, registered workers, and the HTTP templates installed in
+  // templates/tts. A name taken by an earlier source is not replaced by a later one.
   // Engines are initialized later, on first use.
   explicit TtsEngineRegistry(
     rclcpp::Node & node,
@@ -168,8 +168,6 @@ public:
   std::shared_ptr<TtsEngineSlot> find(const std::string & provider) const;
   std::vector<std::string> names() const;
 
-  // Providers built into audio2_stream, which take precedence over engines of the same name
-  static bool is_builtin(const std::string & provider);
   // Whether a name is acceptable as a provider name: letters, digits, '-' and '_'
   static bool is_valid_name(const std::string & provider);
 
@@ -177,7 +175,7 @@ private:
   void load_plugins(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
   void load_workers(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
   void load_templates(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
-  // Add an engine, unless its name is invalid or reserved for a built-in provider
+  // Add an engine, unless its name is invalid
   void add(
     const std::string & name, TtsEngineSlot::EnginePtr engine, rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive);
