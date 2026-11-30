@@ -133,7 +133,7 @@ TEST(TtsEngineRegistry, TemplatesRegistered)
   }
   auto node = std::make_shared<rclcpp::Node>("builtin_engines_test");
   TtsEngineRegistry registry(*node);
-  // espeak is a worker, registered only if espeak_tts is installed
+  // espeak is a worker, registered only if audio2_espeak_tts is installed
   EXPECT_EQ(registry.find(""), registry.find("espeak")) << "no name means espeak";
   EXPECT_NE(registry.find("tiny-tts-http"), nullptr) << "installed template";
   EXPECT_NE(registry.find("tone"), nullptr) << "plugins are still found";

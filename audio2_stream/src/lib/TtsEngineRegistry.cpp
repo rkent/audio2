@@ -365,7 +365,7 @@ void TtsEngineRegistry::load_workers(
 
 std::shared_ptr<TtsEngineSlot> TtsEngineRegistry::find(const std::string & provider) const
 {
-  // No name means the default provider, if a package (espeak_tts) provides it
+  // No name means the default provider, if a package (audio2_espeak_tts) provides it
   auto it = slots_.find(provider.empty() ? std::string(DEFAULT_PROVIDER) : provider);
   return it == slots_.end() ? nullptr : it->second;
 }

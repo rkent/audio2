@@ -147,7 +147,7 @@ public:
   // ament index resource type under which packages register text-to-speech workers
   // (doc/tts_worker_protocol.md)
   static constexpr const char * WORKER_RESOURCE_TYPE = "audio2_stream_tts_workers";
-  // Provider used when a request names none. It is not built in: the espeak_tts package
+  // Provider used when a request names none. It is not built in: the audio2_espeak_tts package
   // registers a worker of that name.
   static constexpr const char * DEFAULT_PROVIDER = "espeak";
 

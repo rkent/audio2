@@ -27,10 +27,10 @@ ROS2 node for playing audio through an audio device (ALSA on Linux, WASAPI on Wi
 `TtsRequest.provider.name` selects how the text is spoken. It may contain only letters, digits, `-` and `_`. Names are looked up in this order:
 
 1. **Engine plugins:** pluginlib classes derived from `audio2_stream::TtsEngine` ([`TtsEngine.hpp`](../../include/audio2_stream/TtsEngine.hpp)), from any installed package. The provider name is the class's lookup name in the package's plugin description file. Each engine is created when the node starts and initialized (for example, loading its models) once, on first use or at startup if listed in `tts_preload`. Engines deliver audio as they produce it, and are used by one stream at a time unless they declare themselves thread-safe. `audio2_stream` installs one, `tone`, which plays a beep per word (the voice, if set, is the frequency in Hz) for testing audio output without a speech engine.
-2. **Workers:** programs registered by any installed package in the ament resource index (type `audio2_stream_tts_workers`), which the node starts once and keeps running, sending requests over their stdin and reading audio from their stdout as it is produced. Suited to engines written in Python: the model loads once, and a crash in the worker cannot stop playback (it is restarted for the next request). See the [worker protocol](../tts_worker_protocol.md); the `audio2_stream_tts_worker` Python module implements the worker side. Packaged workers: `espeak` ([`espeak_tts`](../../../espeak_tts/README.md)), `piper` ([`piper_tts_worker`](../../../piper_tts_worker/README.md)), `tiny-tts` (`tiny_tts_server`) and `kitten-tts` ([`kitten_tts`](../../../kitten_tts/README.md)).
+2. **Workers:** programs registered by any installed package in the ament resource index (type `audio2_stream_tts_workers`), which the node starts once and keeps running, sending requests over their stdin and reading audio from their stdout as it is produced. Suited to engines written in Python: the model loads once, and a crash in the worker cannot stop playback (it is restarted for the next request). See the [worker protocol](../tts_worker_protocol.md); the `audio2_stream_tts_worker` Python module implements the worker side. Packaged workers: `espeak` ([`audio2_espeak_tts`](../../../audio2_espeak_tts/README.md)), `piper` ([`audio2_piper_tts`](../../../audio2_piper_tts/README.md)), `tiny-tts` ([`audio2_tiny_tts`](../../../audio2_tiny_tts/doc/Nodes/tiny_tts_server.md)) and `kitten-tts` ([`audio2_kitten_tts`](../../../audio2_kitten_tts/README.md)).
 3. **HTTP templates:** `templates/tts/<name>.json` in this package's share directory, describing a request to a speech server. The reply (a sound file in any format libsndfile reads) plays once it has arrived. Templates are found when the node starts; a template's contents are read for each request.
 
-An empty name means `espeak`; without the `espeak_tts` package, a request with no provider name is rejected as unknown.
+An empty name means `espeak`; without the `audio2_espeak_tts` package, a request with no provider name is rejected as unknown.
 
 A request with empty text, an invalid provider name or an unknown provider is rejected with an error before any stream is created, so it does not affect streams already playing.
 
@@ -68,9 +68,9 @@ ros2 run audio2_stream audio2_play_node --ros-args \
 ros2 run audio2_stream audio2_play_node --ros-args \
   -p stream_queue_frames:=1024
 
-# Test TTS playback (needs piper_tts_worker)
+# Test TTS playback (needs audio2_piper_tts)
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
-  "{text: 'Hello world', provider: {name: 'piper', voice: 'en_US-bryce-medium'}}"
+  "{text: 'Hello world', provider: {name: 'piper', voice: 'en_US-joe-medium'}}"
 
 # Test the tone engine plugin
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \

@@ -1,0 +1,85 @@
+# audio2_piper_tts
+
+[Piper](https://github.com/OHF-Voice/piper1-gpl) text-to-speech for `audio2_play_node`, in two
+forms:
+
+- **Worker** (`piper_tts_worker`, provider `piper`): a text-to-speech
+  [worker](../audio2_stream/doc/tts_worker_protocol.md) that `audio2_play_node` starts and keeps
+  running itself. Speech plays a sentence at a time, as it is synthesized. No server needs to be
+  started.
+- **HTTP server** (`piper_tts_server`): a ROS node serving Piper's HTTP API, which
+  `audio2_play_node` reaches through its `piper-http` template, and other programs can use too.
+
+Piper's neural voices sound natural and run comfortably on a CPU. Each voice is loaded the first
+time it is used and then stays loaded, so only the first request for a voice waits for it.
+
+This package is GPL-3.0-only, because it uses Piper (piper1-gpl), which is GPL-3.0.
+
+## Installing
+
+Piper is installed with pip (`pip_requirements.txt`):
+
+```bash
+pip install piper-tts
+```
+
+Build the package along with `audio2_stream`:
+
+```bash
+colcon build --packages-up-to audio2_stream audio2_piper_tts
+source install/setup.bash
+```
+
+## Voices
+
+A voice is a pair of files, `VOICE.onnx` and `VOICE.onnx.json`. Download one with Piper's tool,
+for example:
+
+```bash
+python3 -m piper.download_voices --download-dir piper_tts_voices en_US-joe-medium
+```
+
+The [list of voices](https://huggingface.co/rhasspy/piper-voices) has samples of each.
+
+The worker and the server both look for voices in the folder `piper_tts_voices`, in their
+working directory, and both use `en_US-joe-medium` when a request names no voice.
+
+## Worker: provider `piper`
+
+With `audio2_play_node` running:
+
+```bash
+ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
+  "{text: 'Hello there. How are you today?', provider: {name: 'piper', voice: 'en_US-joe-medium'}}"
+```
+
+`provider.voice` names the voice; when it is empty, the worker's `--voice` is used. The node
+starts the worker on the first `piper` request (or at startup, with
+`-p tts_preload:="['piper']"`), and it then stays running. The default voice is loaded when the
+worker starts, if it is installed.
+
+The worker's options are fixed when it is installed, in `resource/piper` (`"args"`; see the
+worker protocol). Run `ros2 run audio2_piper_tts piper_tts_worker --help` to list them:
+
+| Option | Meaning |
+|---|---|
+| `--data-dir` | Folder of voices; may be given more than once (default: `piper_tts_voices`, in the working directory) |
+| `--voice` | Voice for requests that do not name one (default: `en_US-joe-medium`) |
+| `--download` | Download voices that are not installed, into the first data folder |
+| `--cuda` | Run the voices with CUDA |
+
+## HTTP server
+
+```bash
+ros2 run audio2_piper_tts piper_tts_server
+```
+
+It listens on port 5000, which the `piper-http` template in `audio2_stream` expects:
+
+```bash
+ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
+  "{text: 'Hello from the server.', provider: {name: 'piper-http', voice: 'en_US-joe-medium'}}"
+```
+
+The server's ROS parameters and HTTP API are in
+[doc/Nodes/piper_tts_server.md](doc/Nodes/piper_tts_server.md).
