@@ -58,7 +58,7 @@ add_library(
     src/lib/subprocess.cpp
     src/lib/TtsEngineRegistry.cpp
     src/lib/WorkerEngine.cpp
-    src/lib/BuiltinTtsEngines.cpp
+    src/lib/HttpTemplateEngine.cpp
 )
 # Selects dllexport in visibility_control.hpp while building the library; users get dllimport
 target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
@@ -231,13 +231,13 @@ if(BUILD_TESTING)
     ${audio2_stream_msgs_TARGETS}
   )
 
-  # Built-in text-to-speech engines: HTTP templates
-  ament_add_gtest(test_builtin_tts_engines
-    test/test_builtin_tts_engines.cpp
+  # The HTTP template text-to-speech engine
+  ament_add_gtest(test_http_template_engine
+    test/test_http_template_engine.cpp
     TIMEOUT 60
   )
-  target_include_directories(test_builtin_tts_engines PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/lib)
-  target_link_libraries(test_builtin_tts_engines
+  target_include_directories(test_http_template_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/lib)
+  target_link_libraries(test_http_template_engine
     ${PROJECT_NAME}
     ${SNDFILE_LIBRARIES}
     rclcpp::rclcpp

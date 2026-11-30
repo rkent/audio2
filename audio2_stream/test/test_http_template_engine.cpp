@@ -1,4 +1,4 @@
-// Tests of the built-in text-to-speech engines (HTTP templates) and their helpers
+// Tests of the HTTP template text-to-speech engine and its helpers
 
 #include <gtest/gtest.h>
 
@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "audio2_stream/TtsEngineRegistry.hpp"
-#include "BuiltinTtsEngines.hpp"
+#include "HttpTemplateEngine.hpp"
 
 using audio2_stream::TtsAudioFormat;
 using audio2_stream::TtsEngineRegistry;
@@ -131,7 +131,7 @@ TEST(TtsEngineRegistry, TemplatesRegistered)
   if (!rclcpp::ok()) {
     rclcpp::init(0, nullptr);
   }
-  auto node = std::make_shared<rclcpp::Node>("builtin_engines_test");
+  auto node = std::make_shared<rclcpp::Node>("http_template_engine_test");
   TtsEngineRegistry registry(*node);
   // espeak is a worker, registered only if audio2_espeak_tts is installed
   EXPECT_EQ(registry.find(""), registry.find("espeak")) << "no name means espeak";

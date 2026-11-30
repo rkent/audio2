@@ -1,10 +1,10 @@
-#ifndef AUDIO2_STREAM_BUILTINTTSENGINES_HPP
-#define AUDIO2_STREAM_BUILTINTTSENGINES_HPP
+#ifndef AUDIO2_STREAM_HTTPTEMPLATEENGINE_HPP
+#define AUDIO2_STREAM_HTTPTEMPLATEENGINE_HPP
 
 // Internal to the audio2_stream library; not installed.
 //
-// The text-to-speech providers built into audio2_stream: HTTP templates. (espeak and piper are
-// workers, in the audio2_espeak_tts and audio2_piper_tts packages.)
+// The text-to-speech engine of the HTTP template providers (templates/tts/*.json). Other
+// providers are workers (such as espeak, in the audio2_espeak_tts package) or plugins.
 
 #include <atomic>
 #include <cstdint>
@@ -47,4 +47,4 @@ std::optional<std::string> decode_sound_file(
 
 }  // namespace audio2_stream
 
-#endif  // AUDIO2_STREAM_BUILTINTTSENGINES_HPP
+#endif  // AUDIO2_STREAM_HTTPTEMPLATEENGINE_HPP
