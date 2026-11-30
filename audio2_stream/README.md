@@ -18,11 +18,11 @@ others).
 From the root of your workspace:
 
 ```bash
-colcon build --packages-up-to audio2_stream espeak_tts_worker
+colcon build --packages-up-to audio2_stream espeak_tts
 source install/setup.bash
 ```
 
-`espeak_tts_worker` provides the `espeak` text-to-speech provider, the one used when a request
+`espeak_tts` provides the `espeak` text-to-speech provider, the one used when a request
 names none; leave it out if you do not need it.
 
 ## Running the play node
@@ -62,7 +62,7 @@ ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
   "{path: '$(ros2 pkg prefix --share audio2_samples)/test_formats/test.wav'}"
 ```
 
-Speak some text with espeak, the provider used when none is named (the `espeak_tts_worker`
+Speak some text with espeak, the provider used when none is named (the `espeak_tts`
 package, and `espeak-ng` or `espeak`, must be installed):
 
 ```bash

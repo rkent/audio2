@@ -10,7 +10,7 @@ Audio transport and processing for ROS2
 | [`audio2_samples`](audio2_samples/README.md) | Short public domain (CC0) audio files in many formats and sample rates, for tests and demos |
 | `alsa_gain` | Node that sets the gain of audio sources and sinks through ALSA mixer controls (Linux) |
 | `alsa_gain_msgs` | Messages for `alsa_gain` |
-| [`espeak_tts_worker`](espeak_tts_worker/README.md) | espeak-ng (or espeak) text-to-speech as a worker that `audio2_play_node` runs itself: provider `espeak`, also used when a request names no provider |
+| [`espeak_tts`](espeak_tts/README.md) | espeak-ng (or espeak) text-to-speech: a worker that `audio2_play_node` runs itself (provider `espeak`, also used when a request names no provider), and an HTTP server that `audio2_stream` reaches through its `espeak-http` template |
 | [`piper_tts_worker`](piper_tts_worker/README.md) | [Piper](https://github.com/OHF-Voice/piper1-gpl) text-to-speech as a worker that `audio2_play_node` runs itself: provider `piper` |
 | `piper_tts_server` | HTTP text-to-speech server using [Piper](https://github.com/rhasspy/piper); `audio2_stream` reaches it through its `piper-http` TTS template |
 | [`kitten_tts`](kitten_tts/README.md) | [KittenTTS](https://github.com/KittenML/KittenTTS) text-to-speech: a worker that `audio2_play_node` runs itself (provider `kitten-tts`), and an HTTP server that `audio2_stream` reaches through its `kitten-tts-http` template |

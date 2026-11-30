@@ -4,7 +4,7 @@
 // Internal to the audio2_stream library; not installed.
 //
 // The text-to-speech providers built into audio2_stream: HTTP templates. (espeak and piper are
-// workers, in the espeak_tts_worker and piper_tts_worker packages.)
+// workers, in the espeak_tts and piper_tts_worker packages.)
 
 #include <atomic>
 #include <cstdint>

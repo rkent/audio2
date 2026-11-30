@@ -23,7 +23,7 @@ import subprocess
 import sys
 from typing import IO, List, Optional, Tuple
 
-from espeak_tts_worker.espeak_tts_worker import parse_wav_header
+from espeak_tts.espeak import parse_wav_header
 import pytest
 
 PACKAGE_DIR = Path(__file__).resolve().parent.parent
@@ -100,7 +100,7 @@ def run_worker(requests: List[dict], args: List[str]) -> List[Frame]:
     env = dict(os.environ)
     env['PYTHONPATH'] = str(PACKAGE_DIR) + os.pathsep + env.get('PYTHONPATH', '')
     worker = subprocess.Popen(
-        [sys.executable, '-m', 'espeak_tts_worker.espeak_tts_worker', *args],
+        [sys.executable, '-m', 'espeak_tts.espeak_tts_worker', *args],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
     assert worker.stdin is not None and worker.stdout is not None
     try:
@@ -168,7 +168,7 @@ def test_streams_espeak_audio(fake_espeak: str) -> None:
                         ['--program', fake_espeak])
     types = [frame_type for frame_type, _ in frames]
     assert types[0] == b'H'
-    assert json.loads(frames[0][1]) == {'protocol': 1, 'voices': []}
+    assert json.loads(frames[0][1]) == {'protocol': 1, 'voices': []}  # The fake lists none
     assert types[1] == b'F'
     assert json.loads(frames[1][1]) == {
         'id': 3, 'samplerate': 22050, 'channels': 1, 'sample_format': 's16'}

@@ -1,6 +1,6 @@
 from setuptools import find_packages, setup
 
-package_name = 'espeak_tts_worker'
+package_name = 'espeak_tts'
 
 setup(
     name=package_name,
@@ -10,7 +10,7 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        # Registers espeak_tts_worker with audio2_play_node as provider "espeak"
+        # Registers the espeak_tts_worker program with audio2_play_node as provider "espeak"
         ('share/ament_index/resource_index/audio2_stream_tts_workers',
             ['resource/espeak']),
     ],
@@ -19,7 +19,7 @@ setup(
     zip_safe=True,
     maintainer='R. Kent James',
     maintainer_email='kent@caspia.com',
-    description='espeak-ng text-to-speech for audio2_play_node, as a worker',
+    description='espeak-ng text-to-speech for audio2_play_node, as a worker or a web server',
     license='Apache-2.0',
     extras_require={
         'test': [
@@ -28,7 +28,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'espeak_tts_worker = espeak_tts_worker.espeak_tts_worker:main',
+            'espeak_tts_server = espeak_tts.espeak_tts_server:ros_main',
+            'espeak_tts_worker = espeak_tts.espeak_tts_worker:main',
         ],
     },
 )

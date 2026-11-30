@@ -14,27 +14,23 @@
 # limitations under the License.
 
 """
-espeak-ng (or espeak) as a text-to-speech worker of audio2_play_node (provider "espeak").
+espeak-ng (or espeak), run once for each text, shared by the worker and the HTTP server.
 
-audio2_play_node starts this program once and sends it requests over stdin
-(doc/tts_worker_protocol.md in audio2_stream). For each request, espeak is run with the text on
-its stdin, and the WAV file it writes to its stdout is passed on as it arrives, so speech starts
-playing before espeak has finished.
+espeak is run with the text on its stdin, and the WAV file it writes to its stdout is read as it
+arrives, so speech can start playing before espeak has finished.
 """
 
-import argparse
 import io
 import logging
 import shutil
 import struct
 import subprocess
-import sys
 import threading
 from typing import cast, IO, Iterator, List, Optional, Sequence, Tuple
 
-from audio2_stream_tts_worker import AudioFormat, Request, serve
+from audio2_stream_tts_worker import AudioFormat
 
-# Programs tried, in order, when --program is not given
+# Programs tried, in order, when no program is given
 PROGRAMS = ('espeak-ng', 'espeak')
 # Bytes read from espeak at a time
 READ_SIZE = 4096
@@ -43,8 +39,10 @@ MAX_HEADER = 1024 * 1024
 # Sizes at least this large are placeholders, written by programs that cannot know the length
 # (espeak writes 0x7ffff000 to a pipe)
 PLACEHOLDER_SIZE = 0x7f000000
+# Bits per sample, and WAV format tag, of each sample format
+SAMPLE_FORMATS = {'s16': (16, 1), 's32': (32, 1), 'f32': (32, 3)}
 
-logger = logging.getLogger('espeak_tts_worker')
+logger = logging.getLogger('espeak_tts')
 
 
 def find_program(candidates: Sequence[str] = PROGRAMS) -> Optional[str]:
@@ -54,6 +52,11 @@ def find_program(candidates: Sequence[str] = PROGRAMS) -> Optional[str]:
         if path:
             return path
     return None
+
+
+def frame_bytes(audio_format: AudioFormat) -> int:
+    """Return the bytes of one frame (a sample of each channel) of audio_format."""
+    return audio_format.channels * SAMPLE_FORMATS[audio_format.sample_format][0] // 8
 
 
 class WavHeader:
@@ -66,7 +69,7 @@ class WavHeader:
 
     @property
     def frame_bytes(self) -> int:
-        return self.audio_format.channels * int(self.audio_format.sample_format[1:]) // 8
+        return frame_bytes(self.audio_format)
 
 
 def parse_wav_header(data: bytes) -> Optional[Tuple[WavHeader, int]]:
@@ -106,8 +109,8 @@ def _parse_fmt(fmt: bytes) -> AudioFormat:
     (bits,) = struct.unpack_from('<H', fmt, 14)
     if tag == 0xFFFE and len(fmt) >= 26:  # WAVE_FORMAT_EXTENSIBLE: the tag is in the subformat
         (tag,) = struct.unpack_from('<H', fmt, 24)
-    sample_formats = {(1, 16): 's16', (1, 32): 's32', (3, 32): 'f32'}
-    sample_format = sample_formats.get((tag, bits))
+    sample_formats = {value: name for name, value in SAMPLE_FORMATS.items()}
+    sample_format = sample_formats.get((bits, tag))
     if sample_format is None:
         raise ValueError(f'unsupported WAV sample format (format {tag}, {bits} bits)')
     if channels == 0:
@@ -115,40 +118,80 @@ def _parse_fmt(fmt: bytes) -> AudioFormat:
     return AudioFormat(samplerate=samplerate, channels=channels, sample_format=sample_format)
 
 
-class EspeakWorkerEngine:
-    """Runs espeak for each request from audio2_play_node."""
+def to_wav(audio_format: AudioFormat, audio: bytes) -> bytes:
+    """Return audio, of audio_format, as a WAV file with its true sizes."""
+    bits, tag = SAMPLE_FORMATS[audio_format.sample_format]
+    block = frame_bytes(audio_format)
+    fmt = struct.pack('<HHIIHH', tag, audio_format.channels, audio_format.samplerate,
+                      audio_format.samplerate * block, block, bits)
+    pad = b'\0' * (len(audio) & 1)
+    return (b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + len(audio) + len(pad)) + b'WAVE' +
+            b'fmt ' + struct.pack('<I', len(fmt)) + fmt +
+            b'data' + struct.pack('<I', len(audio)) + audio + pad)
 
-    def __init__(self, options: argparse.Namespace):
-        program = find_program([options.program] if options.program else PROGRAMS)
-        if program is None:
-            raise RuntimeError(f'{options.program} is not installed' if options.program
+
+class Espeak:
+    """
+    Speaks text with espeak.
+
+    voice and speed are used for texts that do not give their own; '' and None leave espeak's
+    defaults.
+    """
+
+    def __init__(self, program: Optional[str] = None, voice: str = '',
+                 speed: Optional[int] = None):
+        path = find_program([program] if program else PROGRAMS)
+        if path is None:
+            raise RuntimeError(f'{program} is not installed' if program
                                else 'neither espeak-ng nor espeak is installed')
-        self.program = program
-        self.voice: str = options.voice
-        self.speed: Optional[int] = options.speed
-        logger.info('using %s', program)
+        self.program = path
+        self.voice = voice
+        self.speed = speed
+        logger.info('using %s', path)
 
-    def command(self, voice: str) -> List[str]:
-        """Return the command that speaks the text on its stdin in voice."""
+    def command(self, voice: str = '', speed: Optional[int] = None) -> List[str]:
+        """Return the command that speaks the text on its stdin."""
         argv = [self.program, '--stdout', '--stdin']
         voice = voice or self.voice
         if voice:
             if voice.startswith('-'):
                 raise ValueError(f'invalid espeak voice {voice}')  # Would be taken as an option
             argv += ['-v', voice]
-        if self.speed is not None:
-            argv += ['-s', str(self.speed)]
+        speed = speed if speed is not None else self.speed
+        if speed is not None:
+            argv += ['-s', str(int(speed))]
         return argv
 
-    def synthesize(self, request: Request) -> Tuple[AudioFormat, Iterator[bytes]]:
+    def voices(self) -> List[str]:
+        """Return the languages espeak speaks, as given to -v; or [] if it cannot list them."""
+        try:
+            result = subprocess.run([self.program, '--voices'], stdin=subprocess.DEVNULL,
+                                    capture_output=True, timeout=10, check=True)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        voices: List[str] = []
+        # The columns are Pty, Language, Age/Gender, VoiceName, File and Other Languages
+        for line in result.stdout.decode('utf-8', 'replace').splitlines()[1:]:
+            fields = line.split()
+            if len(fields) >= 2 and fields[1] not in voices:
+                voices.append(fields[1])
+        return voices
+
+    def stream(self, text: str, voice: str = '',
+               speed: Optional[int] = None) -> Tuple[AudioFormat, Iterator[bytes]]:
+        """
+        Start speaking text; return its format, and its audio in whole frames as it arrives.
+
+        Closing the iterator before its end stops espeak. The iterator raises RuntimeError if
+        espeak fails.
+        """
         # The text goes on stdin, so it can never be taken for an option
-        process = subprocess.Popen(self.command(request.voice), stdin=subprocess.PIPE,
+        process = subprocess.Popen(self.command(voice, speed), stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE)
         # Written from a separate thread, so espeak cannot block writing its output while
         # this blocks writing the text
         writer = threading.Thread(target=_write_input,
-                                  args=(process.stdin, request.text.encode('utf-8')),
-                                  daemon=True)
+                                  args=(process.stdin, text.encode('utf-8')), daemon=True)
         writer.start()
         try:
             header, data = self._read_header(process)
@@ -156,6 +199,12 @@ class EspeakWorkerEngine:
             _finish(process, writer)
             raise
         return header.audio_format, self._audio(process, writer, header, data)
+
+    def synthesize(self, text: str, voice: str = '',
+                   speed: Optional[int] = None) -> Tuple[AudioFormat, bytes]:
+        """Speak text; return its format and all of its audio."""
+        audio_format, pieces = self.stream(text, voice, speed)
+        return audio_format, b''.join(pieces)
 
     def _read_header(self, process: 'subprocess.Popen[bytes]') -> Tuple[WavHeader, bytes]:
         """Read espeak's output up to the audio; return the header and the audio after it."""
@@ -183,14 +232,14 @@ class EspeakWorkerEngine:
         # If the request is cancelled, this generator is closed, and espeak is stopped
         try:
             remaining = header.data_size
-            frame_bytes = header.frame_bytes
+            frame_size = header.frame_bytes
             partial = b''
             while True:
                 if remaining is not None:
                     data = data[:remaining]
                     remaining -= len(data)
                 data = partial + data
-                whole = len(data) - len(data) % frame_bytes
+                whole = len(data) - len(data) % frame_size
                 if whole:
                     yield data[:whole]
                 partial = data[whole:]
@@ -229,27 +278,3 @@ def _finish(process: 'subprocess.Popen[bytes]', writer: threading.Thread) -> Non
     if process.stdout is not None:
         process.stdout.close()
     writer.join()
-
-
-def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=(__doc__ or '').strip().splitlines()[0])
-    parser.add_argument('--program', default=None,
-                        help='espeak program to run (default: espeak-ng, or else espeak)')
-    parser.add_argument('--voice', default='',
-                        help="voice for requests that do not name one (default: espeak's)")
-    parser.add_argument('--speed', type=int, default=None,
-                        help="speed in words per minute (default: espeak's, 175)")
-    return parser.parse_args(argv)
-
-
-def main(argv: Optional[Sequence[str]] = None) -> None:
-    """Entry point of the espeak_tts_worker program."""
-    options = parse_options(sys.argv[1:] if argv is None else argv)
-    # stderr is the node's log; stdout belongs to the protocol
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
-                        format='espeak_tts_worker: %(message)s')
-    serve(lambda: EspeakWorkerEngine(options))
-
-
-if __name__ == '__main__':
-    main()

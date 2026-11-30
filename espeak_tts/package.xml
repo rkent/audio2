@@ -1,14 +1,18 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>espeak_tts_worker</name>
+  <name>espeak_tts</name>
   <version>0.0.0</version>
-  <description>espeak-ng (or espeak) text-to-speech for audio2_play_node: a worker it runs directly, as provider espeak, which is also the provider used when a request names none</description>
+  <description>espeak-ng (or espeak) text-to-speech for audio2_play_node: a worker it runs directly, as provider espeak (also the provider used when a request names none), and a web server it reaches through its espeak-http template</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>Apache-2.0</license>
   <!-- espeak-ng, preferred, is in apt_requirements.txt -->
   <exec_depend>espeak</exec_depend>
-  <!-- The worker uses audio2_stream's worker helper (audio2_stream_tts_worker) -->
+  <!-- Only the web server (espeak_tts_server) needs ROS, Flask and waitress -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-flask</exec_depend>
+  <exec_depend>python3-waitress</exec_depend>
+  <!-- Both use audio2_stream's worker helper (audio2_stream_tts_worker) -->
   <exec_depend>audio2_stream</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
