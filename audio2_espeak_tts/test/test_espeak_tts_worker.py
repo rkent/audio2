@@ -14,21 +14,17 @@
 
 """Tests of espeak_tts_worker, against a fake espeak and, if installed, the real one."""
 
-import json
-import os
 from pathlib import Path
 import shutil
 import struct
-import subprocess
 import sys
-from typing import IO, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
-from audio2_espeak_tts.espeak import parse_wav_header
+from audio2_espeak_tts.engine import parse_wav_header
+from audio2_stream_tts import testing
 import pytest
 
 PACKAGE_DIR = Path(__file__).resolve().parent.parent
-
-Frame = Tuple[bytes, bytes]
 
 
 def make_wav(samples: List[int], samplerate: int = 22050, channels: int = 1,
@@ -79,55 +75,10 @@ def fake_espeak(tmp_path: Path) -> str:
     return str(path)
 
 
-def read_exact(stream: IO[bytes], size: int) -> bytes:
-    data = b''
-    while len(data) < size:
-        chunk = stream.read(size - len(data))
-        if not chunk:
-            raise EOFError('the worker closed its stdout')
-        data += chunk
-    return data
-
-
-def read_frame(stream: IO[bytes]) -> Frame:
-    header = read_exact(stream, 5)
-    (length,) = struct.unpack('<I', header[1:])
-    return header[:1], read_exact(stream, length)
-
-
-def run_worker(requests: List[dict], args: List[str]) -> List[Frame]:
-    """Send requests to the worker; return its frames up to the last request's end."""
-    env = dict(os.environ)
-    env['PYTHONPATH'] = str(PACKAGE_DIR) + os.pathsep + env.get('PYTHONPATH', '')
-    worker = subprocess.Popen(
-        [sys.executable, '-m', 'audio2_espeak_tts.espeak_tts_worker', *args],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
-    assert worker.stdin is not None and worker.stdout is not None
-    try:
-        for request in requests:
-            worker.stdin.write((json.dumps(request) + '\n').encode())
-        worker.stdin.flush()
-        # stdin stays open until every request has ended: the worker takes its closing to
-        # mean the node is done, and cancels the request it is working on
-        frames = [read_frame(worker.stdout)]
-        ends = 0
-        while ends < len(requests) and frames[0][0] == b'H' and 'error' not in json.loads(
-                frames[0][1]):
-            frames.append(read_frame(worker.stdout))
-            ends += frames[-1][0] == b'E'
-        worker.stdin.close()
-        worker.wait(timeout=30)
-        return frames
-    finally:
-        if worker.poll() is None:
-            worker.kill()
-            worker.wait()
-
-
-def audio_of(frames: List[Frame], request_id: int) -> bytes:
-    pieces = [payload for frame_type, payload in frames if frame_type == b'A']
-    assert all(struct.unpack('<I', piece[:4])[0] == request_id for piece in pieces)
-    return b''.join(piece[4:] for piece in pieces)
+def run_worker(requests: List[Dict[str, Any]], args: List[str]) -> testing.WorkerRun:
+    return testing.run_worker(
+        testing.python_worker('audio2_espeak_tts.espeak_tts_worker', *args), requests,
+        pythonpath=[str(PACKAGE_DIR)])
 
 
 def test_parse_wav_header() -> None:
@@ -164,49 +115,40 @@ def test_parse_wav_header_rejects_other_data() -> None:
 
 def test_streams_espeak_audio(fake_espeak: str) -> None:
     text = 'Hello, wörld'
-    frames = run_worker([{'op': 'synthesize', 'id': 3, 'text': text, 'voice': ''}],
-                        ['--program', fake_espeak])
-    types = [frame_type for frame_type, _ in frames]
-    assert types[0] == b'H'
-    assert json.loads(frames[0][1]) == {'protocol': 1, 'voices': []}  # The fake lists none
-    assert types[1] == b'F'
-    assert json.loads(frames[1][1]) == {
-        'id': 3, 'samplerate': 22050, 'channels': 1, 'sample_format': 's16'}
-    assert types.count(b'A') > 1, 'audio is passed on as it arrives'
-    assert audio_of(frames, 3) == struct.pack(f'<{len(text)}h', *[ord(c) for c in text])
-    assert types[-1] == b'E'
-    assert json.loads(frames[-1][1]) == {'id': 3, 'error': None}
+    run = run_worker([{'op': 'synthesize', 'id': 3, 'text': text, 'voice': ''}],
+                     ['--program', fake_espeak])
+    assert run.hello == {'protocol': 1, 'voices': []}, 'the fake lists no voices'
+    assert run.formats == [{'id': 3, 'samplerate': 22050, 'channels': 1, 'sample_format': 's16'}]
+    assert len(run.audio_frames(3)) > 1, 'audio is passed on as it arrives'
+    assert run.audio(3) == struct.pack(f'<{len(text)}h', *[ord(c) for c in text])
+    assert run.ends == [{'id': 3, 'error': None}]
 
 
 def test_voice_and_speed(fake_espeak: str) -> None:
     # The request's voice overrides --voice; --speed always applies
-    frames = run_worker([
+    run = run_worker([
         {'op': 'synthesize', 'id': 1, 'text': 'a', 'voice': ''},
         {'op': 'synthesize', 'id': 2, 'text': 'b', 'voice': 'bad'},
         {'op': 'synthesize', 'id': 3, 'text': 'c', 'voice': '--help'},
     ], ['--program', fake_espeak, '--voice', 'slow', '--speed', '120'])
-    formats = [json.loads(payload) for frame_type, payload in frames if frame_type == b'F']
-    ends = [json.loads(payload) for frame_type, payload in frames if frame_type == b'E']
-    assert [f['id'] for f in formats] == [1]
-    assert formats[0]['samplerate'] == 16000
-    assert ends[0] == {'id': 1, 'error': None}
-    assert ends[1]['id'] == 2
-    assert 'failed with code 1' in ends[1]['error']
-    assert ends[2]['id'] == 3
-    assert 'invalid espeak voice' in ends[2]['error']
+    assert [(f['id'], f['samplerate']) for f in run.formats] == [(1, 16000)]
+    assert run.ends[0] == {'id': 1, 'error': None}
+    assert run.ends[1]['id'] == 2
+    assert 'failed with code 1' in run.ends[1]['error']
+    assert run.ends[2]['id'] == 3
+    assert 'invalid espeak voice' in run.ends[2]['error']
 
 
 def test_missing_program_reported() -> None:
-    frames = run_worker([], ['--program', 'espeak_tts_worker_no_such_program'])
-    assert frames[0][0] == b'H'
-    assert 'is not installed' in json.loads(frames[0][1])['error']
+    run = run_worker([], ['--program', 'espeak_tts_worker_no_such_program'])
+    assert 'is not installed' in run.hello['error']
 
 
 @pytest.mark.skipif(not (shutil.which('espeak-ng') or shutil.which('espeak')),
                     reason='espeak is not installed')
 def test_real_espeak() -> None:
-    frames = run_worker([{'op': 'synthesize', 'id': 1, 'text': 'hello from the test'}], [])
-    formats = [json.loads(payload) for frame_type, payload in frames if frame_type == b'F']
-    assert formats == [{'id': 1, 'samplerate': 22050, 'channels': 1, 'sample_format': 's16'}]
-    assert len(audio_of(frames, 1)) // 2 > 22050 // 2, 'about a second of speech'
-    assert json.loads(frames[-1][1]) == {'id': 1, 'error': None}
+    run = run_worker([{'op': 'synthesize', 'id': 1, 'text': 'hello from the test'}], [])
+    assert 'en' in run.hello['voices'] or 'en-us' in run.hello['voices']
+    assert run.formats == [{'id': 1, 'samplerate': 22050, 'channels': 1, 'sample_format': 's16'}]
+    assert len(run.audio(1)) // 2 > 22050 // 2, 'about a second of speech'
+    assert run.ends == [{'id': 1, 'error': None}]

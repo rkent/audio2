@@ -28,6 +28,7 @@ import subprocess
 import threading
 from typing import cast, IO, Iterator, List, Optional, Sequence, Tuple
 
+from audio2_stream_tts.audio import frame_bytes, SAMPLE_FORMATS
 from audio2_stream_tts_worker import AudioFormat
 
 # Programs tried, in order, when no program is given
@@ -39,9 +40,6 @@ MAX_HEADER = 1024 * 1024
 # Sizes at least this large are placeholders, written by programs that cannot know the length
 # (espeak writes 0x7ffff000 to a pipe)
 PLACEHOLDER_SIZE = 0x7f000000
-# Bits per sample, and WAV format tag, of each sample format
-SAMPLE_FORMATS = {'s16': (16, 1), 's32': (32, 1), 'f32': (32, 3)}
-
 logger = logging.getLogger('audio2_espeak_tts')
 
 
@@ -52,11 +50,6 @@ def find_program(candidates: Sequence[str] = PROGRAMS) -> Optional[str]:
         if path:
             return path
     return None
-
-
-def frame_bytes(audio_format: AudioFormat) -> int:
-    """Return the bytes of one frame (a sample of each channel) of audio_format."""
-    return audio_format.channels * SAMPLE_FORMATS[audio_format.sample_format][0] // 8
 
 
 class WavHeader:
@@ -118,19 +111,7 @@ def _parse_fmt(fmt: bytes) -> AudioFormat:
     return AudioFormat(samplerate=samplerate, channels=channels, sample_format=sample_format)
 
 
-def to_wav(audio_format: AudioFormat, audio: bytes) -> bytes:
-    """Return audio, of audio_format, as a WAV file with its true sizes."""
-    bits, tag = SAMPLE_FORMATS[audio_format.sample_format]
-    block = frame_bytes(audio_format)
-    fmt = struct.pack('<HHIIHH', tag, audio_format.channels, audio_format.samplerate,
-                      audio_format.samplerate * block, block, bits)
-    pad = b'\0' * (len(audio) & 1)
-    return (b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + len(audio) + len(pad)) + b'WAVE' +
-            b'fmt ' + struct.pack('<I', len(fmt)) + fmt +
-            b'data' + struct.pack('<I', len(audio)) + audio + pad)
-
-
-class Espeak:
+class EspeakEngine:
     """
     Speaks text with espeak.
 
@@ -149,7 +130,7 @@ class Espeak:
         self.speed = speed
         logger.info('using %s', path)
 
-    def command(self, voice: str = '', speed: Optional[int] = None) -> List[str]:
+    def command(self, voice: str = '', speed: Optional[float] = None) -> List[str]:
         """Return the command that speaks the text on its stdin."""
         argv = [self.program, '--stdout', '--stdin']
         voice = voice or self.voice
@@ -178,7 +159,7 @@ class Espeak:
         return voices
 
     def stream(self, text: str, voice: str = '',
-               speed: Optional[int] = None) -> Tuple[AudioFormat, Iterator[bytes]]:
+               speed: Optional[float] = None) -> Tuple[AudioFormat, Iterator[bytes]]:
         """
         Start speaking text; return its format, and its audio in whole frames as it arrives.
 
@@ -199,12 +180,6 @@ class Espeak:
             _finish(process, writer)
             raise
         return header.audio_format, self._audio(process, writer, header, data)
-
-    def synthesize(self, text: str, voice: str = '',
-                   speed: Optional[int] = None) -> Tuple[AudioFormat, bytes]:
-        """Speak text; return its format and all of its audio."""
-        audio_format, pieces = self.stream(text, voice, speed)
-        return audio_format, b''.join(pieces)
 
     def _read_header(self, process: 'subprocess.Popen[bytes]') -> Tuple[WavHeader, bytes]:
         """Read espeak's output up to the audio; return the header and the audio after it."""

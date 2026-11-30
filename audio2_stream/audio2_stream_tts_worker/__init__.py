@@ -98,18 +98,9 @@ def _claim_stdout() -> BinaryIO:
 
 def _to_bytes(piece: Any, audio_format: AudioFormat) -> bytes:
     """Convert one piece of audio to bytes in audio_format."""
-    if isinstance(piece, (bytes, bytearray, memoryview)):
-        return bytes(piece)
-    if hasattr(piece, 'astype'):  # A NumPy array
-        import numpy as np
-        dtype = np.dtype(SAMPLE_DTYPES[audio_format.sample_format])
-        array = np.asarray(piece)
-        if dtype.kind == 'i' and array.dtype.kind == 'f':
-            # Floats are -1.0 to 1.0; scale them to the integer range
-            scale = float(np.iinfo(dtype).max)
-            array = np.clip(array, -1.0, 1.0) * scale
-        return array.astype(dtype).tobytes()
-    raise TypeError(f'audio piece must be bytes or a NumPy array, not {type(piece).__name__}')
+    # Imported here, as audio2_stream_tts.audio imports this module
+    from audio2_stream_tts.audio import to_bytes
+    return to_bytes(piece, audio_format)
 
 
 class _Server:

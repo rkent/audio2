@@ -23,28 +23,13 @@ playing before espeak has finished.
 """
 
 import argparse
-import logging
-import sys
-from typing import Iterator, List, Optional, Sequence, Tuple
+from typing import Optional, Sequence
 
-from audio2_espeak_tts.espeak import Espeak
-from audio2_stream_tts_worker import AudioFormat, Request, serve
+from audio2_espeak_tts.engine import EspeakEngine
+from audio2_stream_tts.worker import run_worker
 
 
-class EspeakWorkerEngine:
-    """Runs espeak for each request from audio2_play_node."""
-
-    def __init__(self, options: argparse.Namespace):
-        self.espeak = Espeak(options.program, voice=options.voice, speed=options.speed)
-
-    def voices(self) -> List[str]:
-        return self.espeak.voices()
-
-    def synthesize(self, request: Request) -> Tuple[AudioFormat, Iterator[bytes]]:
-        return self.espeak.stream(request.text, request.voice)
-
-
-def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=(__doc__ or '').strip().splitlines()[0])
     parser.add_argument('--program', default=None,
                         help='espeak program to run (default: espeak-ng, or else espeak)')
@@ -52,16 +37,16 @@ def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
                         help="voice for requests that do not name one (default: espeak's)")
     parser.add_argument('--speed', type=int, default=None,
                         help="speed in words per minute (default: espeak's, 175)")
-    return parser.parse_args(argv)
+    return parser
+
+
+def make_engine(options: argparse.Namespace) -> EspeakEngine:
+    return EspeakEngine(options.program, voice=options.voice, speed=options.speed)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """Entry point of the espeak_tts_worker program."""
-    options = parse_options(sys.argv[1:] if argv is None else argv)
-    # stderr is the node's log; stdout belongs to the protocol
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
-                        format='espeak_tts_worker: %(message)s')
-    serve(lambda: EspeakWorkerEngine(options))
+    run_worker('espeak_tts_worker', make_parser(), make_engine, argv)
 
 
 if __name__ == '__main__':

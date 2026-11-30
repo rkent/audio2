@@ -12,139 +12,70 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""TinyTTS model loading and synthesis, shared by the HTTP server and the worker."""
+"""The TinyTTS engine, shared by the HTTP server and the worker."""
 
-import logging
-from pathlib import Path
-from typing import List, Optional
+from typing import Any, Iterator, List, Optional, Tuple
 
-from ament_index_python.packages import get_package_share_directory
-from ament_index_python.packages import PackageNotFoundError
+from audio2_stream_tts.audio import join_sentences
+from audio2_stream_tts.text import split_sentences
+from audio2_stream_tts_worker import AudioFormat
 import numpy as np
-from tiny_tts import TinyTTS
-from tiny_tts.nn import commons
-from tiny_tts.text import phonemes_to_ids
-from tiny_tts.text.english import grapheme_to_phoneme, normalize_text
-from tiny_tts.utils.config import ADD_BLANK, SAMPLING_RATE, SPK2ID
-import torch
 
-_LOGGER = logging.getLogger(__name__)
-
-# TinyTTS output: mono, at this rate (44100 Hz)
-SAMPLE_RATE: int = SAMPLING_RATE
-SPEAKERS: List[str] = list(SPK2ID.keys())
-DEFAULT_SPEAKER = 'MALE'
+# Samples quieter than this (about -46 dBFS) at the edges of a sentence are trimmed as silence
+SILENCE_THRESHOLD = 0.005
+# Kept on each side of the speech when trimming, so soft starts and endings are not cut off
+EDGE_MARGIN_S = 0.03
+# With the margins, about the 0.15 to 0.25 s pause TinyTTS makes between sentences of one text
+DEFAULT_SENTENCE_PAUSE_S = 0.2
 
 
-def vendored_checkpoint() -> Optional[str]:
-    """Return the path of the G.pth checkpoint installed by tiny_tts_vendor, if any."""
-    try:
-        share_dir = get_package_share_directory('tiny_tts_vendor')
-    except PackageNotFoundError:
-        return None
-    checkpoint = Path(share_dir) / 'checkpoints' / 'G.pth'
-    return str(checkpoint) if checkpoint.is_file() else None
+def trim_silence(samples: np.ndarray, samplerate: int,
+                 threshold: float = SILENCE_THRESHOLD,
+                 margin_s: float = EDGE_MARGIN_S) -> np.ndarray:
+    """Return samples without the silence at either end, apart from a short margin."""
+    loud = np.abs(samples) > threshold
+    if not loud.any():
+        return samples[:0]
+    first = int(np.argmax(loud))
+    last = len(loud) - 1 - int(np.argmax(loud[::-1]))
+    margin = int(margin_s * samplerate)
+    return samples[max(0, first - margin):last + 1 + margin]
 
 
-def check_checkpoint(model: TinyTTS, checkpoint_path: str) -> None:
+class TinyEngine:
     """
-    Raise ValueError unless the checkpoint holds every weight of the model, in its shape.
+    The TinyTTS model, loaded once.
 
-    TinyTTS loads a checkpoint leniently: weights that are missing or the wrong shape are
-    skipped with a printed warning, and left random. A checkpoint for another version of the
-    model then loads "successfully" and produces noise.
+    Voices are TinyTTS's speakers (MALE, FEMALE), in any case; OpenAI voice names and unknown
+    ones give the default speaker. Each sentence is synthesized on its own, trimmed of the
+    silence TinyTTS puts around it, and followed by sentence_pause seconds of silence.
     """
-    state = torch.load(checkpoint_path, map_location='cpu')['model']
-    weights = {key[7:] if key.startswith('module.') else key: value
-               for key, value in state.items()}
-    model_state = model.model.state_dict()
 
-    def fits(key: str, shape: torch.Size) -> bool:
-        if key in weights:
-            return weights[key].shape == shape
-        # After loading, TinyTTS folds each weight-normalized layer's weight_g and weight_v
-        # into one weight, the shape of weight_v
-        if key.endswith('.weight'):
-            stem = key[:-len('weight')]
-            return (stem + 'weight_g' in weights and stem + 'weight_v' in weights and
-                    weights[stem + 'weight_v'].shape == shape)
-        return False
+    def __init__(self, checkpoint: Optional[str] = None, cuda: bool = False,
+                 speaker: str = '', speed: float = 1.0,
+                 sentence_pause: float = DEFAULT_SENTENCE_PAUSE_S):
+        # Imported here, as torch is slow to load, and the tests replace it
+        from audio2_tiny_tts import model
+        self.model = model
+        self.speaker = model.resolve_speaker(speaker) if speaker else model.DEFAULT_SPEAKER
+        self.speed = speed
+        self.sentence_pause = sentence_pause
+        self.tts: Any = model.load_model(checkpoint or None, cuda)
 
-    wrong = [key for key, value in model_state.items() if not fits(key, value.shape)]
-    if wrong:
-        raise ValueError(
-            f'Checkpoint {checkpoint_path} does not fit this TinyTTS model: {len(wrong)} of '
-            f'{len(model_state)} weights are missing or the wrong shape (the first is '
-            f"'{wrong[0]}'). It is probably for another version of TinyTTS.")
+    def voices(self) -> List[str]:
+        return list(self.model.SPEAKERS)
 
+    def stream(self, text: str, voice: str = '',
+               speed: Optional[float] = None) -> Tuple[AudioFormat, Iterator[np.ndarray]]:
+        """Start speaking text; return its format and its float32 audio, a sentence at a time."""
+        speaker = self.model.resolve_speaker(voice, self.speaker)
+        rate = self.model.SAMPLE_RATE
+        speed = self.speed if speed is None else speed
 
-def load_model(checkpoint: Optional[str] = None, cuda: bool = False) -> TinyTTS:
-    """
-    Load the TinyTTS model.
+        def sentence(text: str) -> Iterator[np.ndarray]:
+            audio = self.model.synthesize_pcm(self.tts, text, speaker=speaker, speed=speed)
+            yield trim_silence(np.asarray(audio, dtype=np.float32), rate)
 
-    Without a checkpoint, uses the one installed by tiny_tts_vendor; failing that, TinyTTS
-    downloads it from Hugging Face. CUDA is used if requested and available. Raises ValueError
-    if the checkpoint does not fit the model.
-    """
-    if cuda and torch.cuda.is_available():
-        device = 'cuda'
-    else:
-        if cuda:
-            _LOGGER.warning('CUDA requested but not available, falling back to CPU')
-        device = 'cpu'
-    checkpoint_path = checkpoint or vendored_checkpoint()
-    _LOGGER.info('Loading TinyTTS model (device=%s, checkpoint=%s)', device,
-                 checkpoint_path or 'auto')
-    model = TinyTTS(checkpoint_path=checkpoint_path, device=device)
-    if checkpoint_path:
-        check_checkpoint(model, checkpoint_path)
-    _LOGGER.info('TinyTTS model loaded')
-    return model
-
-
-def resolve_speaker(name: str, default: str = DEFAULT_SPEAKER) -> str:
-    """
-    Return the TinyTTS speaker for a requested voice name.
-
-    Matches case-insensitively, so OpenAI-style lower-case names work; an empty or unknown
-    name gives the default.
-    """
-    if name in SPK2ID:
-        return name
-    if name.upper() in SPK2ID:
-        return name.upper()
-    if name:
-        _LOGGER.warning("Unknown speaker '%s', using '%s'", name, default)
-    return default
-
-
-def synthesize_pcm(model: TinyTTS, text: str, speaker: str = DEFAULT_SPEAKER,
-                   speed: float = 1.0) -> np.ndarray:
-    """Run TinyTTS inference on text; return float32 samples from -1.0 to 1.0."""
-    _LOGGER.debug('Synthesizing: %s', text)
-    normalized = normalize_text(text)
-    phones, tones, _ = grapheme_to_phoneme(normalized)
-    phone_ids, tone_ids, lang_ids = phonemes_to_ids(phones, tones, 'EN')
-
-    if ADD_BLANK:
-        phone_ids = commons.insert_blanks(phone_ids, 0)
-        tone_ids = commons.insert_blanks(tone_ids, 0)
-        lang_ids = commons.insert_blanks(lang_ids, 0)
-
-    device = model.device
-    x = torch.LongTensor(phone_ids).unsqueeze(0).to(device)
-    x_lengths = torch.LongTensor([len(phone_ids)]).to(device)
-    tone = torch.LongTensor(tone_ids).unsqueeze(0).to(device)
-    language = torch.LongTensor(lang_ids).unsqueeze(0).to(device)
-    sid = torch.LongTensor([SPK2ID.get(speaker, 0)]).to(device)
-    bert = torch.zeros(1024, len(phone_ids)).to(device).unsqueeze(0)
-    ja_bert = torch.zeros(768, len(phone_ids)).to(device).unsqueeze(0)
-
-    with torch.no_grad():
-        audio, *_ = model.model.infer(
-            x, x_lengths, sid, tone, language, bert, ja_bert,
-            noise_scale=0.667,
-            noise_scale_w=0.8,
-            length_scale=1.0 / speed,
-        )
-    return np.clip(audio[0, 0].cpu().numpy(), -1.0, 1.0).astype(np.float32)
+        pause = np.zeros(int(self.sentence_pause * rate), dtype=np.float32)
+        audio_format = AudioFormat(samplerate=rate, channels=1, sample_format='f32')
+        return audio_format, join_sentences(map(sentence, split_sentences(text)), pause)

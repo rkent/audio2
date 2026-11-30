@@ -16,9 +16,11 @@
 
 import inspect
 import logging
-import re
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
+from audio2_stream_tts.audio import join_sentences
+from audio2_stream_tts.text import split_sentences
+from audio2_stream_tts_worker import AudioFormat
 import numpy as np
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,15 +31,6 @@ DEFAULT_MODEL = 'KittenML/kitten-tts-2-nano'
 DEFAULT_SAMPLE_RATE = 24000
 # Silence between sentences, as KittenTTS puts between the chunks of a long text
 SENTENCE_GAP_S = 0.15
-
-# A sentence ends at . ! ? ; or : followed by white space, or at a line break
-_SENTENCE_END = re.compile(r'(?<=[.!?;:])\s+|\n+')
-
-
-def split_sentences(text: str) -> List[str]:
-    """Split text into sentences, dropping pieces with nothing to say (only punctuation)."""
-    return [piece.strip() for piece in _SENTENCE_END.split(text)
-            if any(c.isalnum() for c in piece)]
 
 
 class KittenEngine:
@@ -88,26 +81,24 @@ class KittenEngine:
             return {'voice': None, 'language': voice}
         return {'voice': voice}
 
-    def sentences(self, text: str, voice: str = '',
-                  speed: Optional[float] = None) -> Iterator[np.ndarray]:
+    def stream(self, text: str, voice: str = '',
+               speed: Optional[float] = None) -> Tuple[AudioFormat, Iterator[np.ndarray]]:
         """
-        Yield float32 audio (-1.0 to 1.0) as it is synthesized, a sentence at a time.
+        Start speaking text; return its format and its audio as it is synthesized.
 
-        Each sentence after the first starts with a short silence. Raises ValueError for a
-        voice the model does not have.
+        The audio is float32 (-1.0 to 1.0), a sentence at a time, with a short silence between
+        sentences. A voice the model does not have raises ValueError from the audio.
         """
         arguments = self.voice_arguments(voice)
         arguments['speed'] = self.default_speed if speed is None else speed
         gap = np.zeros(int(SENTENCE_GAP_S * self.sample_rate), dtype=np.float32)
-        first = True
-        for sentence in split_sentences(text):
-            for i, chunk in enumerate(self.tts.generate_stream(sentence, **arguments)):
-                if not first and i == 0:
-                    yield gap
-                first = False
-                yield np.asarray(chunk, dtype=np.float32)
+        sentences = ((np.asarray(chunk, dtype=np.float32)
+                      for chunk in self.tts.generate_stream(sentence, **arguments))
+                     for sentence in split_sentences(text))
+        audio_format = AudioFormat(samplerate=self.sample_rate, channels=1, sample_format='f32')
+        return audio_format, join_sentences(sentences, gap)
 
     def synthesize(self, text: str, voice: str = '', speed: Optional[float] = None) -> np.ndarray:
         """Return all of text's audio, as float32 from -1.0 to 1.0."""
-        pieces = list(self.sentences(text, voice, speed))
+        pieces = list(self.stream(text, voice, speed)[1])
         return np.concatenate(pieces) if pieces else np.zeros(0, dtype=np.float32)

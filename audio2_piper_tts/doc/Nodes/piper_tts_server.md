@@ -46,8 +46,9 @@ ros2 run audio2_piper_tts piper_tts_server --ros-args \
 
 The node exposes the following HTTP endpoints:
 
-- `POST /` - Synthesize speech from text (returns WAV audio)
-- `GET /voices` - List downloaded voices
+- `POST /` - Synthesize speech from text (returns WAV audio). The JSON body has `text` (or `input`), and optionally `voice`, `speed` (1.0 normal, 1.5 faster), `speaker` or `speaker_id`, `length_scale`, `noise_scale` and `noise_w_scale`. It is read as JSON whatever its content type. A bad request gets status 400 and `{"error": "..."}`; an unknown voice uses the default voice.
+- `GET /voices` - The config of each downloaded voice
+- `GET /health` - `{"status": "ok", "engine": "piper"}`
 - `GET /all-voices` - List all available Piper voices from HuggingFace
 - `GET /download?voice=<model_id>` - Download a voice
 - `POST /download` - Download a voice (JSON body: `{"voice": "model_id"}`)

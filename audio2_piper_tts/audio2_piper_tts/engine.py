@@ -19,7 +19,9 @@ import json
 import logging
 from pathlib import Path
 import re
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+
+from audio2_stream_tts_worker import AudioFormat
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -138,6 +140,25 @@ class PiperEngine:
         _LOGGER.info('loading voice %s', path)
         self.loaded[voice] = self.piper.PiperVoice.load(path, use_cuda=self.cuda)
         return voice
+
+    def stream(self, text: str, voice: str = '', speed: Optional[float] = None,
+               syn_config: Any = None) -> Tuple[AudioFormat, Iterator[bytes]]:
+        """
+        Start speaking text; return its format and its 16-bit audio, a sentence at a time.
+
+        speed (1.0 normal, 1.5 faster) scales the voice's length scale, or syn_config's (a
+        piper.SynthesisConfig) if it has one. Raises ValueError for a voice that is not
+        installed.
+        """
+        piper_voice = self.load(voice)
+        if speed is not None:
+            if syn_config is None:
+                syn_config = self.piper.SynthesisConfig()
+            length_scale = syn_config.length_scale or piper_voice.config.length_scale
+            syn_config.length_scale = length_scale / speed
+        audio_format = AudioFormat(samplerate=piper_voice.config.sample_rate, channels=1,
+                                   sample_format='s16')
+        return audio_format, self.sentences(piper_voice, text, syn_config)
 
     @staticmethod
     def sentences(voice: Any, text: str, syn_config: Any = None) -> Iterator[bytes]:

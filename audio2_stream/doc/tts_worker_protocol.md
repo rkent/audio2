@@ -92,3 +92,34 @@ def main():
 ```
 
 `serve()` moves file descriptor 1 aside before creating the engine, so anything else written to stdout (including by C libraries) goes to stderr instead of corrupting the frames. It handles cancellation between pieces, reports exceptions from `synthesize` in the end frame, and ignores SIGINT.
+
+## Shared engine code (`audio2_stream_tts`)
+
+The text-to-speech packages of this repository (`audio2_espeak_tts`, `audio2_piper_tts`, `audio2_kitten_tts` and `audio2_tiny_tts`) each offer one engine two ways, as a worker and as an HTTP server, and share the code for both through the Python package `audio2_stream_tts`, which `audio2_stream` also installs. An engine provides `voices()` and `stream(text, voice='', speed=None)`, which returns the audio format and the audio pieces, produced as they are synthesized (`audio2_stream_tts.engine.TtsEngine`). Then:
+
+| Module | Provides |
+|---|---|
+| `audio2_stream_tts.worker` | `run_worker(program, parser, make_engine)`: the whole `main()` of a worker program (options, logging to stderr, and `serve()`) |
+| `audio2_stream_tts.server` | `create_app(engine, name)`: a Flask app with `POST /` (`text` or `input`, `voice`, `speed`; returns WAV; JSON errors with status 400 or 500), `GET /voices` and `GET /health`, to which a package can add its own routes and request fields; and `run_server(node_name, default_port, setup)`: the node, with its `host`, `port` and `debug` parameters, serving the app with waitress |
+| `audio2_stream_tts.audio` | Converting pieces, `silence()` in whole frames, `join_sentences()` (pauses between sentences), and `to_wav()` |
+| `audio2_stream_tts.text` | `split_sentences()` |
+| `audio2_stream_tts.testing` | `run_worker(command, requests)`, which runs a worker through this protocol and returns its frames and log, and `read_wav()` |
+
+```python
+import argparse
+
+from audio2_stream_tts.worker import run_worker
+
+
+def make_engine(options):
+    from my_package.engine import MyEngine   # Heavy imports here, once stdout is protected
+    return MyEngine(voice=options.voice)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--voice', default='')
+    run_worker('my_tts_worker', parser, make_engine, argv)
+```
+
+Flask, waitress and rclpy are imported only by the server functions, so packages that use them declare them; `audio2_stream` does not depend on them.

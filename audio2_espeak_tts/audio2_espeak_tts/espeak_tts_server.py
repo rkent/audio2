@@ -14,99 +14,36 @@
 # limitations under the License.
 
 """
-Flask web server with HTTP API for espeak-ng (or espeak).
+Web server with HTTP API for espeak-ng or espeak (audio2_stream_tts.server's API).
 
-The same speech is also available to audio2_play_node without HTTP, as the espeak worker
-(espeak_tts_worker.py).
+A request's "speed" is in words per minute. The same speech is also available to
+audio2_play_node without HTTP, as the espeak worker (espeak_tts_worker.py).
 """
 
-import logging
-from typing import Any, Optional
+from typing import Any
 
-from audio2_espeak_tts.espeak import to_wav
+from audio2_espeak_tts.engine import EspeakEngine
+from audio2_stream_tts.server import create_app as create_tts_app
+from audio2_stream_tts.server import run_server
 
 DEFAULT_PORT = 5003
 
-_LOGGER = logging.getLogger(__name__)
-
 
 def create_app(espeak: Any) -> Any:
-    """
-    Return the Flask app serving espeak, an audio2_espeak_tts.espeak.Espeak.
-
-    POST / with a JSON body {"text" (or "input", as OpenAI names it): "...", "voice": "...",
-    "speed": 175} returns the speech as a WAV file. "voice" and "speed" (in words per minute)
-    are optional. GET /voices lists the voices, and GET /health reports that the server is up.
-    """
-    from flask import Flask, jsonify, request, Response
-    app = Flask(__name__)
-
-    @app.route('/', methods=['POST'])
-    def app_synthesize() -> Any:
-        data = request.get_json(force=True, silent=True)
-        if not isinstance(data, dict):
-            return jsonify(error='the body must be a JSON object'), 400
-        text = str(data.get('input', data.get('text', ''))).strip()
-        if not text:
-            return jsonify(error='no text provided'), 400
-        voice = str(data.get('voice') or '')
-        speed: Optional[int] = None
-        if data.get('speed') is not None:
-            try:
-                speed = int(float(data['speed']))
-            except (TypeError, ValueError):
-                return jsonify(error='speed must be a number of words per minute'), 400
-            if speed <= 0:
-                return jsonify(error='speed must be a number of words per minute'), 400
-        try:
-            audio_format, audio = espeak.synthesize(text, voice=voice, speed=speed)
-        except ValueError as error:  # A voice that is not valid
-            return jsonify(error=str(error)), 400
-        except RuntimeError as error:  # espeak failed, as it does for an unknown voice
-            _LOGGER.warning('%s', error)
-            return jsonify(error=str(error)), 500
-        return Response(to_wav(audio_format, audio), mimetype='audio/wav')
-
-    @app.route('/voices', methods=['GET'])
-    def app_voices() -> Any:
-        return jsonify(voices=espeak.voices())
-
-    @app.route('/health', methods=['GET'])
-    def app_health() -> Any:
-        return jsonify(status='ok', engine='espeak', program=espeak.program)
-
-    return app
+    """Return the Flask app serving espeak, an EspeakEngine."""
+    return create_tts_app(espeak, 'espeak', info={'program': espeak.program})
 
 
 def ros_main(args: Any = None) -> None:
     """ROS2 entry point: run the server, configured by ROS parameters."""
-    import rclpy
-    from rclpy.node import Node
 
-    from audio2_espeak_tts.espeak import Espeak
-
-    rclpy.init(args=args)
-    node = Node('espeak_tts_server')
-    try:
-        host = node.declare_parameter('host', '0.0.0.0').value
-        port = node.declare_parameter('port', DEFAULT_PORT).value
+    def setup(node: Any) -> Any:
         program = node.declare_parameter('program', '').value
         voice = node.declare_parameter('voice', '').value
         speed = node.declare_parameter('speed', 0).value
-        debug = node.declare_parameter('debug', False).value
+        return create_app(EspeakEngine(program or None, voice=voice, speed=speed or None))
 
-        logging.basicConfig(level=logging.DEBUG if debug else logging.INFO)
-        espeak = Espeak(program or None, voice=voice, speed=speed or None)
-        app = create_app(espeak)
-
-        from waitress import serve
-        node.get_logger().info(f'espeak server listening on {host}:{port}')
-        serve(app, host=host, port=port)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    run_server('espeak_tts_server', DEFAULT_PORT, setup, args)
 
 
 if __name__ == '__main__':

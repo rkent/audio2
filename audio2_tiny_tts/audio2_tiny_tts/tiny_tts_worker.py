@@ -25,81 +25,14 @@ TinyTTS makes between sentences of one text.
 """
 
 import argparse
-import logging
-import re
-import sys
-from typing import Any, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Optional, Sequence
 
-from audio2_stream_tts_worker import AudioFormat, Request, serve
-import numpy as np
-
-# A sentence ends at . ! ? ; or : followed by white space, or at a line break
-_SENTENCE_END = re.compile(r'(?<=[.!?;:])\s+|\n+')
-
-# Samples quieter than this (about -46 dBFS) at the edges of a sentence are trimmed as silence
-SILENCE_THRESHOLD = 0.005
-# Kept on each side of the speech when trimming, so soft starts and endings are not cut off
-EDGE_MARGIN_S = 0.03
-# With the margins, about the 0.15 to 0.25 s pause TinyTTS makes between sentences of one text
-DEFAULT_SENTENCE_PAUSE_S = 0.2
+from audio2_stream_tts.worker import run_worker
+from audio2_tiny_tts.engine import DEFAULT_SENTENCE_PAUSE_S
 
 
-def split_sentences(text: str) -> List[str]:
-    """Split text into sentences, dropping pieces with nothing to say (only punctuation)."""
-    return [piece.strip() for piece in _SENTENCE_END.split(text)
-            if any(c.isalnum() for c in piece)]
-
-
-def trim_silence(samples: np.ndarray, samplerate: int,
-                 threshold: float = SILENCE_THRESHOLD,
-                 margin_s: float = EDGE_MARGIN_S) -> np.ndarray:
-    """Return samples without the silence at either end, apart from a short margin."""
-    loud = np.abs(samples) > threshold
-    if not loud.any():
-        return samples[:0]
-    first = int(np.argmax(loud))
-    last = len(loud) - 1 - int(np.argmax(loud[::-1]))
-    margin = int(margin_s * samplerate)
-    return samples[max(0, first - margin):last + 1 + margin]
-
-
-class TinyTtsWorkerEngine:
-    """The TinyTTS model, serving requests from audio2_play_node."""
-
-    def __init__(self, options: argparse.Namespace):
-        # Imported here, after serve() has protected stdout, since torch is slow to load
-        from audio2_tiny_tts import engine
-        self.engine = engine
-        self.speaker = engine.resolve_speaker(options.speaker)
-        self.speed = options.speed
-        self.sentence_pause = options.sentence_pause
-        self.model = engine.load_model(options.checkpoint, options.cuda)
-
-    def voices(self) -> List[str]:
-        return list(self.engine.SPEAKERS)
-
-    def synthesize(self, request: Request) -> Tuple[AudioFormat, Iterator[Any]]:
-        speaker = self.engine.resolve_speaker(request.voice, self.speaker)
-        return (AudioFormat(samplerate=self.engine.SAMPLE_RATE, channels=1, sample_format='f32'),
-                self.sentences(request.text, speaker))
-
-    def sentences(self, text: str, speaker: str) -> Iterator[Any]:
-        rate = self.engine.SAMPLE_RATE
-        pause = np.zeros(int(self.sentence_pause * rate), dtype=np.float32)
-        first = True
-        for sentence in split_sentences(text):
-            audio = trim_silence(np.asarray(self.engine.synthesize_pcm(
-                self.model, sentence, speaker=speaker, speed=self.speed), dtype=np.float32), rate)
-            if audio.size == 0:
-                continue
-            if not first:
-                yield pause
-            first = False
-            yield audio
-
-
-def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+def make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=(__doc__ or '').strip().splitlines()[0])
     parser.add_argument('--checkpoint', default=None,
                         help='G.pth checkpoint (default: the one tiny_tts_vendor installs)')
     parser.add_argument('--speaker', default='MALE',
@@ -109,16 +42,18 @@ def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument('--sentence-pause', type=float, default=DEFAULT_SENTENCE_PAUSE_S,
                         help='seconds of silence between sentences')
     parser.add_argument('--cuda', action='store_true', help='use CUDA if available')
-    return parser.parse_args(argv)
+    return parser
+
+
+def make_engine(options: argparse.Namespace) -> Any:
+    from audio2_tiny_tts.engine import TinyEngine
+    return TinyEngine(options.checkpoint, cuda=options.cuda, speaker=options.speaker,
+                      speed=options.speed, sentence_pause=options.sentence_pause)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """Entry point of the tiny_tts_worker program."""
-    options = parse_options(sys.argv[1:] if argv is None else argv)
-    # stderr is the node's log; stdout belongs to the protocol
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
-                        format='tiny_tts_worker: %(message)s')
-    serve(lambda: TinyTtsWorkerEngine(options))
+    run_worker('tiny_tts_worker', make_parser(), make_engine, argv)
 
 
 if __name__ == '__main__':

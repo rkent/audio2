@@ -40,15 +40,6 @@ def fake() -> Iterator[Any]:
             sys.modules['kittenml'] = saved
 
 
-def test_split_sentences() -> None:
-    from audio2_kitten_tts.engine import split_sentences
-    assert split_sentences('Hello there. How are you?  Fine!') == [
-        'Hello there.', 'How are you?', 'Fine!']
-    assert split_sentences('One; two: three\nfour') == ['One;', 'two:', 'three', 'four']
-    assert split_sentences('A decimal 3.5 is not an end') == ['A decimal 3.5 is not an end']
-    assert split_sentences(' ... !! ') == []
-
-
 def test_warmed_up_on_load(fake: Any) -> None:
     from audio2_kitten_tts.engine import KittenEngine
     engine = KittenEngine('KittenML/kitten-tts-2-nano')
@@ -84,7 +75,9 @@ def test_sentences_with_gaps_and_speed(fake: Any) -> None:
     from audio2_kitten_tts.engine import KittenEngine, SENTENCE_GAP_S
     engine = KittenEngine('KittenML/kitten-tts-2-nano', speed=0.8)
     fake.CALLS.clear()
-    pieces = list(engine.sentences('Hello there. Bye!', voice='Eleanor'))
+    audio_format, stream = engine.stream('Hello there. Bye!', voice='Eleanor')
+    assert (audio_format.samplerate, audio_format.sample_format) == (24000, 'f32')
+    pieces = list(stream)
     gap = int(SENTENCE_GAP_S * 24000)
     assert [len(piece) for piece in pieces] == [10 * len('Hello there.'), gap, 10 * len('Bye!')]
     assert not pieces[1].any()

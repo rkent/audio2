@@ -134,6 +134,8 @@ ament_export_dependencies(rclcpp)
 
 # Python helper for text-to-speech workers (doc/tts_worker_protocol.md)
 ament_python_install_package(audio2_stream_tts_worker)
+# Python code shared by the text-to-speech packages: engines, workers and HTTP servers
+ament_python_install_package(audio2_stream_tts)
 
 # Built-in engine plugin "tone", which beeps in place of speech
 add_library(${PROJECT_NAME}_tone_engine SHARED src/plugins/ToneEngine.cpp)
@@ -199,6 +201,13 @@ if(BUILD_TESTING)
     ${SNDFILE_LIBRARIES}
     rclcpp::rclcpp
     ${audio2_stream_msgs_TARGETS}
+  )
+
+  # The Python package shared by the text-to-speech packages (audio2_stream_tts)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_audio2_stream_tts test/python
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+    TIMEOUT 120
   )
 
   # WorkerEngine and worker discovery, against a fake worker using the Python helper

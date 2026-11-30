@@ -37,7 +37,7 @@ def engine() -> Any:
 
 
 def test_speaks(engine: Any) -> None:
-    pieces = list(engine.sentences('The robot has finished charging. It is ready to go.'))
+    pieces = list(engine.stream('The robot has finished charging. It is ready to go.')[1])
     assert len(pieces) == 3, 'two sentences and the gap between them'
     seconds = sum(len(piece) for piece in pieces) / engine.sample_rate
     assert 2.0 < seconds < 8.0

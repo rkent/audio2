@@ -53,6 +53,7 @@ running TinyTTS on another machine (provider `tiny-tts-http`).
 | `checkpoint` | string | `""` | Path to a `G.pth` checkpoint file. If empty, uses the one installed by `tiny_tts_vendor`, or else downloads it from Hugging Face |
 | `speaker` | string | `"MALE"` | Default speaker ID (`"MALE"` is the only built-in speaker) |
 | `speed` | double | `1.0` | Default speech speed (1.0=normal, 1.5=faster, 0.7=slower) |
+| `sentence_pause` | double | `0.2` | Seconds of silence between sentences, which are synthesized one at a time and trimmed of TinyTTS's own silence, as by the worker |
 | `cuda` | bool | `false` | Enable CUDA GPU acceleration |
 | `debug` | bool | `false` | Enable debug logging |
 
@@ -91,7 +92,7 @@ field names for compatibility:
 | `voice` or `speaker` | string | Speaker name (default: `"MALE"`) |
 | `speed` | float | Speech speed multiplier (default: `1.0`) |
 
-Returns `audio/wav` bytes.
+Returns `audio/wav` bytes. The body is read as JSON whatever its content type. A bad request (no text, or a `speed` that is not a positive number) gets status 400 and `{"error": "..."}`; a failure of the engine, status 500.
 
 **Example request:**
 ```bash
@@ -101,9 +102,10 @@ curl -X POST http://localhost:5001/ \
   --output hello.wav
 ```
 
-### `GET /speakers` — List available speakers
+### `GET /voices`, `GET /speakers` — List available speakers
 
-Returns a JSON object listing the available speaker IDs.
+`/voices` returns `{"voices": [...]}`, as the other audio2 text-to-speech servers do; `/speakers`
+returns the same list as:
 
 ```json
 {"speakers": ["MALE"]}

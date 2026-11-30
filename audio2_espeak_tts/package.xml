@@ -12,7 +12,7 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>python3-flask</exec_depend>
   <exec_depend>python3-waitress</exec_depend>
-  <!-- Both use audio2_stream's worker helper (audio2_stream_tts_worker) -->
+  <!-- Both use the code shared by the text-to-speech packages (audio2_stream_tts) -->
   <exec_depend>audio2_stream</exec_depend>
 
   <test_depend>ament_copyright</test_depend>

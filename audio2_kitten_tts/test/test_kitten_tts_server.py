@@ -12,77 +12,58 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tests of kitten_tts_server's HTTP API, with a fake engine."""
+"""
+Tests of kitten_tts_server, with the fake kittenml.
 
-import array
-import io
-from typing import Any, List, Optional
-import wave
+The HTTP API itself is audio2_stream_tts.server's, tested in audio2_stream.
+"""
 
-import numpy as np
+from pathlib import Path
+import sys
+from typing import Any, Iterator
+
 import pytest
 
-flask = pytest.importorskip('flask')
+pytest.importorskip('flask')
+testing = pytest.importorskip('audio2_stream_tts.testing')
 
-
-class FakeEngine:
-    """Speaks each text as 100 samples of 0.5, recording what it was asked."""
-
-    model = 'fake-model'
-    sample_rate = 16000
-
-    def __init__(self) -> None:
-        self.requests: List[Any] = []
-
-    def voices(self) -> List[str]:
-        return ['en:Eleanor', 'de:Paul']
-
-    def synthesize(self, text: str, voice: str = '', speed: Optional[float] = None) -> Any:
-        if voice == 'Nobody':
-            raise ValueError("no voice 'Nobody'")
-        self.requests.append((text, voice, speed))
-        return np.full(100, 0.5, dtype=np.float32)
+FAKES = str(Path(__file__).resolve().parent / 'fakes')
 
 
 @pytest.fixture
-def engine() -> FakeEngine:
-    return FakeEngine()
+def client() -> Iterator[Any]:
+    """Return a test client of the server, with an engine using the fake kittenml."""
+    saved = sys.modules.pop('kittenml', None)
+    sys.path.insert(0, FAKES)
+    try:
+        from audio2_kitten_tts.engine import KittenEngine
+        from audio2_kitten_tts.kitten_tts_server import create_app
+        yield create_app(KittenEngine('KittenML/kitten-tts-2-nano')).test_client()
+    finally:
+        sys.path.remove(FAKES)
+        sys.modules.pop('kittenml', None)
+        if saved is not None:
+            sys.modules['kittenml'] = saved
 
 
-@pytest.fixture
-def client(engine: FakeEngine) -> Any:
-    from audio2_kitten_tts.kitten_tts_server import create_app
-    return create_app(engine).test_client()
-
-
-def test_synthesize_returns_wav(client: Any, engine: FakeEngine) -> None:
-    reply = client.post('/', json={'text': ' Hello ', 'voice': 'de:Paul', 'speed': 1.5})
+def test_speaks_as_wav(client: Any) -> None:
+    reply = client.post('/', json={'text': 'Hi. Yo!', 'voice': 'de:Paul', 'speed': 2.0})
     assert reply.status_code == 200
-    assert reply.mimetype == 'audio/wav'
-    with wave.open(io.BytesIO(reply.data)) as wav:
-        assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (16000, 1, 2)
-        frames = array.array('h', wav.readframes(wav.getnframes()))  # The host is little-endian
-    assert len(frames) == 100
-    assert frames[0] == int(0.5 * 32767)
-    assert engine.requests == [('Hello', 'de:Paul', 1.5)]
+    (rate, channels, width), samples = testing.read_wav(reply.data)
+    assert (rate, channels, width) == (24000, 1, 2)
+    # Two sentences of 10 samples per character, of value speed / 4, and the gap between them
+    assert len(samples) == 10 * len('Hi.') + int(0.15 * 24000) + 10 * len('Yo!')
+    assert samples[0] == int(0.5 * 32767)
 
 
-def test_openai_input_and_defaults(client: Any, engine: FakeEngine) -> None:
-    assert client.post('/', json={'input': 'Hi', 'voice': None}).status_code == 200
-    assert engine.requests == [('Hi', '', None)]
-
-
-def test_bad_requests(client: Any) -> None:
-    assert client.post('/', json={'text': '  '}).status_code == 400
-    assert client.post('/', data='not json').status_code == 400
-    assert client.post('/', json=['a list']).status_code == 400
-    assert client.post('/', json={'text': 'Hi', 'speed': 'fast'}).status_code == 400
-    reply = client.post('/', json={'text': 'Hi', 'voice': 'Nobody'})
+def test_unknown_voice(client: Any) -> None:
+    reply = client.post('/', json={'text': 'Hi.', 'voice': 'Nobody'})
     assert reply.status_code == 400
     assert 'no voice' in reply.get_json()['error']
 
 
 def test_voices_and_health(client: Any) -> None:
-    assert client.get('/voices').get_json() == {'voices': ['en:Eleanor', 'de:Paul']}
+    assert client.get('/voices').get_json() == {
+        'voices': ['en:Eleanor', 'en:Max', 'de:Anna', 'de:Paul']}
     assert client.get('/health').get_json() == {
-        'status': 'ok', 'engine': 'kitten-tts', 'model': 'fake-model'}
+        'status': 'ok', 'engine': 'kitten-tts', 'model': 'KittenML/kitten-tts-2-nano'}

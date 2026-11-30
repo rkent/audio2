@@ -22,33 +22,12 @@ text is split into sentences, and each is sent as soon as it is synthesized.
 """
 
 import argparse
-import logging
-import sys
-from typing import Any, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Optional, Sequence
 
-from audio2_stream_tts_worker import AudioFormat, Request, serve
+from audio2_stream_tts.worker import run_worker
 
 
-class KittenTtsWorkerEngine:
-    """The KittenTTS model, serving requests from audio2_play_node."""
-
-    def __init__(self, options: argparse.Namespace):
-        # Imported here, after serve() has protected stdout, since kittenml is slow to load
-        from audio2_kitten_tts.engine import KittenEngine
-        self.engine = KittenEngine(options.model, voice=options.voice, speed=options.speed,
-                                   backend=options.backend, cache_dir=options.cache_dir)
-
-    def voices(self) -> List[str]:
-        return self.engine.voices()
-
-    def synthesize(self, request: Request) -> Tuple[AudioFormat, Iterator[Any]]:
-        # Checks the voice now, so a bad one fails before any audio
-        self.engine.voice_arguments(request.voice)
-        return (AudioFormat(samplerate=self.engine.sample_rate, channels=1, sample_format='f32'),
-                self.engine.sentences(request.text, request.voice))
-
-
-def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+def make_parser() -> argparse.ArgumentParser:
     from audio2_kitten_tts.engine import DEFAULT_MODEL
     parser = argparse.ArgumentParser(description=(__doc__ or '').strip().splitlines()[0])
     parser.add_argument('--model', default=DEFAULT_MODEL,
@@ -62,20 +41,19 @@ def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
                         help="KittenTTS backend, such as torch or cuda (default: the model's)")
     parser.add_argument('--cache-dir', default='',
                         help="where downloaded models are kept (default: Hugging Face's cache)")
-    return parser.parse_args(argv)
+    return parser
+
+
+def make_engine(options: argparse.Namespace) -> Any:
+    # Imported here, once stdout belongs to the protocol, since kittenml is slow to load
+    from audio2_kitten_tts.engine import KittenEngine
+    return KittenEngine(options.model, voice=options.voice, speed=options.speed,
+                        backend=options.backend, cache_dir=options.cache_dir)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """Entry point of the kitten_tts_worker program."""
-    options = parse_options(sys.argv[1:] if argv is None else argv)
-    # stderr is the node's log; stdout belongs to the protocol
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
-                        format='kitten_tts_worker: %(message)s')
-    # Hugging Face's HTTP client logs every request of a model download at INFO
-    # (httpx2 from huggingface_hub 2, httpx before it)
-    for name in ('httpx', 'httpx2'):
-        logging.getLogger(name).setLevel(logging.WARNING)
-    serve(lambda: KittenTtsWorkerEngine(options))
+    run_worker('kitten_tts_worker', make_parser(), make_engine, argv)
 
 
 if __name__ == '__main__':

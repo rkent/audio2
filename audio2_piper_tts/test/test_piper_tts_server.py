@@ -16,11 +16,10 @@
 """Tests of piper_tts_server's HTTP API, with a fake engine."""
 
 import array
-import io
 import types
 from typing import Any, Dict, Iterator, List, Optional
-import wave
 
+from audio2_stream_tts import testing
 import pytest
 
 pytest.importorskip('piper')
@@ -73,8 +72,8 @@ def make_client(engine: FakeEngine, **settings: Any) -> Any:
 
 
 def read_wav(data: bytes) -> Any:
-    with wave.open(io.BytesIO(data)) as wav:
-        return wav.getframerate(), list(array.array('h', wav.readframes(wav.getnframes())))
+    (rate, _, _), samples = testing.read_wav(data)
+    return rate, samples
 
 
 def test_synthesize(engine: FakeEngine) -> None:

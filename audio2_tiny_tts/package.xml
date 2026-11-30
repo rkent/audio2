@@ -6,10 +6,11 @@
   <description>TinyTTS text-to-speech for audio2_play_node: a worker it runs directly (provider tiny-tts), and an OpenAI-compatible web server</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>Apache-2.0</license>
-  <!-- Only the web server (tiny_tts_server) needs Flask and waitress -->
+  <!-- Only the web server (tiny_tts_server) needs ROS, Flask and waitress -->
+  <exec_depend>rclpy</exec_depend>
   <exec_depend>python3-waitress</exec_depend>
   <exec_depend>python3-flask</exec_depend>
-  <!-- The worker uses audio2_stream's worker helper (audio2_stream_tts_worker) -->
+  <!-- Both use the code shared by the text-to-speech packages (audio2_stream_tts) -->
   <exec_depend>audio2_stream</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>python3-numpy</exec_depend>

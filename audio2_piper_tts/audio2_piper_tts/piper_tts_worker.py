@@ -24,34 +24,13 @@ time, and each sentence is sent as soon as it is ready.
 """
 
 import argparse
-import logging
-import sys
-from typing import Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Optional, Sequence
 
 from audio2_piper_tts.engine import DEFAULT_DATA_DIR, DEFAULT_VOICE
-from audio2_stream_tts_worker import AudioFormat, Request, serve
+from audio2_stream_tts.worker import run_worker
 
 
-class PiperWorkerEngine:
-    """Piper voices, serving requests from audio2_play_node."""
-
-    def __init__(self, options: argparse.Namespace):
-        # Imported here, after serve() has protected stdout, since piper loads onnxruntime
-        from audio2_piper_tts.engine import PiperEngine
-        self.engine = PiperEngine(options.data_dir, voice=options.voice, cuda=options.cuda,
-                                  download=options.download)
-
-    def voices(self) -> List[str]:
-        return self.engine.voices()
-
-    def synthesize(self, request: Request) -> Tuple[AudioFormat, Iterator[bytes]]:
-        voice = self.engine.load(request.voice)
-        audio_format = AudioFormat(samplerate=voice.config.sample_rate, channels=1,
-                                   sample_format='s16')
-        return audio_format, self.engine.sentences(voice, request.text)
-
-
-def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=(__doc__ or '').strip().splitlines()[0])
     parser.add_argument('--data-dir', action='append', default=None,
                         help='folder of voices (VOICE.onnx and VOICE.onnx.json); may be given '
@@ -61,16 +40,19 @@ def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument('--download', action='store_true',
                         help='download voices that are not installed, into the first data folder')
     parser.add_argument('--cuda', action='store_true', help='use CUDA')
-    return parser.parse_args(argv)
+    return parser
+
+
+def make_engine(options: argparse.Namespace) -> Any:
+    # Imported here, once stdout belongs to the protocol, since piper loads onnxruntime
+    from audio2_piper_tts.engine import PiperEngine
+    return PiperEngine(options.data_dir, voice=options.voice, cuda=options.cuda,
+                       download=options.download)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """Entry point of the piper_tts_worker program."""
-    options = parse_options(sys.argv[1:] if argv is None else argv)
-    # stderr is the node's log; stdout belongs to the protocol
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
-                        format='piper_tts_worker: %(message)s')
-    serve(lambda: PiperWorkerEngine(options))
+    run_worker('piper_tts_worker', make_parser(), make_engine, argv)
 
 
 if __name__ == '__main__':

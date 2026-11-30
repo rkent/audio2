@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tests of audio2_tiny_tts.engine with the real model; skipped where TinyTTS cannot run."""
+"""Tests of audio2_tiny_tts.model with the real model; skipped where TinyTTS cannot run."""
 
 import importlib.util
 from pathlib import Path
@@ -32,10 +32,10 @@ pytestmark = pytest.mark.skipif(bool(_missing), reason=f'not installed: {", ".jo
 
 @pytest.fixture(scope='module')
 def engine() -> Any:
-    from audio2_tiny_tts import engine
-    if engine.vendored_checkpoint() is None:
+    from audio2_tiny_tts import model
+    if model.vendored_checkpoint() is None:
         pytest.skip('tiny_tts_vendor is not installed')
-    return engine
+    return model
 
 
 @pytest.fixture(scope='module')
