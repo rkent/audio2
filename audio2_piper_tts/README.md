@@ -1,7 +1,7 @@
 # audio2_piper_tts
 
 [Piper](https://github.com/OHF-Voice/piper1-gpl) text-to-speech for `audio2_play_node`, in two
-forms:
+forms that share one engine (`engine.py`):
 
 - **Worker** (`piper_tts_worker`, provider `piper`): a text-to-speech
   [worker](../audio2_stream/doc/tts_worker_protocol.md) that `audio2_play_node` starts and keeps

@@ -25,20 +25,11 @@ time, and each sentence is sent as soon as it is ready.
 
 import argparse
 import logging
-from pathlib import Path
-import re
 import sys
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Iterator, List, Optional, Sequence, Tuple
 
+from audio2_piper_tts.engine import DEFAULT_DATA_DIR, DEFAULT_VOICE
 from audio2_stream_tts_worker import AudioFormat, Request, serve
-
-DEFAULT_VOICE = 'en_US-joe-medium'
-# Folder of voices, relative to the working directory (that of audio2_play_node)
-DEFAULT_DATA_DIR = 'piper_tts_voices'
-# Piper voice names, such as en_US-joe-medium: nothing that could reach outside a data folder
-_VOICE_NAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_-]*')
-
-logger = logging.getLogger('piper_tts_worker')
 
 
 class PiperWorkerEngine:
@@ -46,71 +37,25 @@ class PiperWorkerEngine:
 
     def __init__(self, options: argparse.Namespace):
         # Imported here, after serve() has protected stdout, since piper loads onnxruntime
-        import piper
-        self.piper = piper
-        self.data_dirs = [Path(d) for d in (options.data_dir or [DEFAULT_DATA_DIR])]
-        self.default_voice: str = options.voice
-        self.cuda: bool = options.cuda
-        self.download: bool = options.download
-        self.loaded: Dict[str, Any] = {}
-        # Loaded now if installed, so the first request does not wait for it
-        if self.find_model(self.default_voice) is not None:
-            self.load(self.default_voice)
-        else:
-            logger.warning('default voice %s is not in %s', self.default_voice,
-                           ', '.join(str(d.resolve()) for d in self.data_dirs))
+        from audio2_piper_tts.engine import PiperEngine
+        self.engine = PiperEngine(options.data_dir, voice=options.voice, cuda=options.cuda,
+                                  download=options.download)
 
     def voices(self) -> List[str]:
-        """Return the voices installed in the data folders."""
-        names = {path.name[:-len('.onnx')] for data_dir in self.data_dirs
-                 for path in data_dir.glob('*.onnx')}
-        return sorted(names)
-
-    def find_model(self, voice: str) -> Optional[Path]:
-        for data_dir in self.data_dirs:
-            path = data_dir / f'{voice}.onnx'
-            if path.exists():
-                return path
-        return None
-
-    def load(self, voice: str) -> Any:
-        """Return the voice named voice, loading (and if allowed, downloading) it if needed."""
-        if voice in self.loaded:
-            return self.loaded[voice]
-        if not _VOICE_NAME.fullmatch(voice):
-            raise ValueError(f'invalid piper voice {voice!r}')
-        path = self.find_model(voice)
-        if path is None and self.download:
-            from piper.download_voices import download_voice
-            download_dir = self.data_dirs[0]
-            download_dir.mkdir(parents=True, exist_ok=True)
-            logger.info('downloading voice %s to %s', voice, download_dir.resolve())
-            download_voice(voice, download_dir)
-            path = self.find_model(voice)
-        if path is None:
-            raise ValueError(f'piper voice {voice} is not installed in '
-                             + ', '.join(str(d.resolve()) for d in self.data_dirs))
-        logger.info('loading voice %s', path)
-        self.loaded[voice] = self.piper.PiperVoice.load(path, use_cuda=self.cuda)
-        return self.loaded[voice]
+        return self.engine.voices()
 
     def synthesize(self, request: Request) -> Tuple[AudioFormat, Iterator[bytes]]:
-        voice = self.load(request.voice or self.default_voice)
+        voice = self.engine.load(request.voice)
         audio_format = AudioFormat(samplerate=voice.config.sample_rate, channels=1,
                                    sample_format='s16')
-        return audio_format, self.sentences(voice, request.text)
-
-    @staticmethod
-    def sentences(voice: Any, text: str) -> Iterator[bytes]:
-        for chunk in voice.synthesize(text):
-            yield chunk.audio_int16_bytes
+        return audio_format, self.engine.sentences(voice, request.text)
 
 
 def parse_options(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=(__doc__ or '').strip().splitlines()[0])
     parser.add_argument('--data-dir', action='append', default=None,
                         help='folder of voices (VOICE.onnx and VOICE.onnx.json); may be given '
-                        'more than once (default: piper_tts_voices, in the working directory)')
+                        f'more than once (default: {DEFAULT_DATA_DIR}, in the working directory)')
     parser.add_argument('--voice', default=DEFAULT_VOICE,
                         help=f'voice for requests that do not name one (default: {DEFAULT_VOICE})')
     parser.add_argument('--download', action='store_true',

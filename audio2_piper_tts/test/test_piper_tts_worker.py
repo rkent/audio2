@@ -55,7 +55,7 @@ class PiperVoice:
             if sentence:
                 yield Chunk(b''.join(ord(c).to_bytes(2, 'little') for c in sentence))
 
-def download_voice(voice, download_dir):
+def download_voice(voice, download_dir, force_redownload=False):
     print('downloading', voice, file=sys.stderr)
     (Path(download_dir) / (voice + '.onnx')).write_text('24000')
 
