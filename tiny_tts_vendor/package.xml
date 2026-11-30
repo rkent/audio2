@@ -23,7 +23,7 @@
 
   <!-- tiny_tts's runtime Python dependencies (torch, torchaudio, g2p-en, transformers,
        numba, soundfile, huggingface_hub) are installed with pip, from
-       config_docker/pip_requirements.txt, and are not declared here. -->
+       pip_requirements.txt in this directory, and are not declared here. -->
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
