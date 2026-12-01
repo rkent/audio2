@@ -2,17 +2,30 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
+
+#include <boost/asio.hpp>
 
 #include "audio2_stream/TtsEngineRegistry.hpp"
 #include "HttpTemplateEngine.hpp"
 
+using audio2_stream::HttpLimits;
+using audio2_stream::HttpTemplateEngine;
 using audio2_stream::TtsAudioFormat;
 using audio2_stream::TtsEngineRegistry;
 using audio2_stream::TtsParams;
@@ -110,7 +123,280 @@ struct Collected
   }
 };
 
+namespace asio = boost::asio;
+using asio::ip::tcp;
+
+std::string lower(std::string text)
+{
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+      return static_cast<char>(std::tolower(c));
+    });
+  return text;
+}
+
+// An HTTP server on 127.0.0.1 that takes one connection, on its own thread. Once it has read
+// the request (headers and body), it calls respond(socket, request, done); done is set when the
+// server is destroyed, for responses that wait.
+class FakeServer
+{
+public:
+  using Respond =
+    std::function<void (tcp::socket &, const std::string &, const std::atomic<bool> &)>;
+
+  explicit FakeServer(Respond respond)
+  : acceptor_(io_, tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)),
+    respond_(std::move(respond))
+  {
+    port_ = acceptor_.local_endpoint().port();
+    thread_ = std::thread([this] {run();});
+  }
+
+  ~FakeServer()
+  {
+    done_ = true;
+    if (!accepted_) {
+      // Unblock the accept, for a test that never connected
+      try {
+        tcp::socket socket(io_);
+        socket.connect(tcp::endpoint(asio::ip::make_address("127.0.0.1"), port_));
+      } catch (const std::exception &) {
+      }
+    }
+    thread_.join();
+  }
+
+  unsigned short port() const {return port_;}
+
+  std::string request()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return request_;
+  }
+
+private:
+  void run()
+  {
+    try {
+      tcp::socket socket(io_);
+      acceptor_.accept(socket);
+      accepted_ = true;
+      if (done_) {
+        return;
+      }
+      asio::streambuf buffer;
+      asio::read_until(socket, buffer, "\r\n\r\n");
+      std::string data(asio::buffers_begin(buffer.data()), asio::buffers_end(buffer.data()));
+      std::size_t body_start = data.find("\r\n\r\n") + 4;
+      std::string headers = lower(data.substr(0, body_start));
+      std::size_t length = 0;
+      auto at = headers.find("content-length:");
+      if (at != std::string::npos) {
+        length = std::stoul(headers.substr(at + 15));
+      }
+      if (data.size() < body_start + length) {
+        std::string rest(body_start + length - data.size(), '\0');
+        asio::read(socket, asio::buffer(rest));
+        data += rest;
+      }
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        request_ = data;
+      }
+      respond_(socket, data, done_);
+    } catch (const std::exception &) {
+      // The client went away
+    }
+  }
+
+  asio::io_context io_;
+  tcp::acceptor acceptor_;
+  Respond respond_;
+  unsigned short port_ = 0;
+  std::atomic<bool> done_{false};
+  std::atomic<bool> accepted_{false};
+  std::mutex mutex_;
+  std::string request_;
+  std::thread thread_;
+};
+
+std::string http_response(int code, const std::string & body, const std::string & type)
+{
+  return "HTTP/1.1 " + std::to_string(code) + " X\r\nContent-Type: " + type +
+         "\r\nContent-Length: " + std::to_string(body.size()) +
+         "\r\nConnection: close\r\n\r\n" + body;
+}
+
+// Respond with a fixed reply
+FakeServer::Respond reply_with(std::string response)
+{
+  return [response](tcp::socket & socket, const std::string &, const std::atomic<bool> &) {
+           asio::write(socket, asio::buffer(response));
+         };
+}
+
+// Never respond, until the server is destroyed
+void stall(tcp::socket &, const std::string &, const std::atomic<bool> & done)
+{
+  while (!done) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+}
+
+// A template for the server at port, with the given extra headers (as a JSON array)
+std::filesystem::path write_template(unsigned short port, const std::string & headers)
+{
+  static int count = 0;
+  auto path = std::filesystem::temp_directory_path() /
+    ("audio2_http_template_test_" +
+    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "_" +
+    std::to_string(count++) + ".json");
+  std::ofstream(path) << R"({"url": "http://127.0.0.1:)" << port << R"(/", "headers": )" <<
+    headers << R"(, "body": {"text": "{{ text }}"}})";
+  return path;
+}
+
+// Run one request to the server at port; return the error, if any
+std::optional<std::string> speak(
+  unsigned short port, Collected & got, const std::string & headers = "[]",
+  HttpLimits limits = {}, const std::atomic<bool> * stop = nullptr)
+{
+  auto path = write_template(port, headers);
+  HttpTemplateEngine engine(path, limits);
+  TtsParams params;
+  params.text = "Hello \"you\"";
+  std::atomic<bool> never{false};
+  auto error = engine.synthesize(params, got.on_format(), got.on_audio(), stop ? *stop : never);
+  std::filesystem::remove(path);
+  return error;
+}
+
+std::size_t count_of(const std::string & text, const std::string & part)
+{
+  std::size_t count = 0;
+  for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) {
+    count++;
+  }
+  return count;
+}
+
+double seconds_since(std::chrono::steady_clock::time_point start)
+{
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
 }  // namespace
+
+TEST(HttpTemplateEngine, SpeaksReply)
+{
+  auto wav = make_wav(ramp(100), 16000, 1);
+  FakeServer server(reply_with(http_response(200, std::string(wav.begin(), wav.end()),
+    "audio/wav")));
+  Collected got;
+  auto error = speak(server.port(), got, R"(["Authorization: Bearer key"])");
+  EXPECT_EQ(error, std::nullopt) << *error;
+  ASSERT_TRUE(got.format);
+  EXPECT_EQ(got.format->samplerate, 16000);
+  EXPECT_EQ(got.frames, 100u);
+  auto request = server.request();
+  EXPECT_NE(request.find("Authorization: Bearer key\r\n"), std::string::npos) << request;
+  EXPECT_EQ(count_of(lower(request), "content-type:"), 1u) << request;
+  EXPECT_NE(request.find("Content-Type: application/json\r\n"), std::string::npos) << request;
+  // The text is escaped inside the JSON string
+  EXPECT_NE(request.find(R"({"text":"Hello \"you\""})"), std::string::npos) << request;
+}
+
+TEST(HttpTemplateEngine, TemplateContentTypeNotDuplicated)
+{
+  FakeServer server(reply_with(http_response(500, "", "text/plain")));
+  Collected got;
+  speak(server.port(), got, R"(["content-type: application/json; charset=utf-8"])");
+  auto request = server.request();
+  EXPECT_EQ(count_of(lower(request), "content-type:"), 1u) << request;
+  EXPECT_NE(request.find("content-type: application/json; charset=utf-8\r\n"),
+    std::string::npos) << request;
+}
+
+TEST(HttpTemplateEngine, ServerErrorMessageReported)
+{
+  FakeServer server(reply_with(http_response(400, R"({"error": "no voice 'Nobody'"})",
+    "application/json")));
+  Collected got;
+  EXPECT_EQ(speak(server.port(), got), "HTTP error code: 400: no voice 'Nobody'");
+  EXPECT_FALSE(got.format);
+}
+
+TEST(HttpTemplateEngine, StalledServerTimesOut)
+{
+  FakeServer server(stall);
+  HttpLimits limits;
+  limits.stall_timeout_s = 1;
+  Collected got;
+  auto start = std::chrono::steady_clock::now();
+  auto error = speak(server.port(), got, "[]", limits);
+  ASSERT_TRUE(error);
+  EXPECT_NE(error->find("no data for 1 s"), std::string::npos) << *error;
+  // curl measures the speed over the last few seconds, so it gives up after about 6 s however
+  // short the limit; the point is that it gives up
+  EXPECT_LT(seconds_since(start), 30.0);
+}
+
+TEST(HttpTemplateEngine, StopEndsWaitingRequest)
+{
+  FakeServer server(stall);
+  std::atomic<bool> stop{false};
+  std::thread stopper([&stop] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      stop = true;
+    });
+  Collected got;
+  auto start = std::chrono::steady_clock::now();
+  EXPECT_EQ(speak(server.port(), got, "[]", HttpLimits{}, &stop), std::nullopt);
+  EXPECT_LT(seconds_since(start), 5.0) << "stopped well before the stall timeout";
+  stopper.join();
+}
+
+TEST(HttpTemplateEngine, LargeReplyRejected)
+{
+  FakeServer server(reply_with(http_response(200, std::string(10000, 'x'), "audio/wav")));
+  HttpLimits limits;
+  limits.max_reply_bytes = 1000;
+  Collected got;
+  EXPECT_EQ(speak(server.port(), got, "[]", limits),
+    "The reply is larger than the limit of 1000 bytes");
+}
+
+TEST(HttpTemplateEngine, HttpErrorMessage)
+{
+  using audio2_stream::http_error_message;
+  auto text = [](const std::string & body) {return std::vector<uint8_t>(body.begin(), body.end());};
+  EXPECT_EQ(http_error_message(500, {}), "HTTP error code: 500");
+  // Ours, OpenAI's, ElevenLabs', FastAPI's and others
+  EXPECT_EQ(http_error_message(400, text(R"({"error": "bad speed"})")),
+    "HTTP error code: 400: bad speed");
+  EXPECT_EQ(http_error_message(401, text(R"({"error": {"message": "Invalid key", "code": 1}})")),
+    "HTTP error code: 401: Invalid key");
+  EXPECT_EQ(http_error_message(400, text(R"({"detail": {"status": "x", "message": "No voice"}})")),
+    "HTTP error code: 400: No voice");
+  EXPECT_EQ(http_error_message(404, text(R"({"detail": "Not Found"})")),
+    "HTTP error code: 404: Not Found");
+  EXPECT_EQ(http_error_message(400, text(R"({"message": "Too long"})")),
+    "HTTP error code: 400: Too long");
+  EXPECT_EQ(http_error_message(400, text(R"({"code": 7})")), "HTTP error code: 400");
+  // Plain text, made one line; binary data is left out; long messages are cut short
+  EXPECT_EQ(http_error_message(500, text("Internal\nServer Error\n")),
+    "HTTP error code: 500: Internal Server Error");
+  EXPECT_EQ(http_error_message(500, {'a', 0, 'b'}), "HTTP error code: 500");
+  auto message = http_error_message(500, text(std::string(1000, 'y')));
+  EXPECT_EQ(message, "HTTP error code: 500: " + std::string(300, 'y') + "...");
+}
+
+TEST(HttpTemplateEngine, HasHeader)
+{
+  using audio2_stream::has_header;
+  EXPECT_TRUE(has_header({"Accept: */*", "content-TYPE: text/plain"}, "Content-Type"));
+  EXPECT_FALSE(has_header({"Accept: */*", "X-Content-Type: a"}, "Content-Type"));
+  EXPECT_FALSE(has_header({}, "Content-Type"));
+}
 
 TEST(DecodeSoundFile, DecodesToFloat)
 {

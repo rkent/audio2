@@ -241,6 +241,8 @@ if(BUILD_TESTING)
     ${PROJECT_NAME}
     ${SNDFILE_LIBRARIES}
     rclcpp::rclcpp
+    # Boost.Asio, for a fake HTTP server
+    Boost::boost
     ${audio2_stream_msgs_TARGETS}
   )
 
