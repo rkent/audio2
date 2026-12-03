@@ -5,6 +5,7 @@ Audio transport and processing for ROS2
 
 | Package | Description |
 |---|---|
+| [`audio2`](audio2/README.md) | Metapackage that depends on all of the packages below, with launch files that demonstrate them |
 | [`audio2_stream`](audio2_stream/README.md) | Nodes that play and capture audio on Linux (ALSA) and Windows (WASAPI): sound files, text-to-speech, and audio streamed between nodes over topics |
 | `audio2_stream_msgs` | Messages for `audio2_stream`: audio chunks, play-file requests and text-to-speech requests |
 | [`audio2_samples`](audio2_samples/README.md) | Short public domain (CC0) audio files in many formats and sample rates, for tests and demos |
@@ -17,7 +18,8 @@ Audio transport and processing for ROS2
 | `tiny_tts_vendor` | Vendor package that installs [TinyTTS](https://github.com/tronghieuit/tiny-tts) from a pinned upstream commit, and its model checkpoint from a pinned Hugging Face revision, for `audio2_tiny_tts` |
 
 To get started, see [audio2_stream](audio2_stream/README.md), which covers building and running
-the play node.
+the play node. The [`audio2`](audio2/README.md) package's launch files demonstrate the
+packages' features.
 
 ## Licenses
 

@@ -1,0 +1,46 @@
+# audio2
+
+Metapackage for the audio2 repository. It depends on every package in the repository, so
+one name builds or installs them all, and it installs launch files that demonstrate them.
+
+## Building
+
+From the root of your workspace:
+
+```bash
+colcon build --packages-up-to audio2
+source install/setup.bash
+```
+
+This builds every package, including all four text-to-speech engines. Some of them need pip
+packages (each package's `pip_requirements.txt`) and downloaded voices or models; see their
+READMEs. To build only some packages, name them instead, as in the
+[audio2_stream README](../audio2_stream/README.md#building).
+
+## Demos
+
+Each demo starts the nodes it needs and sends them requests with `ros2 topic pub`, so you can
+copy the requests into your own scripts. Run one with, for example:
+
+```bash
+ros2 launch audio2 stream_handling.launch.py
+```
+
+To list a demo's arguments, add `--show-args`. Every demo that plays sound takes `device_name`,
+the playback device (`default` for the system default).
+
+| Launch file | Demonstrates | Needs |
+|---|---|---|
+| `play_file.launch.py` | Playing a sound file. Arguments: `file`, `handle` | |
+| `stream_handling.launch.py` | What happens when a sound arrives while others play: mix, mute, queue, ignore and cancel, with a log line for each saying what to listen for | |
+| `remote_stream.launch.py` | Streaming a sound file over a ROS topic with `audio2_play_remote_node`, for another node (possibly on another machine) to play. Argument: `file` | |
+| `capture_loopback.launch.py` | Capturing a microphone with `audio2_capture_node` and playing it over a topic. Use headphones. Arguments: `capture_device`, `channels` | A microphone |
+| `tts.launch.py` | Speaking text. Arguments: `text`, `provider` (empty for the default, `piper`), `voice` | The provider's package, and its voice or model |
+| `tts_compare.launch.py` | The same sentence spoken by each provider in turn. Arguments: `providers` (comma-separated, default `espeak,piper,kitten-tts,tiny-tts,tone`), `text` | Providers not installed are skipped, with an error from `audio2_play_node` |
+| `tts_server.launch.py` | Text-to-speech from an HTTP server, through `audio2_stream`'s `<engine>-http` template. Arguments: `engine` (`piper`, `espeak`, `kitten-tts` or `tiny-tts`), `text`, `voice`, `request_delay` | The engine's package, and its voice or model |
+| `alsa_gain.launch.py` | Watching an ALSA mixer control's gain with `alsa_gain_node` (`ros2 topic echo /alsa_gain`), and setting it. Arguments: `control`, `device`, `percent` (empty to only watch), `muted`, `publish_rate` | Linux |
+
+The demos with no needs listed use only `audio2_stream` and the sounds in `audio2_samples`.
+
+Text in the `text` arguments must not contain single quotes, which end the `ros2 topic pub`
+message.

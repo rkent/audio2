@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>audio2</name>
+  <version>0.0.0</version>
+  <description>Metapackage for the audio2 repository: depends on all of its packages, and installs launch files that demonstrate them</description>
+  <maintainer email="kent@caspia.com">R. Kent James</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- All packages in the audio2 repository -->
+  <exec_depend>alsa_gain</exec_depend>
+  <exec_depend>alsa_gain_msgs</exec_depend>
+  <exec_depend>audio2_espeak_tts</exec_depend>
+  <exec_depend>audio2_kitten_tts</exec_depend>
+  <exec_depend>audio2_piper_tts</exec_depend>
+  <exec_depend>audio2_samples</exec_depend>
+  <exec_depend>audio2_stream</exec_depend>
+  <exec_depend>audio2_stream_msgs</exec_depend>
+  <exec_depend>audio2_tiny_tts</exec_depend>
+  <exec_depend>tiny_tts_vendor</exec_depend>
+
+  <!-- Used by the demo launch files -->
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2topic</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
