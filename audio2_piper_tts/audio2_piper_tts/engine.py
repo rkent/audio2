@@ -20,6 +20,7 @@ import logging
 from pathlib import Path
 import re
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+from urllib.error import HTTPError
 
 from audio2_stream_tts_worker import AudioFormat
 
@@ -103,13 +104,22 @@ class PiperEngine:
         return config
 
     def download_voice(self, voice: str, force_redownload: bool = False) -> None:
-        """Download voice into the download folder, whether or not downloads are on."""
+        """
+        Download voice into the download folder, whether or not downloads are on.
+
+        Raise ValueError if voice is not a valid name, or is not a Piper voice.
+        """
         if not _VOICE_NAME.fullmatch(voice):
             raise ValueError(f'invalid piper voice {voice!r}')
         from piper.download_voices import download_voice
         self.download_dir.mkdir(parents=True, exist_ok=True)
         _LOGGER.info('downloading voice %s to %s', voice, self.download_dir.resolve())
-        download_voice(voice, self.download_dir, force_redownload=force_redownload)
+        try:
+            download_voice(voice, self.download_dir, force_redownload=force_redownload)
+        except HTTPError as error:
+            if error.code == 404:
+                raise ValueError(f'there is no piper voice {voice} to download') from None
+            raise
 
     def load(self, voice: str = '') -> Any:
         """

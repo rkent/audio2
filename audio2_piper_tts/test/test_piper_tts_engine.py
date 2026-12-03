@@ -15,11 +15,13 @@
 
 """Tests of audio2_piper_tts.engine, with a fake in place of the piper module."""
 
+from email.message import Message
 import json
 from pathlib import Path
 import sys
 import types
 from typing import Any, List
+from urllib.error import HTTPError
 
 from audio2_piper_tts.engine import model_id_of, PiperEngine
 import pytest
@@ -51,6 +53,8 @@ def fake_piper(monkeypatch: pytest.MonkeyPatch) -> List[str]:
 
     def download_voice(voice: str, download_dir: Path, force_redownload: bool = False) -> None:
         log.append(f'download {voice}')
+        if 'nosuch' in voice:
+            raise HTTPError(f'https://example.com/{voice}.onnx', 404, 'Not Found', Message(), None)
         (Path(download_dir) / f'{voice}.onnx').write_text('')
 
     piper = types.ModuleType('piper')
@@ -120,6 +124,8 @@ def test_download(fake_piper: List[str], voices: Path, tmp_path: Path) -> None:
     engine.load('de_DE-new-medium')
     assert 'download de_DE-new-medium' in fake_piper
     assert (downloads / 'de_DE-new-medium.onnx').exists()
+    with pytest.raises(ValueError, match='there is no piper voice en_US-nosuch-medium'):
+        engine.load('en_US-nosuch-medium')
 
 
 def test_model_file_as_default(fake_piper: List[str], tmp_path: Path) -> None:

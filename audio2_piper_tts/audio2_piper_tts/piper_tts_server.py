@@ -14,24 +14,19 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# The Piper-specific routes and request fields are adapted from
+# The Piper-specific request fields are adapted from
 # https://github.com/OHF-Voice/piper1-gpl/blob/main/src/piper/http_server.py
 
 """
-Web server with HTTP API for Piper (audio2_stream_tts.server's API, and Piper's own).
+Web server with HTTP API for Piper (audio2_stream_tts.server's API).
 
 Beyond the common API, a request may give "speaker" or "speaker_id" (for voices with several
-speakers), "length_scale", "noise_scale" and "noise_w_scale"; GET /voices returns each
-installed voice's config, GET /all-voices lists every Piper voice, and GET or POST /download
-downloads one. The same voices are also available to audio2_play_node without HTTP, as the
-piper worker (piper_tts_worker.py).
+speakers), "length_scale", "noise_scale" and "noise_w_scale". The same voices are also
+available to audio2_play_node without HTTP, as the piper worker (piper_tts_worker.py).
 """
 
-import json
-import logging
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Tuple
-from urllib.request import urlopen
 
 from audio2_stream_tts.audio import join_sentences, silence
 from audio2_stream_tts.server import create_app as create_tts_app
@@ -40,7 +35,32 @@ from audio2_stream_tts_worker import AudioFormat
 
 DEFAULT_PORT = 5000
 
-_LOGGER = logging.getLogger(__name__)
+
+def speaker_id_of(config: Any, data: Dict[str, Any], default: Optional[int]) -> Optional[int]:
+    """
+    Return the speaker of a request (JSON body data) to a voice whose config is config.
+
+    "speaker_id" (a number) or "speaker" (a name) chooses one, or else default, or else the
+    voice's first. Voices with one speaker have no speaker id (None). Raise ValueError for a
+    speaker the voice does not have.
+    """
+    if config.num_speakers <= 1:
+        return None
+    if data.get('speaker_id') is not None:
+        try:
+            speaker_id = int(data['speaker_id'])
+        except (TypeError, ValueError):
+            raise ValueError('speaker_id must be a whole number') from None
+    elif data.get('speaker'):
+        speaker_id = config.speaker_id_map.get(str(data['speaker']))
+        if speaker_id is None:
+            raise ValueError(f"unknown speaker {data['speaker']!r}; the voice has "
+                             f"{', '.join(config.speaker_id_map)}")
+    else:
+        speaker_id = default if default is not None else 0
+    if not 0 <= speaker_id < config.num_speakers:
+        raise ValueError(f'speaker_id must be from 0 to {config.num_speakers - 1}')
+    return speaker_id
 
 
 def create_app(engine: Any, speaker: Optional[int] = None,
@@ -52,86 +72,30 @@ def create_app(engine: Any, speaker: Optional[int] = None,
     speaker and the scales are used for requests that do not give them (None: the voice's
     own), and sentence_silence is the seconds of silence put between sentences.
     """
-    from flask import jsonify, request
     from piper import SynthesisConfig
-    from piper.download_voices import VOICES_JSON
 
     def synthesize(text: str, data: Dict[str, Any]) -> Tuple[AudioFormat, Iterable[Any]]:
-        req_model_id = str(data.get('voice') or '')
-        try:
-            voice = engine.load(req_model_id)
-        except Exception as error:  # Not installed (or not downloaded), or not a voice name
-            _LOGGER.warning('Voice not found: %s (%s). Using default voice.', req_model_id,
-                            error)
-            voice = engine.load()
-
-        speaker_id: Optional[int] = data.get('speaker_id')
-        if (voice.config.num_speakers > 1) and (speaker_id is None):
-            req_speaker = data.get('speaker')
-            if req_speaker:
-                speaker_id = voice.config.speaker_id_map.get(req_speaker)
-            if speaker_id is None:
-                _LOGGER.warning("Speaker not found: '%s' in %s", req_speaker,
-                                voice.config.speaker_id_map.keys())
-                speaker_id = speaker if speaker is not None else 0
-        if (speaker_id is not None) and (speaker_id > voice.config.num_speakers):
-            speaker_id = 0
+        voice = str(data.get('voice') or '')
+        config = engine.load(voice).config  # Raises ValueError for a voice not installed
 
         def setting(name: str, default: Optional[float], voice_value: float) -> float:
-            return float(data.get(name, default if default is not None else voice_value))
+            value = data.get(name, default if default is not None else voice_value)
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                raise ValueError(f'{name} must be a number') from None
 
         syn_config = SynthesisConfig(
-            speaker_id=speaker_id,
-            length_scale=setting('length_scale', length_scale, voice.config.length_scale),
-            noise_scale=setting('noise_scale', noise_scale, voice.config.noise_scale),
-            noise_w_scale=setting('noise_w_scale', noise_w_scale, voice.config.noise_w_scale),
+            speaker_id=speaker_id_of(config, data, speaker),
+            length_scale=setting('length_scale', length_scale, config.length_scale),
+            noise_scale=setting('noise_scale', noise_scale, config.noise_scale),
+            noise_w_scale=setting('noise_w_scale', noise_w_scale, config.noise_w_scale),
         )
-        speed = request_speed(data)
-        if speed is not None:
-            syn_config.length_scale /= speed
-        _LOGGER.debug("Synthesizing text: '%s' with config=%s", text, syn_config)
-        audio_format = AudioFormat(samplerate=voice.config.sample_rate, channels=1,
-                                   sample_format='s16')
-        sentences = ([audio] for audio in engine.sentences(voice, text, syn_config))
-        return audio_format, join_sentences(sentences, silence(audio_format, sentence_silence))
+        audio_format, sentences = engine.stream(text, voice, request_speed(data), syn_config)
+        return audio_format, join_sentences(([audio] for audio in sentences),
+                                            silence(audio_format, sentence_silence))
 
-    def installed_voices() -> Dict[str, Any]:
-        """Return the config of each installed voice."""
-        return {voice: config for voice in engine.voices()
-                if (config := engine.voice_config(voice)) is not None}
-
-    app = create_tts_app(engine, 'piper', synthesize=synthesize, voices=installed_voices)
-
-    @app.route('/all-voices', methods=['GET'])
-    def app_all_voices() -> Any:
-        """List all Piper voices from HuggingFace."""
-        with urlopen(VOICES_JSON) as response:
-            return jsonify(json.load(response))
-
-    def download(model_id: Any, force_redownload: bool) -> Any:
-        if not model_id:
-            return jsonify(error='voice is required'), 400
-        try:
-            engine.download_voice(str(model_id), force_redownload=force_redownload)
-        except ValueError as error:  # Not a voice name
-            return jsonify(error=str(error)), 400
-        return jsonify(engine.voice_config(str(model_id)) or {})
-
-    @app.route('/download', methods=['GET'])
-    def app_download_get() -> Any:
-        """Download a voice using query parameters."""
-        return download(request.args.get('voice'),
-                        request.args.get('force_redownload', 'false').lower() == 'true')
-
-    @app.route('/download', methods=['POST'])
-    def app_download() -> Any:
-        """Download a voice."""
-        data = request.get_json(force=True, silent=True)
-        if not isinstance(data, dict):
-            return jsonify(error='the body must be a JSON object'), 400
-        return download(data.get('voice'), bool(data.get('force_redownload', False)))
-
-    return app
+    return create_tts_app(engine, 'piper', synthesize=synthesize)
 
 
 def ros_main(args: Any = None) -> None:
