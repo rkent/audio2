@@ -14,7 +14,7 @@
 # limitations under the License.
 
 """
-KittenTTS as a text-to-speech worker of audio2_play_node (provider "kitten-tts").
+KittenTTS as a text-to-speech worker of audio2_play_node (provider "kitten").
 
 audio2_play_node starts this program once and sends it requests over stdin
 (doc/tts_worker_protocol.md in audio2_stream). The model is loaded and warmed up once. The

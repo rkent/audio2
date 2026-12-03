@@ -20,29 +20,29 @@ loads one that is not by skipping the weights that do not fit, and then produces
 the server and the worker check the checkpoint when they load it and fail with an error
 instead.
 
-## Worker: provider `tiny-tts`
+## Worker: provider `tiny`
 
 The package also installs `tiny_tts_worker`, which `audio2_play_node` runs itself as a
 text-to-speech [worker](../../../audio2_stream/doc/tts_worker_protocol.md): no HTTP server
-needs to be started. Select it with provider name `tiny-tts`:
+needs to be started. Select it with provider name `tiny`:
 
 ```bash
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
-  "{text: 'Hello there. How are you today?', provider: {name: 'tiny-tts'}}"
+  "{text: 'Hello there. How are you today?', provider: {name: 'tiny'}}"
 ```
 
 The node starts the worker on the first such request (or at startup, with
-`-p tts_preload:="['tiny-tts']"`), and it then stays loaded. The text is split into
+`-p tts_preload:="['tiny']"`), and it then stays loaded. The text is split into
 sentences, and each sentence plays as soon as it has been synthesized. TinyTTS surrounds each
 sentence with silence (about 0.2 s before and 0.4 s after), so the worker trims it and puts a
 fixed pause between sentences instead, close to the pause TinyTTS makes within one text; this
 also starts the speech sooner. `provider.voice` selects the speaker, as for the server. Unlike
 the server, the worker needs neither Flask nor waitress. Its options (`--checkpoint`,
 `--speaker`, `--speed`, `--sentence-pause` in seconds, default 0.2, and `--cuda`) can be added
-as `args` in the package's `resource/tiny-tts` registration.
+as `args` in the package's `resource/tiny` registration.
 
 The HTTP server below remains available, for clients other than `audio2_play_node` or for
-running TinyTTS on another machine (provider `tiny-tts-http`).
+running TinyTTS on another machine (provider `tiny-http`).
 
 ## Parameters
 
@@ -114,7 +114,7 @@ returns the same list as:
 ### `GET /health` — Health check
 
 ```json
-{"status": "ok", "engine": "tiny-tts"}
+{"status": "ok", "engine": "tiny"}
 ```
 
 ## Audio Output Format

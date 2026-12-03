@@ -66,4 +66,4 @@ def test_voices_and_health(client: Any) -> None:
     assert client.get('/voices').get_json() == {
         'voices': ['en:Eleanor', 'en:Max', 'de:Anna', 'de:Paul']}
     assert client.get('/health').get_json() == {
-        'status': 'ok', 'engine': 'kitten-tts', 'model': 'KittenML/kitten-tts-2-nano'}
+        'status': 'ok', 'engine': 'kitten', 'model': 'KittenML/kitten-tts-2-nano'}

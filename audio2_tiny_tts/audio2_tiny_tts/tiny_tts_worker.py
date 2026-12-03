@@ -14,7 +14,7 @@
 # limitations under the License.
 
 """
-TinyTTS as a text-to-speech worker of audio2_play_node (provider "tiny-tts").
+TinyTTS as a text-to-speech worker of audio2_play_node (provider "tiny").
 
 audio2_play_node starts this program once and sends it requests over stdin
 (doc/tts_worker_protocol.md in audio2_stream). The text is split into sentences, and each is

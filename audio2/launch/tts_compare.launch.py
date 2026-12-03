@@ -48,7 +48,7 @@ def generate_launch_description():
     arguments = [
         DeclareLaunchArgument(
             'providers',
-            default_value='espeak,piper,kitten-tts,tiny-tts,tone',
+            default_value='espeak,piper,kitten,tiny,tone',
             description='Comma-separated text-to-speech providers, spoken in this order'),
         DeclareLaunchArgument(
             'text',

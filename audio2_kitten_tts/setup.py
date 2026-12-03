@@ -10,9 +10,9 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        # Registers kitten_tts_worker with audio2_play_node as provider "kitten-tts"
+        # Registers kitten_tts_worker with audio2_play_node as provider "kitten"
         ('share/ament_index/resource_index/audio2_stream_tts_workers',
-            ['resource/kitten-tts']),
+            ['resource/kitten']),
     ],
     package_data={'': ['py.typed']},
     install_requires=['setuptools'],

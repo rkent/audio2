@@ -27,8 +27,8 @@ from launch_ros.substitutions import FindPackageShare
 SERVERS = {
     'piper': ('audio2_piper_tts', 'piper_tts_server'),
     'espeak': ('audio2_espeak_tts', 'espeak_tts_server'),
-    'kitten-tts': ('audio2_kitten_tts', 'kitten_tts_server'),
-    'tiny-tts': ('audio2_tiny_tts', 'tiny_tts_server'),
+    'kitten': ('audio2_kitten_tts', 'kitten_tts_server'),
+    'tiny': ('audio2_tiny_tts', 'tiny_tts_server'),
 }
 
 

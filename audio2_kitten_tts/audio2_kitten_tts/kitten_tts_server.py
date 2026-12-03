@@ -16,7 +16,7 @@
 """
 Web server with HTTP API for KittenTTS (audio2_stream_tts.server's API).
 
-The same model is also available to audio2_play_node without HTTP, as the kitten-tts worker
+The same model is also available to audio2_play_node without HTTP, as the kitten worker
 (kitten_tts_worker.py).
 """
 
@@ -30,7 +30,7 @@ DEFAULT_PORT = 5002
 
 def create_app(engine: Any) -> Any:
     """Return the Flask app serving engine, a KittenEngine."""
-    return create_tts_app(engine, 'kitten-tts', info={'model': engine.model})
+    return create_tts_app(engine, 'kitten', info={'model': engine.model})
 
 
 def ros_main(args: Any = None) -> None:

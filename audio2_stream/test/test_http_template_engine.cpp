@@ -422,14 +422,14 @@ TEST(TtsEngineRegistry, TemplatesRegistered)
   // No name means the default provider: the node does not declare tts_default_provider, so it is
   // piper if audio2_piper_tts is installed, or else none
   EXPECT_EQ(registry.default_provider(), registry.find("piper") ? "piper" : "");
-  EXPECT_NE(registry.default_provider(), "tiny-tts-http");
+  EXPECT_NE(registry.default_provider(), "tiny-http");
   EXPECT_NE(registry.default_provider(), "tone");
   if (!registry.default_provider().empty()) {
     EXPECT_EQ(registry.find(""), registry.find(registry.default_provider()));
   } else {
     EXPECT_EQ(registry.find(""), nullptr);
   }
-  EXPECT_NE(registry.find("tiny-tts-http"), nullptr) << "installed template";
+  EXPECT_NE(registry.find("tiny-http"), nullptr) << "installed template";
   EXPECT_NE(registry.find("tone"), nullptr) << "plugins are still found";
   EXPECT_EQ(registry.find("no-such-provider"), nullptr);
 }

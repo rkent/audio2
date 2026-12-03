@@ -61,4 +61,4 @@ def test_engine_error(client: Any) -> None:
 def test_speakers_voices_and_health(client: Any) -> None:
     assert client.get('/speakers').get_json() == {'speakers': ['MALE', 'FEMALE']}
     assert client.get('/voices').get_json() == {'voices': ['MALE', 'FEMALE']}
-    assert client.get('/health').get_json() == {'status': 'ok', 'engine': 'tiny-tts'}
+    assert client.get('/health').get_json() == {'status': 'ok', 'engine': 'tiny'}

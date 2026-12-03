@@ -36,8 +36,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'provider',
             default_value='',
-            description='Text-to-speech provider: a worker (piper, espeak, kitten-tts, '
-                        'tiny-tts), the tone plugin, or an HTTP template (piper-http, ...). '
+            description='Text-to-speech provider: a worker (piper, espeak, kitten, '
+                        'tiny), the tone plugin, or an HTTP template (piper-http, ...). '
                         'Empty for the default provider, piper'),
         DeclareLaunchArgument(
             'voice',

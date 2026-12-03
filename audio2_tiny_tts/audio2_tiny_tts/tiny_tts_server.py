@@ -18,7 +18,7 @@ OpenAI-compatible web server with HTTP API for TinyTTS (audio2_stream_tts.server
 
 A request may name its voice as "voice" (OpenAI names map to TinyTTS speakers) or "speaker".
 GET /speakers lists the speakers. The same model is also available to audio2_play_node without
-HTTP, as the tiny-tts worker (tiny_tts_worker.py).
+HTTP, as the tiny worker (tiny_tts_worker.py).
 """
 
 from typing import Any, Dict, Iterable, Tuple
@@ -37,7 +37,7 @@ def create_app(engine: Any) -> Any:
         voice = str(data.get('voice') or data.get('speaker') or '')
         return engine.stream(text, voice, request_speed(data))
 
-    app = create_tts_app(engine, 'tiny-tts', synthesize=synthesize)
+    app = create_tts_app(engine, 'tiny', synthesize=synthesize)
 
     @app.route('/speakers', methods=['GET'])
     def app_speakers() -> Any:

@@ -50,7 +50,7 @@ def create_app(engine: TtsEngine, name: str, synthesize: Optional[Synthesize] = 
                voices: Optional[Callable[[], Any]] = None,
                info: Optional[Dict[str, Any]] = None) -> Any:
     """
-    Return a Flask app serving engine, whose provider-like name is name ("kitten-tts").
+    Return a Flask app serving engine, whose provider-like name is name ("kitten").
 
     - POST / with a JSON body {"text" (or "input", as OpenAI names it): "...", "voice": "...",
       "speed": 1.0} returns the speech as a WAV file. "voice" and "speed" are optional. A bad

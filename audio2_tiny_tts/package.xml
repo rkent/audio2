@@ -3,7 +3,7 @@
 <package format="3">
   <name>audio2_tiny_tts</name>
   <version>0.0.0</version>
-  <description>TinyTTS text-to-speech for audio2_play_node: a worker it runs directly (provider tiny-tts), and an OpenAI-compatible web server</description>
+  <description>TinyTTS text-to-speech for audio2_play_node: a worker it runs directly (provider tiny), and an OpenAI-compatible web server</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>Apache-2.0</license>
   <!-- Only the web server (tiny_tts_server) needs ROS, Flask and waitress -->

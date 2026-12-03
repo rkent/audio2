@@ -387,9 +387,9 @@ TEST_F(TtsEngineTest, InvalidNamesIgnored)
 TEST(TtsEngineRegistryDefault, ChooseDefaultProvider)
 {
   auto choose = TtsEngineRegistry::choose_default_provider;
-  const std::vector<std::string> names{"espeak", "kitten-tts", "openai", "piper", "tone"};
+  const std::vector<std::string> names{"espeak", "kitten", "openai", "piper", "tone"};
   // An empty parameter: the first worker in name order, never a plugin or a template
-  EXPECT_EQ(choose("", {"piper", "kitten-tts"}, names), "kitten-tts");
+  EXPECT_EQ(choose("", {"piper", "kitten"}, names), "kitten");
   EXPECT_EQ(choose("", {"espeak", "piper"}, names), "espeak");
   EXPECT_EQ(choose("", {}, names), "") << "no worker: no default, not tone or openai";
   // A parameter names any installed provider, or none

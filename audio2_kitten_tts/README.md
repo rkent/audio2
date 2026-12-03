@@ -3,12 +3,12 @@
 [KittenTTS](https://github.com/KittenML/KittenTTS) text-to-speech for `audio2_play_node`, in two
 forms that share one engine:
 
-- **Worker** (`kitten_tts_worker`, provider `kitten-tts`): a text-to-speech
+- **Worker** (`kitten_tts_worker`, provider `kitten`): a text-to-speech
   [worker](../audio2_stream/doc/tts_worker_protocol.md) that `audio2_play_node` starts and
   keeps running itself. Speech plays a sentence at a time, as it is synthesized. No server needs
   to be started.
 - **HTTP server** (`kitten_tts_server`): a ROS node serving a small HTTP API, which
-  `audio2_play_node` reaches through its `kitten-tts-http` template, and other programs can use
+  `audio2_play_node` reaches through its `kitten-http` template, and other programs can use
   too.
 
 The default model, `KittenML/kitten-tts-2-nano`, is small (17M parameters per language), speaks
@@ -57,18 +57,18 @@ The worker lists the model's voices, as `LANGUAGE:NAME`, when it starts, and the
 Otis, Vincent, Max and Danny. The legacy 0.8 models (`KittenML/kitten-tts-nano-0.8-int8` and
 others) speak English only, with the voices Bella, Jasper, Luna, Bruno, Rosie, Hugo, Kiki and Leo.
 
-## Worker: provider `kitten-tts`
+## Worker: provider `kitten`
 
 With `audio2_play_node` running:
 
 ```bash
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
-  "{text: 'Hello there. How are you today?', provider: {name: 'kitten-tts', voice: 'Eleanor'}}"
+  "{text: 'Hello there. How are you today?', provider: {name: 'kitten', voice: 'Eleanor'}}"
 ```
 
 The node starts the worker on the first such request (or at startup, with
-`-p tts_preload:="['kitten-tts']"`), and it then stays loaded. The worker's options are fixed
-when it is installed, in `resource/kitten-tts` (`"args"`; see the worker protocol). Run
+`-p tts_preload:="['kitten']"`), and it then stays loaded. The worker's options are fixed
+when it is installed, in `resource/kitten` (`"args"`; see the worker protocol). Run
 `ros2 run audio2_kitten_tts kitten_tts_worker --help` to list them:
 
 | Option | Meaning |
@@ -85,19 +85,19 @@ when it is installed, in `resource/kitten-tts` (`"args"`; see the worker protoco
 ros2 run audio2_kitten_tts kitten_tts_server
 ```
 
-It loads the model, then listens on port 5002, which the `kitten-tts-http` template in
+It loads the model, then listens on port 5002, which the `kitten-http` template in
 `audio2_stream` expects:
 
 ```bash
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
-  "{text: 'Hello from the server.', provider: {name: 'kitten-tts-http', voice: 'Max'}}"
+  "{text: 'Hello from the server.', provider: {name: 'kitten-http', voice: 'Max'}}"
 ```
 
 | Request | Reply |
 |---|---|
 | `POST /` with JSON `{"text": "...", "voice": "...", "speed": 1.0}` (`"input"` is accepted in place of `"text"`, as OpenAI names it; `voice` and `speed` are optional) | The speech, as a 16-bit mono WAV file at 24000 Hz; or status 400 and `{"error": "..."}` |
 | `GET /voices` | `{"voices": ["en:Eleanor", ...]}` |
-| `GET /health` | `{"status": "ok", "engine": "kitten-tts", "model": "..."}` |
+| `GET /health` | `{"status": "ok", "engine": "kitten", "model": "..."}` |
 
 ROS parameters:
 

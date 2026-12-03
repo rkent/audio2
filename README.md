@@ -13,8 +13,8 @@ Audio transport and processing for ROS2
 | `alsa_gain_msgs` | Messages for `alsa_gain` |
 | [`audio2_espeak_tts`](audio2_espeak_tts/README.md) | espeak-ng (or espeak) text-to-speech: a worker that `audio2_play_node` runs itself (provider `espeak`), and an HTTP server that `audio2_stream` reaches through its `espeak-http` template |
 | [`audio2_piper_tts`](audio2_piper_tts/README.md) | [Piper](https://github.com/OHF-Voice/piper1-gpl) text-to-speech: a worker that `audio2_play_node` runs itself (provider `piper`, by default also used when a request names no provider), and an HTTP server that `audio2_stream` reaches through its `piper-http` template |
-| [`audio2_kitten_tts`](audio2_kitten_tts/README.md) | [KittenTTS](https://github.com/KittenML/KittenTTS) text-to-speech: a worker that `audio2_play_node` runs itself (provider `kitten-tts`), and an HTTP server that `audio2_stream` reaches through its `kitten-tts-http` template |
-| [`audio2_tiny_tts`](audio2_tiny_tts/doc/Nodes/tiny_tts_server.md) | TinyTTS text-to-speech: a worker that `audio2_play_node` runs itself (provider `tiny-tts`), and an OpenAI-compatible HTTP server that `audio2_stream` reaches through its `tiny-tts-http` template |
+| [`audio2_kitten_tts`](audio2_kitten_tts/README.md) | [KittenTTS](https://github.com/KittenML/KittenTTS) text-to-speech: a worker that `audio2_play_node` runs itself (provider `kitten`), and an HTTP server that `audio2_stream` reaches through its `kitten-http` template |
+| [`audio2_tiny_tts`](audio2_tiny_tts/doc/Nodes/tiny_tts_server.md) | TinyTTS text-to-speech: a worker that `audio2_play_node` runs itself (provider `tiny`), and an OpenAI-compatible HTTP server that `audio2_stream` reaches through its `tiny-http` template |
 | `tiny_tts_vendor` | Vendor package that installs [TinyTTS](https://github.com/tronghieuit/tiny-tts) from a pinned upstream commit, and its model checkpoint from a pinned Hugging Face revision, for `audio2_tiny_tts` |
 
 To get started, see [audio2_stream](audio2_stream/README.md), which covers building and running

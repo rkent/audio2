@@ -10,9 +10,9 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        # Registers the tiny_tts_worker program with audio2_play_node as provider "tiny-tts"
+        # Registers the tiny_tts_worker program with audio2_play_node as provider "tiny"
         ('share/ament_index/resource_index/audio2_stream_tts_workers',
-            ['resource/tiny-tts']),
+            ['resource/tiny']),
     ],
     package_data={'': ['py.typed']},
     install_requires=['setuptools'],
