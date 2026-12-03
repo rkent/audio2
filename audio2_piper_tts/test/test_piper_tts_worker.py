@@ -80,9 +80,9 @@ def samples(text: str) -> bytes:
 
 @pytest.fixture
 def workdir(tmp_path: Path) -> Path:
-    """Return a working directory with voices in piper_tts_voices/ (the default) and other/."""
-    (tmp_path / 'piper_tts_voices').mkdir()
-    (tmp_path / 'piper_tts_voices' / 'en_US-joe-medium.onnx').write_text('22050')
+    """Return a working directory with voices in .cache/piper_tts/ (the default) and other/."""
+    (tmp_path / '.cache' / 'piper_tts').mkdir(parents=True)
+    (tmp_path / '.cache' / 'piper_tts' / 'en_US-joe-medium.onnx').write_text('22050')
     (tmp_path / 'other').mkdir()
     (tmp_path / 'other' / 'en_US-amy-low.onnx').write_text('16000')
     return tmp_path
@@ -103,8 +103,8 @@ def test_voices_loaded_once_and_errors(workdir: Path) -> None:
         {'op': 'synthesize', 'id': 2, 'text': 'b', 'voice': 'en_US-amy-low'},
         {'op': 'synthesize', 'id': 3, 'text': 'c', 'voice': 'missing'},
         {'op': 'synthesize', 'id': 4, 'text': 'd',
-         'voice': '../piper_tts_voices/en_US-joe-medium'},
-    ], ['--data-dir', 'piper_tts_voices', '--data-dir', 'other', '--cuda'], workdir)
+         'voice': '../.cache/piper_tts/en_US-joe-medium'},
+    ], ['--data-dir', '.cache/piper_tts', '--data-dir', 'other', '--cuda'], workdir)
     assert run.hello['voices'] == ['en_US-amy-low', 'en_US-joe-medium']
     assert [(f['id'], f['samplerate']) for f in run.formats] == [(1, 16000), (2, 16000)]
     assert [end['error'] is None for end in run.ends] == [True, True, False, False]
@@ -116,19 +116,20 @@ def test_voices_loaded_once_and_errors(workdir: Path) -> None:
 def test_download(workdir: Path) -> None:
     run = run_worker(
         [{'op': 'synthesize', 'id': 1, 'text': 'x', 'voice': 'de_DE-new-medium'}],
-        ['--download', '--data-dir', 'downloads'], workdir)
+        ['--download'], workdir)
     assert run.ends == [{'id': 1, 'error': None}]
     assert run.formats[0]['samplerate'] == 24000
     assert 'downloading de_DE-new-medium' in run.log
-    assert (workdir / 'downloads' / 'de_DE-new-medium.onnx').exists()
+    # Into the default data folder
+    assert (workdir / '.cache' / 'piper_tts' / 'de_DE-new-medium.onnx').exists()
 
 
 def test_download_dir(workdir: Path) -> None:
     run = run_worker(
         [{'op': 'synthesize', 'id': 1, 'text': 'x', 'voice': 'de_DE-new-medium'},
          {'op': 'synthesize', 'id': 2, 'text': 'y', 'voice': 'en_US-joe-medium'}],
-        ['--download', '--data-dir', 'piper_tts_voices', '--download-dir', 'downloads'], workdir)
+        ['--download', '--data-dir', '.cache/piper_tts', '--download-dir', 'downloads'], workdir)
     assert run.ends == [{'id': 1, 'error': None}, {'id': 2, 'error': None}]
     assert (workdir / 'downloads' / 'de_DE-new-medium.onnx').exists()
-    assert not (workdir / 'piper_tts_voices' / 'de_DE-new-medium.onnx').exists()
+    assert not (workdir / '.cache' / 'piper_tts' / 'de_DE-new-medium.onnx').exists()
     assert 'downloading en_US-joe-medium' not in run.log, 'the data folder is still searched'

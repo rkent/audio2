@@ -37,7 +37,7 @@ A voice is a pair of files, `VOICE.onnx` and `VOICE.onnx.json`. Download one wit
 for example:
 
 ```bash
-python3 -m piper.download_voices --download-dir piper_tts_voices en_US-joe-medium
+python3 -m piper.download_voices --download-dir .cache/piper_tts en_US-joe-medium
 ```
 
 The [list of voices](https://huggingface.co/rhasspy/piper-voices) has samples of each, in
@@ -45,12 +45,12 @@ many languages. A voice's name is its path there: `de_DE/thorsten/medium` is
 `de_DE-thorsten-medium`. Each voice's `.onnx.json` names the espeak-ng language its text is
 read in, so a German voice reads German.
 
-The worker downloads a voice that is not installed the first time a request names it (it is
-installed with `--download`, in `resource/piper`), so only that request waits for it. So does
-the server, unless its `auto_download_voices` parameter is false.
-
-The worker and the server both look for voices in the folder `piper_tts_voices`, in their
+The worker and the server both look for voices in the folder `.cache/piper_tts`, in their
 working directory, and both use `en_US-joe-medium` when a request names no voice.
+
+The worker downloads a voice that is not installed into that folder the first time a request
+names it (it is installed with `--download`, in `resource/piper`), so only that request waits
+for it. So does the server, unless its `auto_download_voices` parameter is false.
 
 ## Worker: provider `piper`
 
@@ -71,7 +71,7 @@ worker protocol). Run `ros2 run audio2_piper_tts piper_tts_worker --help` to lis
 
 | Option | Meaning |
 |---|---|
-| `--data-dir` | Folder of voices; may be given more than once (default: `piper_tts_voices`, in the working directory) |
+| `--data-dir` | Folder of voices; may be given more than once (default: `.cache/piper_tts`, in the working directory) |
 | `--voice` | Voice for requests that do not name one (default: `en_US-joe-medium`) |
 | `--download` | Download voices that are not installed, into the download folder |
 | `--download-dir` | Folder that voices are downloaded into, also searched for voices (default: the first data folder) |

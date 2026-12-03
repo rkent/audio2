@@ -17,7 +17,7 @@ ROS2 node that runs the Piper TTS (Text-to-Speech) HTTP server using ROS paramet
 | `noise_w_scale` | double | `-1.0` | Noise width scale for synthesis (-1.0 to use model default) |
 | `cuda` | bool | `false` | Enable CUDA acceleration for synthesis |
 | `sentence_silence` | double | `0.0` | Silence duration (seconds) between sentences |
-| `data_dir` | string[] | `[str(Path.cwd() / 'piper_tts_voices')]` | Directories to search for voice models |
+| `data_dir` | string[] | `[str(Path.cwd() / '.cache/piper_tts')]` | Directories to search for voice models |
 | `download_dir` | string | `""` | Directory for downloading voice models (defaults to first data_dir) |
 | `debug` | bool | `false` | Enable debug logging |
 | `auto_download_voices` | bool | `true` | Automatically download requested voices if not found locally |

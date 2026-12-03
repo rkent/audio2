@@ -27,8 +27,8 @@ from audio2_stream_tts_worker import AudioFormat
 _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_VOICE = 'en_US-joe-medium'
-# Folder of voices, relative to the working directory
-DEFAULT_DATA_DIR = 'piper_tts_voices'
+# Folder of voices, also the one they are downloaded into, relative to the working directory
+DEFAULT_DATA_DIR = '.cache/piper_tts'
 # Piper voice names, such as en_US-joe-medium: nothing that could reach outside a data folder
 _VOICE_NAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_-]*')
 
