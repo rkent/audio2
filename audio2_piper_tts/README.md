@@ -40,7 +40,14 @@ for example:
 python3 -m piper.download_voices --download-dir piper_tts_voices en_US-joe-medium
 ```
 
-The [list of voices](https://huggingface.co/rhasspy/piper-voices) has samples of each.
+The [list of voices](https://huggingface.co/rhasspy/piper-voices) has samples of each, in
+many languages. A voice's name is its path there: `de_DE/thorsten/medium` is
+`de_DE-thorsten-medium`. Each voice's `.onnx.json` names the espeak-ng language its text is
+read in, so a German voice reads German.
+
+The worker downloads a voice that is not installed the first time a request names it (it is
+installed with `--download`, in `resource/piper`), so only that request waits for it. So does
+the server, unless its `auto_download_voices` parameter is false.
 
 The worker and the server both look for voices in the folder `piper_tts_voices`, in their
 working directory, and both use `en_US-joe-medium` when a request names no voice.
