@@ -1,1 +1,1 @@
-{"executable": "lib/audio2_voca_tts/voca_tts_worker"}
+{"executable": "lib/audio2_voca_tts/voca_tts_worker", "args": ["--threads", "2"]}
