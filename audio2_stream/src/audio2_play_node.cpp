@@ -78,7 +78,8 @@ public:
 
     param_desc.description = "Text-to-speech provider for requests that name none";
     param_desc.additional_constraints =
-      "A provider name. Empty: the first installed worker in name order (such as espeak).";
+      "A provider name. If it is empty or not installed, a warning is logged and the first "
+      "installed worker in name order (such as espeak) is used.";
     param_desc.read_only = true;
     this->declare_parameter<std::string>(
       audio2_stream::TtsEngineRegistry::DEFAULT_PROVIDER_PARAMETER,

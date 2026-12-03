@@ -6,8 +6,8 @@
 - **Worker** (`espeak_tts_worker`, provider `espeak`): a text-to-speech
   [worker](../audio2_stream/doc/tts_worker_protocol.md) that `audio2_play_node` starts and keeps
   running itself. To use it for a `TtsRequest` that names no provider, set the node's
-  `tts_default_provider` parameter to `espeak` (the default is `piper`). Speech plays as espeak
-  produces it. No server needs to be started.
+  `tts_default_provider` parameter to `espeak` (the default is `piper`; if piper is not
+  installed, espeak is used instead, with a warning). Speech plays as espeak produces it. No server needs to be started.
 - **HTTP server** (`espeak_tts_server`): a ROS node serving a small HTTP API, which
   `audio2_play_node` reaches through its `espeak-http` template, and other programs can use too.
 

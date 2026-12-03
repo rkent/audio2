@@ -151,8 +151,8 @@ public:
   // It is not built in: the audio2_piper_tts package registers a worker of that name.
   static constexpr const char * DEFAULT_PROVIDER = "piper";
   // Node parameter (a string) naming the provider used when a request names none. If the node
-  // does not declare it, DEFAULT_PROVIDER is used; if it is empty, the first installed worker in
-  // name order.
+  // does not declare it, DEFAULT_PROVIDER is used. If it is empty or names a provider that is
+  // not installed, a warning is logged and the first installed worker in name order is used.
   static constexpr const char * DEFAULT_PROVIDER_PARAMETER = "tts_default_provider";
 
   // Construct every engine, in order of precedence: pluginlib plugins of
@@ -164,7 +164,7 @@ public:
     rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
   // Only the given engines, without pluginlib (for tests). None of them counts as a worker, so
-  // an empty DEFAULT_PROVIDER_PARAMETER gives no default provider.
+  // there is no fallback if the requested default provider is not among them.
   TtsEngineRegistry(
     rclcpp::Node & node, std::map<std::string, TtsEngineSlot::EnginePtr> engines,
     std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
@@ -176,8 +176,8 @@ public:
   // The provider used when a request names none, or "" if there is none
   const std::string & default_provider() const {return default_provider_;}
 
-  // The default provider: requested, if it is not empty and one of names; else, if requested
-  // is empty, the first of workers in name order. "" if there is none.
+  // The default provider: requested, if it is one of names; else the first of workers in name
+  // order. "" if there is none.
   static std::string choose_default_provider(
     const std::string & requested, const std::vector<std::string> & workers,
     const std::vector<std::string> & names);

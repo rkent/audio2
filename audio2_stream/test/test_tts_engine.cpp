@@ -395,7 +395,8 @@ TEST(TtsEngineRegistryDefault, ChooseDefaultProvider)
   // A parameter names any installed provider, or none
   EXPECT_EQ(choose("openai", {"espeak"}, names), "openai");
   EXPECT_EQ(choose("tone", {}, names), "tone");
-  EXPECT_EQ(choose("missing", {"espeak"}, names), "") << "not the first worker instead";
+  EXPECT_EQ(choose("missing", {"piper", "espeak"}, names), "espeak") << "falls back to a worker";
+  EXPECT_EQ(choose("missing", {}, names), "") << "nothing to fall back to";
 }
 
 TEST_F(TtsEngineTest, DefaultProviderParameter)

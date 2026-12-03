@@ -265,8 +265,8 @@ std::string TtsEngineRegistry::choose_default_provider(
   const std::string & requested, const std::vector<std::string> & workers,
   const std::vector<std::string> & names)
 {
-  if (!requested.empty()) {
-    return std::find(names.begin(), names.end(), requested) == names.end() ? "" : requested;
+  if (std::find(names.begin(), names.end(), requested) != names.end()) {
+    return requested;
   }
   // Workers run locally, needing no server or account. Plugins are not chosen (the built-in
   // "tone" beeps rather than speaks), nor HTTP templates (each needs a server or an API key).
@@ -280,25 +280,29 @@ void TtsEngineRegistry::set_default_provider(rclcpp::Node & node)
     requested = node.get_parameter(DEFAULT_PROVIDER_PARAMETER).as_string();
   }
   default_provider_ = choose_default_provider(requested, workers_, names());
+  if (!default_provider_.empty() && default_provider_ == requested) {
+    RCLCPP_INFO(registry_logger, "Default text-to-speech provider: %s", requested.c_str());
+    return;
+  }
+  // The requested provider is not set, or not installed
+  std::string installed;
+  for (const auto & name : names()) {
+    installed += (installed.empty() ? "" : ", ") + name;
+  }
+  const std::string why = requested.empty() ?
+    std::string("The tts_default_provider parameter is empty") :
+    "The default text-to-speech provider " + requested + " (parameter tts_default_provider) "
+    "is not installed";
   if (!default_provider_.empty()) {
-    RCLCPP_INFO(registry_logger, "Default text-to-speech provider: %s%s",
-      default_provider_.c_str(), requested.empty() ?
-      " (the first installed worker; set the tts_default_provider parameter to choose another)" :
-      "");
-  } else if (!requested.empty()) {
-    std::string installed;
-    for (const auto & name : names()) {
-      installed += (installed.empty() ? "" : ", ") + name;
-    }
-    RCLCPP_ERROR(registry_logger,
-      "The default text-to-speech provider %s (parameter tts_default_provider) is not "
-      "installed, so requests that name no provider will fail. Installed providers: %s",
-      requested.c_str(), installed.empty() ? "none" : installed.c_str());
-  } else {
     RCLCPP_WARN(registry_logger,
-      "No default text-to-speech provider: tts_default_provider is empty and no worker is "
-      "installed, so requests that name no provider will fail. Install a worker package (such "
-      "as audio2_piper_tts), or set the tts_default_provider parameter.");
+      "%s, so the first installed worker, %s, is used instead. Installed providers: %s",
+      why.c_str(), default_provider_.c_str(), installed.c_str());
+  } else {
+    RCLCPP_ERROR(registry_logger,
+      "%s, and no worker is installed to use instead, so requests that name no provider will "
+      "fail. Install a worker package (such as audio2_piper_tts), or set the "
+      "tts_default_provider parameter. Installed providers: %s",
+      why.c_str(), installed.empty() ? "none" : installed.c_str());
   }
 }
 

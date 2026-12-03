@@ -25,7 +25,8 @@ source install/setup.bash
 `audio2_piper_tts` provides the `piper` text-to-speech provider, which is used when a request
 names none (unless the `tts_default_provider` parameter chooses another); it needs a voice (see
 its [README](../audio2_piper_tts/README.md#voices)). `audio2_espeak_tts` provides the `espeak`
-provider. Leave out either if you do not need it.
+provider, which is used instead, with a warning, if piper is not installed. Leave out either if
+you do not need it.
 
 ## Running the play node
 
