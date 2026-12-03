@@ -12,7 +12,7 @@
   `audio2_play_node` reaches through its `espeak-http` template, and other programs can use too.
 
 espeak is fast, small and speaks many languages, but sounds robotic; it suits status messages
-and testing. For more natural speech, see `audio2_kitten_tts`, `audio2_piper_tts` or `audio2_tiny_tts`.
+and testing. For more natural speech, see `audio2_kitten_tts`, `audio2_piper_tts`, `audio2_tiny_tts` or `audio2_voca_tts`.
 
 ## Installing
 

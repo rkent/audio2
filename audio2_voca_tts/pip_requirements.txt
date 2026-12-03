@@ -1,0 +1,6 @@
+# ONNX Runtime runs the model (dizione and the model itself come from tiny_voca_vendor)
+onnxruntime>=1.17
+# ament_mypy on humble (Python 3.10) needs newer versions than Ubuntu 22.04 ships
+packaging>=24;python_version<"3.11"
+pytest>=7,<8;python_version<"3.11"
+mypy>=1,<2;python_version<"3.11"

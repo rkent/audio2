@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tiny_voca_vendor</name>
+  <version>0.1.0</version>
+  <description>
+    Vendor package for tiny-voca (https://huggingface.co/n4ze3m/tiny-voca), a 4.5M-parameter
+    English text-to-speech model. Installs its ONNX model, config.json and phonemizer data from a
+    pinned Hugging Face revision, and its phonemizer, the dizione Python package
+    (https://github.com/n4ze3m/dizione), from a pinned upstream commit. Neither needs torch.
+  </description>
+  <maintainer email="kent@caspia.com">R. Kent James</maintainer>
+  <license>Apache-2.0</license>
+  <url type="website">https://huggingface.co/n4ze3m/tiny-voca</url>
+  <url type="repository">https://github.com/n4ze3m/dizione</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <build_depend>git</build_depend>
+  <build_depend>python3-pip</build_depend>
+  <build_depend>python3-setuptools</build_depend>
+  <build_depend>python3-wheel</build_depend>
+
+  <!-- dizione needs only NumPy -->
+  <exec_depend>python3-numpy</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

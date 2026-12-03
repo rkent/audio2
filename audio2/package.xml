@@ -19,7 +19,9 @@
   <exec_depend>audio2_stream</exec_depend>
   <exec_depend>audio2_stream_msgs</exec_depend>
   <exec_depend>audio2_tiny_tts</exec_depend>
+  <exec_depend>audio2_voca_tts</exec_depend>
   <exec_depend>tiny_tts_vendor</exec_depend>
+  <exec_depend>tiny_voca_vendor</exec_depend>
 
   <!-- Used by the demo launch files -->
   <exec_depend>launch</exec_depend>

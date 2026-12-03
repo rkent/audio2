@@ -16,6 +16,8 @@ Audio transport and processing for ROS2
 | [`audio2_kitten_tts`](audio2_kitten_tts/README.md) | [KittenTTS](https://github.com/KittenML/KittenTTS) text-to-speech: a worker that `audio2_play_node` runs itself (provider `kitten`), and an HTTP server that `audio2_stream` reaches through its `kitten-http` template |
 | [`audio2_tiny_tts`](audio2_tiny_tts/doc/Nodes/tiny_tts_server.md) | TinyTTS text-to-speech: a worker that `audio2_play_node` runs itself (provider `tiny`), and an OpenAI-compatible HTTP server that `audio2_stream` reaches through its `tiny-http` template |
 | `tiny_tts_vendor` | Vendor package that installs [TinyTTS](https://github.com/tronghieuit/tiny-tts) from a pinned upstream commit, and its model checkpoint from a pinned Hugging Face revision, for `audio2_tiny_tts` |
+| [`audio2_voca_tts`](audio2_voca_tts/README.md) | [tiny-voca](https://huggingface.co/n4ze3m/tiny-voca) text-to-speech, run with ONNX Runtime (no torch): a worker that `audio2_play_node` runs itself (provider `voca`), and an HTTP server that `audio2_stream` reaches through its `voca-http` template |
+| `tiny_voca_vendor` | Vendor package that installs tiny-voca's ONNX model and phonemizer data from a pinned Hugging Face revision, and its phonemizer, [dizione](https://github.com/n4ze3m/dizione), from a pinned upstream commit, for `audio2_voca_tts` |
 
 To get started, see [audio2_stream](audio2_stream/README.md), which covers building and running
 the play node. The [`audio2`](audio2/README.md) package's launch files demonstrate the

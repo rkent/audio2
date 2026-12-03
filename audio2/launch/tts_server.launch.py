@@ -29,6 +29,7 @@ SERVERS = {
     'espeak': ('audio2_espeak_tts', 'espeak_tts_server'),
     'kitten': ('audio2_kitten_tts', 'kitten_tts_server'),
     'tiny': ('audio2_tiny_tts', 'tiny_tts_server'),
+    'voca': ('audio2_voca_tts', 'voca_tts_server'),
 }
 
 
