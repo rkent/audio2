@@ -95,7 +95,7 @@ def main():
 
 ## Shared engine code (`audio2_stream_tts`)
 
-The text-to-speech packages of this repository (`audio2_espeak_tts`, `audio2_piper_tts`, `audio2_kitten_tts`, `audio2_tiny_tts` and `audio2_voca_tts`) each offer one engine two ways, as a worker and as an HTTP server, and share the code for both through the Python package `audio2_stream_tts`, which `audio2_stream` also installs. An engine provides `voices()` and `stream(text, voice='', speed=None)`, which returns the audio format and the audio pieces, produced as they are synthesized (`audio2_stream_tts.engine.TtsEngine`). Then:
+The text-to-speech packages of this repository (`audio2_espeak_tts`, `audio2_piper_tts` and `audio2_voca_tts`) each offer one engine two ways, as a worker and as an HTTP server, and share the code for both through the Python package `audio2_stream_tts`, which `audio2_stream` also installs. An engine provides `voices()` and `stream(text, voice='', speed=None)`, which returns the audio format and the audio pieces, produced as they are synthesized (`audio2_stream_tts.engine.TtsEngine`). Then:
 
 | Module | Provides |
 |---|---|

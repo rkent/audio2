@@ -13,14 +13,11 @@
   <exec_depend>alsa_gain</exec_depend>
   <exec_depend>alsa_gain_msgs</exec_depend>
   <exec_depend>audio2_espeak_tts</exec_depend>
-  <exec_depend>audio2_kitten_tts</exec_depend>
   <exec_depend>audio2_piper_tts</exec_depend>
   <exec_depend>audio2_samples</exec_depend>
   <exec_depend>audio2_stream</exec_depend>
   <exec_depend>audio2_stream_msgs</exec_depend>
-  <exec_depend>audio2_tiny_tts</exec_depend>
   <exec_depend>audio2_voca_tts</exec_depend>
-  <exec_depend>tiny_tts_vendor</exec_depend>
   <exec_depend>tiny_voca_vendor</exec_depend>
 
   <!-- Used by the demo launch files -->

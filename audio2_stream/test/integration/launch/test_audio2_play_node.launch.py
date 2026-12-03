@@ -45,13 +45,13 @@ def make_wav_chunk(samplerate, channels, frames):
     return buffer.getvalue()
 
 
-# The port in the installed tiny-http template, which the fake server stands in for
-TEMPLATE_PORT = 5001
+# The port in the installed voca-http template, which the fake server stands in for
+TEMPLATE_PORT = 5004
 
 
 class FakeTtsServer:
     """
-    HTTP server on the tiny-http template's port that answers every POST the same way.
+    HTTP server on the voca-http template's port that answers every POST the same way.
 
     Records each request body, parsed as JSON, in requests and sets received.
     """
@@ -76,7 +76,7 @@ class FakeTtsServer:
 
         self.requests = []
         self.received = threading.Event()
-        # Raises OSError if the port is in use, for example by a real tiny_tts_server
+        # Raises OSError if the port is in use, for example by a real voca_tts_server
         self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', TEMPLATE_PORT), Handler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
@@ -227,7 +227,7 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         server = self.start_fake_server(200, make_wav_chunk(32000, 2, 3200))
         # Characters that would break the template's JSON if they were not escaped
         text = 'Say "hi" \\ then\nstop'
-        self.publish_tts('tiny-http', text, voice='alloy')
+        self.publish_tts('voca-http', text, voice='alloy')
 
         self.assertTrue(server.received.wait(10), 'the template request should reach the server')
         self.assertEqual(server.requests, [{'text': text, 'voice': 'alloy'}])
@@ -239,7 +239,7 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
     def test_tts_template_http_error_reported(self, proc_output, node_under_test):
         """Test that an HTTP error from a template provider is reported."""
         server = self.start_fake_server(500, b'')
-        self.publish_tts('tiny-http', 'Server error test')
+        self.publish_tts('voca-http', 'Server error test')
         self.assertTrue(server.received.wait(10), 'the template request should reach the server')
         proc_output.assertWaitFor('HTTP error code: 500', process=node_under_test, timeout=10)
 
