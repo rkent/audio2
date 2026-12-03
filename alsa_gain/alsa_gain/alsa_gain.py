@@ -18,6 +18,7 @@ import threading
 from alsa_gain_msgs.msg import AlsaGain
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
 from .mixer_thread import MixerThread
@@ -116,12 +117,17 @@ class AlsaGainNode(Node):
 
 
 def main(args=None):
+    # rclpy.init() is a context manager only from Kilted on, so shut down explicitly
+    rclpy.init(args=args)
+    node = None
     try:
-        with rclpy.init(args=args):
-            node = AlsaGainNode()
-            rclpy.spin(node)
-    except KeyboardInterrupt:
+        node = AlsaGainNode()
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.mixer_thread.close()
-        node.thread.join()
+        if node is not None:
+            node.mixer_thread.close()
+            node.thread.join()
+            node.destroy_node()
+        rclpy.try_shutdown()
