@@ -20,7 +20,7 @@ setup(
     maintainer='R. Kent James',
     maintainer_email='kent@caspia.com',
     description='Piper text-to-speech for audio2_play_node, as a worker or a web server',
-    license='GPL-3.0-only',
+    license='GPL-3.0-or-later',
     extras_require={
         'test': [
             'pytest',

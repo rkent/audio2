@@ -23,4 +23,4 @@ packages' features.
 ## Licenses
 
 Packages are licensed individually; see each `package.xml`. Most are Apache-2.0,
-`audio2_piper_tts` is GPL-3.0-only, and `audio2_samples` is CC0-1.0.
+`audio2_espeak_tts` and `audio2_piper_tts` are GPL-3.0-or-later, and `audio2_samples` is CC0-1.0.

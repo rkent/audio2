@@ -14,6 +14,8 @@
 espeak is fast, small and speaks many languages, but sounds robotic; it suits status messages
 and testing. For more natural speech, see `audio2_piper_tts` or `audio2_voca_tts`.
 
+This package is GPL-3.0-or-later, as espeak-ng and espeak are GPL-3.0.
+
 ## Installing
 
 espeak-ng (preferred) or espeak must be installed:

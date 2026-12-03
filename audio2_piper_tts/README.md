@@ -14,7 +14,7 @@ forms that share one engine (`engine.py`):
 Piper's neural voices sound natural and run comfortably on a CPU. Each voice is loaded the first
 time it is used and then stays loaded, so only the first request for a voice waits for it.
 
-This package is GPL-3.0-only, because it uses Piper (piper1-gpl), which is GPL-3.0.
+This package is GPL-3.0-or-later, because it uses Piper (piper1-gpl), which is GPL-3.0.
 
 ## Installing
 

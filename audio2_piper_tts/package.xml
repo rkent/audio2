@@ -6,7 +6,7 @@
   <description>Piper text-to-speech for audio2_play_node: a worker it runs directly (provider piper), and a web server it reaches through its piper-http template</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <!-- GPL because it imports Piper (piper1-gpl), which is GPL-3.0 -->
-  <license>GPL-3.0-only</license>
+  <license>GPL-3.0-or-later</license>
   <!-- piper-tts itself is in pip_requirements.txt -->
   <!-- Only the web server (piper_tts_server) needs ROS, Flask and waitress -->
   <exec_depend>rclpy</exec_depend>
