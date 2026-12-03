@@ -65,7 +65,8 @@ worker protocol). Run `ros2 run audio2_piper_tts piper_tts_worker --help` to lis
 |---|---|
 | `--data-dir` | Folder of voices; may be given more than once (default: `piper_tts_voices`, in the working directory) |
 | `--voice` | Voice for requests that do not name one (default: `en_US-joe-medium`) |
-| `--download` | Download voices that are not installed, into the first data folder |
+| `--download` | Download voices that are not installed, into the download folder |
+| `--download-dir` | Folder that voices are downloaded into, also searched for voices (default: the first data folder) |
 | `--cuda` | Run the voices with CUDA |
 
 ## HTTP server

@@ -38,7 +38,10 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument('--voice', default=DEFAULT_VOICE,
                         help=f'voice for requests that do not name one (default: {DEFAULT_VOICE})')
     parser.add_argument('--download', action='store_true',
-                        help='download voices that are not installed, into the first data folder')
+                        help='download voices that are not installed, into the download folder')
+    parser.add_argument('--download-dir', default='',
+                        help='folder that voices are downloaded into, also searched for voices '
+                        '(default: the first data folder)')
     parser.add_argument('--cuda', action='store_true', help='use CUDA')
     return parser
 
@@ -47,7 +50,7 @@ def make_engine(options: argparse.Namespace) -> Any:
     # Imported here, once stdout belongs to the protocol, since piper loads onnxruntime
     from audio2_piper_tts.engine import PiperEngine
     return PiperEngine(options.data_dir, voice=options.voice, cuda=options.cuda,
-                       download=options.download)
+                       download=options.download, download_dir=options.download_dir)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:

@@ -121,3 +121,14 @@ def test_download(workdir: Path) -> None:
     assert run.formats[0]['samplerate'] == 24000
     assert 'downloading de_DE-new-medium' in run.log
     assert (workdir / 'downloads' / 'de_DE-new-medium.onnx').exists()
+
+
+def test_download_dir(workdir: Path) -> None:
+    run = run_worker(
+        [{'op': 'synthesize', 'id': 1, 'text': 'x', 'voice': 'de_DE-new-medium'},
+         {'op': 'synthesize', 'id': 2, 'text': 'y', 'voice': 'en_US-joe-medium'}],
+        ['--download', '--data-dir', 'piper_tts_voices', '--download-dir', 'downloads'], workdir)
+    assert run.ends == [{'id': 1, 'error': None}, {'id': 2, 'error': None}]
+    assert (workdir / 'downloads' / 'de_DE-new-medium.onnx').exists()
+    assert not (workdir / 'piper_tts_voices' / 'de_DE-new-medium.onnx').exists()
+    assert 'downloading en_US-joe-medium' not in run.log, 'the data folder is still searched'
