@@ -147,26 +147,40 @@ public:
   // ament index resource type under which packages register text-to-speech workers
   // (doc/tts_worker_protocol.md)
   static constexpr const char * WORKER_RESOURCE_TYPE = "audio2_stream_tts_workers";
-  // Provider used when a request names none. It is not built in: the audio2_espeak_tts package
-  // registers a worker of that name.
-  static constexpr const char * DEFAULT_PROVIDER = "espeak";
+  // Provider used when a request names none, unless DEFAULT_PROVIDER_PARAMETER says otherwise.
+  // It is not built in: the audio2_piper_tts package registers a worker of that name.
+  static constexpr const char * DEFAULT_PROVIDER = "piper";
+  // Node parameter (a string) naming the provider used when a request names none. If the node
+  // does not declare it, DEFAULT_PROVIDER is used; if it is empty, the first installed worker in
+  // name order.
+  static constexpr const char * DEFAULT_PROVIDER_PARAMETER = "tts_default_provider";
 
   // Construct every engine, in order of precedence: pluginlib plugins of
   // audio2_stream::TtsEngine, registered workers, and the HTTP templates installed in
   // templates/tts. A name taken by an earlier source is not replaced by a later one.
-  // Engines are initialized later, on first use.
+  // Engines are initialized later, on first use. Then choose the default provider (see
+  // DEFAULT_PROVIDER_PARAMETER), and log the choice.
   explicit TtsEngineRegistry(
     rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
-  // Only the given engines, without pluginlib (for tests)
+  // Only the given engines, without pluginlib (for tests). None of them counts as a worker, so
+  // an empty DEFAULT_PROVIDER_PARAMETER gives no default provider.
   TtsEngineRegistry(
     rclcpp::Node & node, std::map<std::string, TtsEngineSlot::EnginePtr> engines,
     std::chrono::steady_clock::duration retry_interval = DEFAULT_RETRY_INTERVAL);
 
-  // The engine for a provider name (DEFAULT_PROVIDER for an empty name), or nullptr if there
-  // is none
+  // The engine for a provider name (the default provider for an empty name), or nullptr if
+  // there is none
   std::shared_ptr<TtsEngineSlot> find(const std::string & provider) const;
   std::vector<std::string> names() const;
+  // The provider used when a request names none, or "" if there is none
+  const std::string & default_provider() const {return default_provider_;}
+
+  // The default provider: requested, if it is not empty and one of names; else, if requested
+  // is empty, the first of workers in name order. "" if there is none.
+  static std::string choose_default_provider(
+    const std::string & requested, const std::vector<std::string> & workers,
+    const std::vector<std::string> & names);
 
   // Whether a name is acceptable as a provider name: letters, digits, '-' and '_'
   static bool is_valid_name(const std::string & provider);
@@ -183,7 +197,13 @@ private:
     const std::string & name, TtsEngineSlot::EnginePtr engine, rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive);
 
+  // Choose default_provider_ from the node's parameter and the workers, and log the choice
+  void set_default_provider(rclcpp::Node & node);
+
   std::map<std::string, std::shared_ptr<TtsEngineSlot>> slots_;
+  // Workers that could be found, in name order
+  std::vector<std::string> workers_;
+  std::string default_provider_;
 };
 
 }  // namespace audio2_stream

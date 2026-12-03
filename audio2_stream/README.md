@@ -18,12 +18,14 @@ others).
 From the root of your workspace:
 
 ```bash
-colcon build --packages-up-to audio2_stream audio2_espeak_tts
+colcon build --packages-up-to audio2_stream audio2_piper_tts audio2_espeak_tts
 source install/setup.bash
 ```
 
-`audio2_espeak_tts` provides the `espeak` text-to-speech provider, the one used when a request
-names none; leave it out if you do not need it.
+`audio2_piper_tts` provides the `piper` text-to-speech provider, which is used when a request
+names none (unless the `tts_default_provider` parameter chooses another); it needs a voice (see
+its [README](../audio2_piper_tts/README.md#voices)). `audio2_espeak_tts` provides the `espeak`
+provider. Leave out either if you do not need it.
 
 ## Running the play node
 
@@ -62,8 +64,8 @@ ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
   "{path: '$(ros2 pkg prefix --share audio2_samples)/test_formats/test.wav'}"
 ```
 
-Speak some text with espeak, the provider used when none is named (the `audio2_espeak_tts`
-package, and `espeak-ng` or `espeak`, must be installed):
+Speak some text with the default provider, piper (the `audio2_piper_tts` package and its
+default voice, `en_US-joe-medium`, must be installed):
 
 ```bash
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest "{text: 'Hello from audio two'}"

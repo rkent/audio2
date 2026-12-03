@@ -378,8 +378,54 @@ TEST_F(TtsEngineTest, InvalidNamesIgnored)
   // No names are reserved: espeak and piper are workers in their own packages
   EXPECT_EQ(registry.names(), (std::vector<std::string>{"espeak", "ok-name_2", "piper"}));
   ASSERT_NE(registry.find("espeak"), nullptr);
-  EXPECT_EQ(registry.find(""), registry.find("espeak")) << "no name means espeak";
   EXPECT_EQ(registry.find("missing"), nullptr);
+  // The node does not declare tts_default_provider, so the default is DEFAULT_PROVIDER
+  EXPECT_EQ(registry.default_provider(), "piper");
+  EXPECT_EQ(registry.find(""), registry.find("piper"));
+}
+
+TEST(TtsEngineRegistryDefault, ChooseDefaultProvider)
+{
+  auto choose = TtsEngineRegistry::choose_default_provider;
+  const std::vector<std::string> names{"espeak", "kitten-tts", "openai", "piper", "tone"};
+  // An empty parameter: the first worker in name order, never a plugin or a template
+  EXPECT_EQ(choose("", {"piper", "kitten-tts"}, names), "kitten-tts");
+  EXPECT_EQ(choose("", {"espeak", "piper"}, names), "espeak");
+  EXPECT_EQ(choose("", {}, names), "") << "no worker: no default, not tone or openai";
+  // A parameter names any installed provider, or none
+  EXPECT_EQ(choose("openai", {"espeak"}, names), "openai");
+  EXPECT_EQ(choose("tone", {}, names), "tone");
+  EXPECT_EQ(choose("missing", {"espeak"}, names), "") << "not the first worker instead";
+}
+
+TEST_F(TtsEngineTest, DefaultProviderParameter)
+{
+  auto make_node = [](const std::string & value) {
+      return std::make_shared<rclcpp::Node>("tts_default_test", rclcpp::NodeOptions()
+               .parameter_overrides({{TtsEngineRegistry::DEFAULT_PROVIDER_PARAMETER, value}})
+               .automatically_declare_parameters_from_overrides(true));
+    };
+  auto make_engines = [] {
+      std::map<std::string, TtsEngineSlot::EnginePtr> engines;
+      for (const char * name : {"espeak", "piper"}) {
+        engines[name] = TtsEngineSlot::EnginePtr(new FakeEngine(), [](TtsEngine * e) {delete e;});
+      }
+      return engines;
+    };
+  auto chosen = make_node("espeak");
+  TtsEngineRegistry registry(*chosen, make_engines());
+  EXPECT_EQ(registry.default_provider(), "espeak") << "the parameter overrides piper";
+  ASSERT_NE(registry.find(""), nullptr);
+  EXPECT_EQ(registry.find(""), registry.find("espeak"));
+
+  auto empty = make_node("");
+  TtsEngineRegistry first_worker(*empty, make_engines());
+  EXPECT_EQ(first_worker.default_provider(), "") << "empty: a worker, and these are not workers";
+
+  auto missing = make_node("missing");
+  TtsEngineRegistry without(*missing, make_engines());
+  EXPECT_EQ(without.default_provider(), "");
+  EXPECT_EQ(without.find(""), nullptr);
 }
 
 // The installed "tone" plugin, through pluginlib

@@ -76,6 +76,14 @@ public:
     this->declare_parameter<std::vector<std::string>>("tts_preload", std::vector<std::string>{},
       param_desc);
 
+    param_desc.description = "Text-to-speech provider for requests that name none";
+    param_desc.additional_constraints =
+      "A provider name. Empty: the first installed worker in name order (such as espeak).";
+    param_desc.read_only = true;
+    this->declare_parameter<std::string>(
+      audio2_stream::TtsEngineRegistry::DEFAULT_PROVIDER_PARAMETER,
+      audio2_stream::TtsEngineRegistry::DEFAULT_PROVIDER, param_desc);
+
     param_desc.description = "Seconds a text-to-speech worker may take to start";
     param_desc.additional_constraints =
       "Time from starting a worker program until it reports it is ready (its models loaded).";
@@ -173,6 +181,12 @@ public:
       return;
     }
     auto slot = tts_engines_->find(name);
+    if (!slot && name.empty()) {
+      RCLCPP_ERROR(rcl_logger,
+        "The TTS request names no provider, and there is no default provider: name one, or "
+        "see the tts_default_provider parameter");
+      return;
+    }
     if (!slot) {
       RCLCPP_ERROR(rcl_logger, "Unsupported TTS provider %s", name.c_str());
       return;

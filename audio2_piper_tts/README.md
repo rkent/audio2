@@ -5,8 +5,9 @@ forms that share one engine (`engine.py`):
 
 - **Worker** (`piper_tts_worker`, provider `piper`): a text-to-speech
   [worker](../audio2_stream/doc/tts_worker_protocol.md) that `audio2_play_node` starts and keeps
-  running itself. Speech plays a sentence at a time, as it is synthesized. No server needs to be
-  started.
+  running itself. `piper` is also the provider used when a `TtsRequest` names none, unless the
+  node's `tts_default_provider` parameter chooses another. Speech plays a sentence at a time, as
+  it is synthesized. No server needs to be started.
 - **HTTP server** (`piper_tts_server`): a ROS node serving Piper's HTTP API, which
   `audio2_play_node` reaches through its `piper-http` template, and other programs can use too.
 

@@ -200,6 +200,7 @@ TtsEngineRegistry::TtsEngineRegistry(
   for (auto & [name, engine] : engines) {
     add(name, std::move(engine), node, retry_interval, nullptr);
   }
+  set_default_provider(node);
 }
 
 namespace
@@ -257,6 +258,48 @@ TtsEngineRegistry::TtsEngineRegistry(
   load_plugins(node, retry_interval);
   load_workers(node, retry_interval);
   load_templates(node, retry_interval);
+  set_default_provider(node);
+}
+
+std::string TtsEngineRegistry::choose_default_provider(
+  const std::string & requested, const std::vector<std::string> & workers,
+  const std::vector<std::string> & names)
+{
+  if (!requested.empty()) {
+    return std::find(names.begin(), names.end(), requested) == names.end() ? "" : requested;
+  }
+  // Workers run locally, needing no server or account. Plugins are not chosen (the built-in
+  // "tone" beeps rather than speaks), nor HTTP templates (each needs a server or an API key).
+  return workers.empty() ? "" : *std::min_element(workers.begin(), workers.end());
+}
+
+void TtsEngineRegistry::set_default_provider(rclcpp::Node & node)
+{
+  std::string requested = DEFAULT_PROVIDER;
+  if (node.has_parameter(DEFAULT_PROVIDER_PARAMETER)) {
+    requested = node.get_parameter(DEFAULT_PROVIDER_PARAMETER).as_string();
+  }
+  default_provider_ = choose_default_provider(requested, workers_, names());
+  if (!default_provider_.empty()) {
+    RCLCPP_INFO(registry_logger, "Default text-to-speech provider: %s%s",
+      default_provider_.c_str(), requested.empty() ?
+      " (the first installed worker; set the tts_default_provider parameter to choose another)" :
+      "");
+  } else if (!requested.empty()) {
+    std::string installed;
+    for (const auto & name : names()) {
+      installed += (installed.empty() ? "" : ", ") + name;
+    }
+    RCLCPP_ERROR(registry_logger,
+      "The default text-to-speech provider %s (parameter tts_default_provider) is not "
+      "installed, so requests that name no provider will fail. Installed providers: %s",
+      requested.c_str(), installed.empty() ? "none" : installed.c_str());
+  } else {
+    RCLCPP_WARN(registry_logger,
+      "No default text-to-speech provider: tts_default_provider is empty and no worker is "
+      "installed, so requests that name no provider will fail. Install a worker package (such "
+      "as audio2_piper_tts), or set the tts_default_provider parameter.");
+  }
 }
 
 void TtsEngineRegistry::load_templates(
@@ -360,13 +403,16 @@ void TtsEngineRegistry::load_workers(
       argv[0].c_str());
     add(name, TtsEngineSlot::EnginePtr(new WorkerEngine(argv), [](TtsEngine * e) {delete e;}),
       node, retry_interval, nullptr);
+    workers_.push_back(name);
   }
 }
 
 std::shared_ptr<TtsEngineSlot> TtsEngineRegistry::find(const std::string & provider) const
 {
-  // No name means the default provider, if a package (audio2_espeak_tts) provides it
-  auto it = slots_.find(provider.empty() ? std::string(DEFAULT_PROVIDER) : provider);
+  if (provider.empty() && default_provider_.empty()) {
+    return nullptr;
+  }
+  auto it = slots_.find(provider.empty() ? default_provider_ : provider);
   return it == slots_.end() ? nullptr : it->second;
 }
 
