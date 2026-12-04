@@ -62,11 +62,10 @@ int alsa_write_frames(
         break;
 
       case -EPIPE:
-        if (epipe_count > 0) {
-          printf ("alsa_write: EPIPE %d\n", epipe_count);
-          if (epipe_count > 140) {
-            return retval;
-          }
+        // An underrun: the device ran out of audio, which is heard as a gap or click
+        printf ("alsa_write: EPIPE (underrun) %d\n", epipe_count);
+        if (epipe_count > 140) {
+          return retval;
         }
         epipe_count += 100;
 
