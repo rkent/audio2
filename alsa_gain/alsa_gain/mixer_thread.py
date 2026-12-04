@@ -26,21 +26,79 @@ import alsaaudio as aa
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Control names that ask for the control to be found automatically
+AUTO_CONTROLS = ('auto', '')
+
+# Usual names of a device's main volume control, most preferred first
+PREFERRED_CONTROLS = ('Master', 'Speaker', 'PCM', 'Headphone', 'Capture')
+
+
+def is_auto(control: str) -> bool:
+    """Tell whether a control name asks for the control to be found automatically."""
+    return control in AUTO_CONTROLS
+
+
+def choose_control(controls: list[str], volume_caps) -> str | None:
+    """
+    Choose the main volume control from a device's controls.
+
+    The first control in PREFERRED_CONTROLS that the device has wins. Otherwise, the first
+    control with a playback volume, then the first with any volume, in the device's order.
+
+    volume_caps(name) returns the control's volume capabilities, as
+    alsaaudio.Mixer.volumecap() does (e.g. ['Playback Volume', 'Joined Playback Volume']).
+    Return None if no control has a volume.
+    """
+    for name in PREFERRED_CONTROLS:
+        if name in controls:
+            return name
+    caps = {name: volume_caps(name) for name in controls}
+    for name in controls:
+        if any(cap in ('Volume', 'Playback Volume') for cap in caps[name]):
+            return name
+    for name in controls:
+        if caps[name]:
+            return name
+    return None
+
+
+def alsa_volume_caps(device: str):
+    """Return a volume_caps function for choose_control that asks ALSA about the device."""
+    def volume_caps(name: str) -> list[str]:
+        try:
+            return aa.Mixer(control=name, device=device).volumecap()
+        except aa.ALSAAudioError:
+            return []
+    return volume_caps
+
 
 class MixerThread:
 
     def __init__(self, control, device, publish_guard=None):
+        """
+        Watch and set an ALSA mixer control in a thread.
+
+        control is the control's name, or 'auto' (or empty) to choose the device's main
+        volume control with choose_control once the thread runs; the control property then
+        gives the name chosen.
+        """
         self.mixer = None
         self.sel = selectors.DefaultSelector()
         self.lock = threading.Lock()
         self._volume = None
         self._muted = None
         self.publish_guard = publish_guard
-        self.control = control
+        self._control = control
         self.device = device
         self.read_fd, self.write_fd = os.pipe()
         self.shutdown_event = threading.Event()
         self.mute_warned = False
+
+    @property
+    def control(self) -> str:
+        """Name of the control: the one chosen once an automatic choice is made. Thread-safe."""
+        with self.lock:
+            return self._control
 
     @property
     def ready(self) -> bool:
@@ -181,6 +239,21 @@ class MixerThread:
                 f'Devices with available mixer controls: {valid_devices}'
             )
             return
+        if is_auto(control):
+            chosen = choose_control(avail_controls, alsa_volume_caps(device))
+            if chosen is None:
+                logger.warning(
+                    f"No control with a volume on device '{device}'. "
+                    f'Its controls: {avail_controls}'
+                )
+                return
+            logger.info(
+                f"Chose control '{chosen}' on device '{device}' "
+                f'from {avail_controls}'
+            )
+            control = chosen
+            with self.lock:
+                self._control = chosen
         if control not in avail_controls:
             logger.warning(
                 f"Invalid control '{control}' for device '{device}'."
@@ -351,7 +424,7 @@ class MixerThread:
         # Register the read pipe
         read_data = {'params': self.read_fd, 'callback': self.handle_message_event}
         self.sel.register(self.read_fd, selectors.EVENT_READ, data=read_data)
-        self.register_mixer(self.control, self.device)
+        self.register_mixer(self._control, self.device)
         self.update_mixer()
 
         # Event loop

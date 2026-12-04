@@ -21,7 +21,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
-from .mixer_thread import MixerThread
+from .mixer_thread import is_auto, MixerThread
 
 
 class AlsaGainNode(Node):
@@ -37,8 +37,9 @@ class AlsaGainNode(Node):
             10
         )
 
-        # Declare and read ROS2 parameters for mixer control and device
-        self.declare_parameter('control', 'Master')
+        # Declare and read ROS2 parameters for mixer control and device. control 'auto' (or
+        # empty) chooses the device's main volume control, e.g. Master or Speaker.
+        self.declare_parameter('control', 'auto')
         self.declare_parameter('device', 'default')
         self.declare_parameter('publish_rate', 5.0)  # in seconds
         self.control = self.get_parameter('control').value
@@ -65,7 +66,7 @@ class AlsaGainNode(Node):
             return
         percent = msg.percent
         muted = msg.muted
-        if msg.control != self.control or msg.device != self.device:
+        if msg.device != self.device or not self.is_our_control(msg.control):
             return
         if percent is None or muted is None:
             self.get_logger().warning(
@@ -96,12 +97,23 @@ class AlsaGainNode(Node):
             )
             self.mixer_thread.muted = muted
 
+    def is_our_control(self, control: str) -> bool:
+        """
+        Tell whether a request's control name means this node's control.
+
+        That is the control's name, or the name the node was given: so with control 'auto',
+        a request may name 'auto' (or leave it empty), or the control chosen.
+        """
+        if control in (self.control, self.mixer_thread.control):
+            return True
+        return is_auto(self.control) and is_auto(control)
+
     def publish_gain(self):
         if not self.mixer_thread.ready:
             self.get_logger().warning('Mixer not ready yet, skipping publish.')
             return
         msg = AlsaGain()
-        msg.control = self.control
+        msg.control = self.mixer_thread.control
         msg.device = self.device
         percent = self.mixer_thread.volume
         muted = self.mixer_thread.muted

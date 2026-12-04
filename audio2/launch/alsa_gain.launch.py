@@ -41,8 +41,9 @@ def generate_launch_description():
     arguments = [
         DeclareLaunchArgument(
             'control',
-            default_value='Master',
-            description='ALSA mixer control (list them with `amixer scontrols`)'),
+            default_value='auto',
+            description='ALSA mixer control (list them with `amixer -D <device> scontrols`), '
+                        'or auto to choose the main volume control, e.g. Master or Speaker'),
         DeclareLaunchArgument(
             'device',
             default_value='default',

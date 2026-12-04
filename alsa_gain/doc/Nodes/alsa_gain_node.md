@@ -20,14 +20,14 @@ ROS2 node for monitoring and controlling ALSA mixer volume levels. This node pub
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `control` | string | `"Master"` | Name of the ALSA mixer control to monitor/control |
+| `control` | string | `"auto"` | Name of the ALSA mixer control to monitor/control, or `"auto"` (or empty) to choose the device's main volume control (see below) |
 | `device` | string | `"default"` | ALSA device identifier |
 | `publish_rate` | double | `5.0` | Rate (in seconds) at which to publish gain information |
 
 ## Example Usage
 
 ```bash
-# Run with default parameters (Master control on default device)
+# Run with default parameters (main volume control, e.g. Master or Speaker, on default device)
 ros2 run alsa_gain alsa_gain
 
 # Run with custom mixer control
@@ -40,8 +40,19 @@ ros2 run alsa_gain alsa_gain --ros-args \
   -p publish_rate:=2.0
 ```
 
+## Choosing the control automatically
+
+With `control` set to `"auto"`, the node chooses the control when it opens the device:
+
+1. the first of `Master`, `Speaker`, `PCM`, `Headphone` and `Capture` that the device has;
+2. otherwise, the first control with a playback volume;
+3. otherwise, the first control with any volume, such as a capture-only `softvol` control.
+
+The node logs the control chosen and the device's controls (list them yourself with
+`amixer -D <device> scontrols`). The published `control` is the name chosen.
+
 ## Notes
 
-- The node will only respond to `alsa_gain_set` messages that match the configured `control` and `device` parameters
+- The node will only respond to `alsa_gain_set` messages that match the configured `device`, and whose `control` is the control's name or the configured `control`. So with `control` `"auto"`, a request may name `"auto"` (or leave it empty), or the control chosen
 - Volume changes are only applied if they differ from the current value to minimize ALSA calls
 - The node uses a separate thread to monitor mixer events and can publish changes immediately when they occur
