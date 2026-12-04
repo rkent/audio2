@@ -90,7 +90,13 @@ void AlsaProxyImpl::close()
 {
   printf("AlsaProxyImpl::close called\n");
   if (alsa_dev_) {
-    snd_pcm_drain(alsa_dev_);
+    // Drain only playback: on a capture stream, drain can block forever (seen with the
+    // default device), hanging node shutdown. Capture just discards unread frames.
+    if (snd_pcm_stream(alsa_dev_) == SND_PCM_STREAM_PLAYBACK) {
+      snd_pcm_drain(alsa_dev_);
+    } else {
+      snd_pcm_drop(alsa_dev_);
+    }
     snd_pcm_close(alsa_dev_);
     alsa_dev_ = nullptr;
   }
