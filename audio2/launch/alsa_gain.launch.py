@@ -13,26 +13,36 @@
 # limitations under the License.
 
 """
-Demo: watch and set the gain of an ALSA mixer control (Linux).
+Demo: report, and optionally set, the gain of an ALSA mixer control (Linux), then exit.
 
 alsa_gain_node publishes the control's gain and mute state on alsa_gain. If the percent
-argument is given, the gain is set to it once the node is running, and a sound is played so
-you can hear the result.
+argument is given, the gain is first set to it. One report of the gain is then printed, and
+the launch exits.
 """
 
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
-                            TimerAction)
-from launch.conditions import IfCondition
-from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, RegisterEventHandler,
+                            Shutdown, TimerAction)
+from launch.conditions import IfCondition, UnlessCondition
+from launch.event_handlers import OnProcessExit
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-from launch_ros.substitutions import FindPackageShare
+
+
+def report_gain():
+    """Print the next gain report from alsa_gain_node, then shut the launch down."""
+    echo = ExecuteProcess(
+        cmd=['ros2', 'topic', 'echo', '--once', '/alsa_gain'],
+        output='screen')
+    exit_after = RegisterEventHandler(OnProcessExit(
+        target_action=echo,
+        on_exit=[Shutdown(reason='gain reported')]))
+    return [exit_after, echo]
 
 
 def generate_launch_description():
-    """Start alsa_gain_node and audio2_play_node; optionally set the gain and play a sound."""
+    """Start alsa_gain_node; optionally set the gain; report the gain, then exit."""
     control = LaunchConfiguration('control')
     device = LaunchConfiguration('device')
     percent = LaunchConfiguration('percent')
@@ -52,7 +62,7 @@ def generate_launch_description():
             'percent',
             default_value='',
             description='Gain to set, 0 to 100 percent of full scale, for all channels; '
-                        'empty to only watch the gain'),
+                        'empty to only report the gain'),
         DeclareLaunchArgument(
             'muted',
             default_value='false',
@@ -61,11 +71,6 @@ def generate_launch_description():
             'publish_rate',
             default_value='2.0',
             description='Seconds between publications of the gain'),
-        DeclareLaunchArgument(
-            'device_name',
-            default_value='default',
-            description='Playback device for the test sound ("default" for the system '
-                        'default)'),
     ]
 
     gain_node = Node(
@@ -80,30 +85,22 @@ def generate_launch_description():
         emulate_tty=True,
     )
 
-    play_node = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(PathJoinSubstitution(
-            [FindPackageShare('audio2_stream'), 'launch', 'audio2_play.launch.py'])),
-        launch_arguments={'device_name': LaunchConfiguration('device_name')}.items())
-
-    set_gain = IfCondition(PythonExpression(["'", percent, "' != ''"]))
-    sound = PathJoinSubstitution([FindPackageShare('audio2_samples'), 'kenney',
-                                  'congratulations.ogg'])
+    set_gain = PythonExpression(["'", percent, "' != ''"])
+    set_request = ExecuteProcess(
+        cmd=['ros2', 'topic', 'pub', '--once', '-w', '1',
+             '/alsa_gain_set', 'alsa_gain_msgs/msg/AlsaGain',
+             ["{control: '", control, "', device: '", device, "', percent: [", percent,
+              '], muted: ', muted, '}']],
+        output='log')
     # alsa_gain_node ignores requests for any other control or device, and requests that
-    # arrive before its mixer is ready, so wait a little before sending one
-    set_and_play = TimerAction(period=2.0, condition=set_gain, actions=[
-        ExecuteProcess(
-            cmd=['ros2', 'topic', 'pub', '--once', '-w', '1',
-                 '/alsa_gain_set', 'alsa_gain_msgs/msg/AlsaGain',
-                 ["{control: '", control, "', device: '", device, "', percent: [", percent,
-                  '], muted: ', muted, '}']],
-            output='log'),
-        TimerAction(period=2.0, actions=[
-            ExecuteProcess(
-                cmd=['ros2', 'topic', 'pub', '--once', '-w', '1',
-                     '/play_file_local', 'audio2_stream_msgs/msg/PlayFile',
-                     ["{path: '", sound, "'}"]],
-                output='log'),
-        ]),
-    ])
+    # arrive before its mixer is ready, so wait a little before sending one. The report
+    # starts once the request is sent, so it shows the new gain.
+    set_then_report = [
+        TimerAction(period=2.0, condition=IfCondition(set_gain), actions=[set_request]),
+        RegisterEventHandler(OnProcessExit(target_action=set_request,
+                                           on_exit=report_gain())),
+    ]
+    report_only = TimerAction(period=2.0, condition=UnlessCondition(set_gain),
+                              actions=report_gain())
 
-    return LaunchDescription(arguments + [gain_node, play_node, set_and_play])
+    return LaunchDescription(arguments + [gain_node] + set_then_report + [report_only])
