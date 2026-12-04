@@ -942,10 +942,15 @@ std::optional<std::string> AudioStream::push_source_chunk(
       samples_converted);
   }
 
-  // Pace from now if the source fell behind (for example while it was generating audio), rather
-  // than catching up with a burst that could overflow the queue
+  // Pace from now if the source fell well behind (for example while it was generating audio),
+  // rather than catching up with a burst that could overflow the queue. Smaller lateness, such
+  // as the thread waking a little after the chunk was due, is caught up: restarting the schedule
+  // for it would lose that time on every chunk, running the source slower than real time, so
+  // that the device's buffer drains and it plays gaps.
   auto now = std::chrono::steady_clock::now();
-  if (!source_next_time_ || *source_next_time_ < now) {
+  if (!source_next_time_ ||
+    *source_next_time_ + std::chrono::milliseconds(SOURCE_RESCHEDULE_MS) < now)
+  {
     source_next_time_ = now;
   }
 

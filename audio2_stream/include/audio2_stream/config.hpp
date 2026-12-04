@@ -45,6 +45,10 @@ const int DEFAULT_SAMPLERATE = 48000;
 // Size of audio queue for buffering between source and sink
 const int AUDIO_QUEUE_SIZE = 100;
 
+// A source that falls further than this many milliseconds behind its schedule (for example while
+// generating audio) restarts the schedule from now; less lateness is caught up
+const int SOURCE_RESCHEDULE_MS = 50;
+
 // Default sound file format for audio streams in ROS2 messages
 const int SF_FORMAT_DEFAULT = (SF_FORMAT_WAV | SF_FORMAT_FLOAT);
 

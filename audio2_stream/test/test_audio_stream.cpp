@@ -380,6 +380,35 @@ TEST_F(AudioStreamTest, SndFileSourceLoops)
 }
 
 /**
+ * Test that push_source_audio() keeps real time when the source takes a little time per chunk:
+ * lateness under SOURCE_RESCHEDULE_MS is caught up, not lost on every chunk, which would run
+ * the source slower than the device plays and drain its buffer.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioKeepsRealTime)
+{
+  const int samplerate = 48000;
+  const int chunk_frames = 480;  // 10 ms
+  const int chunks = 50;
+  AudioStream stream(nullptr, nullptr, "pacing_test", chunk_frames);
+  stream.samplerate_ = samplerate;
+  stream.channels_ = 1;
+  std::vector<float> chunk(chunk_frames, 0.0f);
+
+  auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < chunks; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));  // The source's work per chunk
+    ASSERT_FALSE(stream.push_source_audio(chunk.data(), chunk_frames, SFG_FLOAT).has_value());
+  }
+  auto elapsed = std::chrono::duration<double, std::milli>(
+    std::chrono::steady_clock::now() - start).count();
+
+  // Real time is 500 ms; losing the 1 ms of work on every chunk would take 550 ms or more
+  EXPECT_LT(elapsed, 500.0 + 25.0);
+  EXPECT_GE(elapsed, 500.0 - 15.0);
+  EXPECT_EQ(stream.queue_.read_available(), static_cast<size_t>(chunks));
+}
+
+/**
  * Test that a stream into a MessageSink, as used by audio2_capture_node and
  * audio2_play_remote_node, can resolve its samplerate and channel count.
  */
