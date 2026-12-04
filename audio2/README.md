@@ -44,3 +44,11 @@ The demos with no needs listed use only `audio2_stream` and the sounds in `audio
 
 Text in the `text` arguments must not contain single quotes, which end the `ros2 topic pub`
 message.
+
+## Guides
+
+- [Audio on Linux](doc/linux_audio.md): ALSA directly or through PulseAudio or PipeWire, the sample
+  ALSA configuration [samples/99-ros.conf](samples/99-ros.conf), and the basic ALSA tools
+- [Audio in a Docker container](doc/docker_audio.md): running audio2 nodes in a container, with
+  either setup
+- [ALSA configuration](doc/alsa_config.md): mixer controls made by `softvol`, and replacing them
