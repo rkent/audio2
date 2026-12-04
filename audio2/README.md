@@ -31,7 +31,8 @@ the playback device (`default` for the system default).
 
 | Launch file | Demonstrates | Needs |
 |---|---|---|
-| `play_file.launch.py` | Playing a sound file. Arguments: `file`, `handle` | |
+| `play_file.launch.py` | Playing a sound file. Arguments: `file`, `handle`, `play_type` (0 once, 1 loop until stopped, 2 stop) | |
+| `loop_file.launch.py` | Playing a sound file in a loop, then stopping it. Arguments: `file` (default an engine rumble, `spaceEngineLow_002.ogg`), `duration` (seconds, default 10) | |
 | `stream_handling.launch.py` | What happens when a sound arrives while others play: mix, mute, queue, ignore and cancel, with a log line for each saying what to listen for | |
 | `remote_stream.launch.py` | Streaming a sound file over a ROS topic with `audio2_play_remote_node`, for another node (possibly on another machine) to play. Argument: `file` | |
 | `capture_loopback.launch.py` | Capturing a microphone with `audio2_capture_node` and playing it over a topic. Use headphones. Arguments: `capture_device`, `channels` | A microphone |
