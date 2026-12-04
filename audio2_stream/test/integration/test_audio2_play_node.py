@@ -218,7 +218,7 @@ class TestAudio2PlayNode(unittest.TestCase):
         msg = PlayFile()
         test_audio = os.path.join(self.test_fixtures_path, 'test_audio.wav')
         msg.path = test_audio
-        msg.play_type = 0  # Assuming 0 is a valid play type
+        msg.play_type = PlayFile.PLAY_ONCE
 
         play_pub.publish(msg)
 
@@ -357,7 +357,7 @@ class TestAudio2PlayNode(unittest.TestCase):
         # Publish request with non-existent file
         msg = PlayFile()
         msg.path = '/nonexistent/path/to/audio.wav'
-        msg.play_type = 0
+        msg.play_type = PlayFile.PLAY_ONCE
 
         play_pub.publish(msg)
 

@@ -2,10 +2,10 @@
 string path
 string topic
 
-# Whether to repeat a file
-int8 PLAY_STOP = 0 # Stop this sound from playing
-int8 PLAY_ONCE = 1 # Play the sound once
-int8 PLAY_START = 2 # Play the sound in a loop until a stop request occurs
+# What to do with the file. The default, PLAY_ONCE, plays it once.
+int8 PLAY_ONCE = 0 # Play the sound once
+int8 PLAY_LOOP = 1 # Play the sound in a loop until a PLAY_STOP request for the same file
+int8 PLAY_STOP = 2 # Stop playback of this file (same path, and topic for remote playback)
 int8 play_type
 
 # How to handle this stream with respect to other streams; values are StreamHeader.HANDLE_*

@@ -25,6 +25,7 @@ def generate_launch_description():
     """Start audio2_play_node, then ask it to play a file once it is subscribed."""
     file = LaunchConfiguration('file')
     handle = LaunchConfiguration('handle')
+    play_type = LaunchConfiguration('play_type')
     device_name = LaunchConfiguration('device_name')
 
     arguments = [
@@ -38,6 +39,10 @@ def generate_launch_description():
             default_value='0',
             description='StreamHeader.HANDLE_* value (0 mix, 1 mute, 2 queue, 3 cancel, '
                         '4 ignore)'),
+        DeclareLaunchArgument(
+            'play_type',
+            default_value='0',
+            description='PlayFile.PLAY_* value (0 once, 1 loop until stopped, 2 stop)'),
         DeclareLaunchArgument(
             'device_name',
             default_value='default',
@@ -53,7 +58,7 @@ def generate_launch_description():
     play_request = ExecuteProcess(
         cmd=['ros2', 'topic', 'pub', '--once', '-w', '1',
              '/play_file_local', 'audio2_stream_msgs/msg/PlayFile',
-             ["{path: '", file, "', handle: ", handle, '}']],
+             ["{path: '", file, "', handle: ", handle, ', play_type: ', play_type, '}']],
         output='log')
 
     return LaunchDescription(arguments + [play_node, play_request])

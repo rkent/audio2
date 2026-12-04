@@ -148,7 +148,9 @@ public:
   // the shutdown, after which shutdown_complete_ is set.
   void request_shutdown();
   std::optional<std::string> start();
-  void process_fileh(SndfileHandle & fileh);
+  // Queue the file's audio, paced to play in real time. With loop, restart from the
+  // beginning at the end of the file, until shutdown is requested.
+  void process_fileh(SndfileHandle & fileh, bool loop = false);
   // Queue all of audio_data (interleaved samples in r_format), paced to play in real time.
   // Does not push the end marker.
   void process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format);
@@ -222,7 +224,10 @@ public:
   virtual ~SndFileSource() = default;
   std::optional<std::string> open();
   void run(AudioStream * audio_stream) override;
+  const std::string & file_path() const {return file_path_;}
   SndfileHandle sndfileh_;
+  // Play the file in a loop until the stream is shut down
+  bool loop_ = false;
 
 protected:
   std::string file_path_;

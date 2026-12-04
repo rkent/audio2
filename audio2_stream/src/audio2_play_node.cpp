@@ -377,10 +377,21 @@ public:
 
   void play_file_local_callback(const audio2_stream_msgs::msg::PlayFile::SharedPtr msg)
   {
+    using audio2_stream_msgs::msg::PlayFile;
     RCLCPP_INFO(rcl_logger, "Received PlayFile message for local: path=%s, play_type=%d",
             msg->path.c_str(), msg->play_type);
 
+    if (msg->play_type == PlayFile::PLAY_STOP) {
+      stop_file(msg->path);
+      return;
+    }
+    if (msg->play_type != PlayFile::PLAY_ONCE && msg->play_type != PlayFile::PLAY_LOOP) {
+      RCLCPP_WARN(rcl_logger, "Unknown play_type %d for <%s>, playing it once",
+        msg->play_type, msg->path.c_str());
+    }
+
     std::unique_ptr<SndFileSource> snd_file_source = std::make_unique<SndFileSource>(msg->path);
+    snd_file_source->loop_ = msg->play_type == PlayFile::PLAY_LOOP;
 
         // Use pre-opened device proxy if possible
     std::unique_ptr<DeviceSink> device_sink = std::make_unique<DeviceSink>(
@@ -396,6 +407,30 @@ public:
     );
     audio_stream->handle_ = msg->handle;
     admit_stream(std::move(audio_stream));
+  }
+
+  // Stop the active and queued streams playing the file at path. Audio already queued for
+  // the device still plays out.
+  void stop_file(const std::string & path)
+  {
+    auto plays_file = [&path](const std::unique_ptr<AudioStream> & stream) {
+        auto * file_source = dynamic_cast<SndFileSource *>(stream->source_.get());
+        return file_source && file_source->file_path() == path;
+      };
+    std::size_t stopped = 0;
+    for (auto & stream : audio_streams_) {
+      if (plays_file(stream) && !stream->shutdown_flag_.load()) {
+        stream->request_shutdown();
+        ++stopped;
+      }
+    }
+    stopped += std::erase_if(pending_, plays_file);
+    if (stopped == 0) {
+      RCLCPP_WARN(rcl_logger, "No stream is playing <%s> to stop", path.c_str());
+      return;
+    }
+    RCLCPP_INFO(rcl_logger, "Stopped %zu streams playing <%s>", stopped, path.c_str());
+    refresh_mutes();
   }
 
   // Apply the stream's handle (StreamHeader::HANDLE_*): start it, queue it, or drop it,

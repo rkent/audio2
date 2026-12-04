@@ -393,7 +393,7 @@ void SndFileSource::run(AudioStream * audio_stream)
           fix_result.value().c_str());
       break;
     }
-    audio_stream->process_fileh(sndfileh_);
+    audio_stream->process_fileh(sndfileh_, loop_);
   } while (false);
 
   printf("SndFileSource::run exiting\n");
@@ -713,7 +713,7 @@ void AudioStream::shutdown()
   shutdown_complete_.store(true);
 }
 
-void AudioStream::process_fileh(SndfileHandle & fileh)
+void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
 {
   printf("AudioStream::process_fileh called for <%s> at %s\n", description_.c_str(),
     format_timestamp().c_str());
@@ -756,13 +756,28 @@ void AudioStream::process_fileh(SndfileHandle & fileh)
   printf("AudioStream::process_fileh: length %zu bytes from audio chunk\n", fileh.frames() *
     fileh.channels() * sample_size_from_sfg_format(r_format));
   auto next_time = std::chrono::steady_clock::now();
+  const std::size_t w_buffer_size = w_buffer.size();
+  bool read_since_rewind = false;  // stops a loop on a file with no audio
   while (!(shutdown_flag_.load()) && !done) {
     int samples_read = sfg_read(fileh, r_format, r_buffer.data(),
       queue_frames_ * fileh.channels());
     if (samples_read <= 0) {
+      // End of file or error
+      if (loop && read_since_rewind && fileh.seek(0, SEEK_SET) == 0) {
+        printf("AudioStream::process_fileh: restarting loop of <%s>\n", description_.c_str());
+        read_since_rewind = false;
+        continue;
+      }
+      if (loop) {
+        RCLCPP_ERROR(rcl_logger, "Cannot loop <%s>: %s", description_.c_str(),
+          read_since_rewind ? "cannot seek to the start of the file" : "file has no audio");
+      }
       done = true;
-      break;       // End of file or error
+      break;
     }
+    read_since_rewind = true;
+    // A short read at the end of the file shrank the buffer below
+    w_buffer.resize(w_buffer_size);
     printf("AudioStream::process_fileh: read %d samples from audio chunk at %s\n", samples_read,
       format_timestamp().c_str());
     int samples_converted = convert_types(r_format, w_format, r_buffer.data(), w_buffer.data(),

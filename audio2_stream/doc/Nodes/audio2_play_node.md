@@ -51,6 +51,18 @@ Each stream carries a `handle` (in `PlayFile`, `TtsRequest`, and the `StreamHead
 
 An unknown value is treated as `HANDLE_MIX`, with a warning. A chunk stream's handle is taken from its first chunk.
 
+## Looping and Stopping Files
+
+`PlayFile.play_type` says what to do with the file at `path`:
+
+| Value | Name | Behavior |
+|-------|------|----------|
+| `0` | `PLAY_ONCE` (default) | Play the file once |
+| `1` | `PLAY_LOOP` | Play the file over and over until it is stopped |
+| `2` | `PLAY_STOP` | Stop every playing or queued stream of the file at `path` (the same path string). Audio already sent to the device plays out |
+
+An unknown value plays the file once, with a warning. A looping stream never finishes by itself, so streams queued behind it (`HANDLE_QUEUE`) wait until it is stopped.
+
 ## Example Usage
 
 ```bash
@@ -78,8 +90,14 @@ ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
   "{text: 'one two three', provider: {name: 'tone'}}"
 
 # Test file playback
-ros2 topic pub /play_file_local audio2_stream_msgs/msg/PlayFile \
-  "{path: '/path/to/audio.wav', play_type: 0}"
+ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
+  "{path: '/path/to/audio.wav'}"
+
+# Play a file in a loop, then stop it
+ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
+  "{path: '/path/to/audio.wav', play_type: 1}"
+ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
+  "{path: '/path/to/audio.wav', play_type: 2}"
 
 # Play a file after any current playback finishes
 ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \

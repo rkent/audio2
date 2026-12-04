@@ -333,6 +333,53 @@ TEST_F(AudioStreamTest, SndFileSourceDecodesAppleLossless)
 }
 
 /**
+ * Test that a looping SndFileSource restarts the file at its end, and stops on shutdown.
+ * The file ends on a partial chunk, so a short read is followed by full ones.
+ */
+TEST_F(AudioStreamTest, SndFileSourceLoops)
+{
+  const std::string path =
+    (std::filesystem::temp_directory_path() / "test_audio_loop.wav").string();
+  const int samplerate = 48000;
+  const int frames = 1000;  // about 21 ms
+  const int chunk_frames = 300;
+
+  // Distinct sample values, so that the restart point is detected
+  std::vector<short> original(frames);
+  for (int f = 0; f < frames; ++f) {
+    original[f] = static_cast<short>(f * 16);
+  }
+  {
+    SndfileHandle file(path, SFM_WRITE, SF_FORMAT_WAV | SF_FORMAT_PCM_16, 1, samplerate);
+    ASSERT_FALSE(file.error()) << file.strError();
+    ASSERT_EQ(file.writef(original.data(), frames), frames);
+  }
+
+  auto source = std::make_unique<SndFileSource>(path);
+  source->loop_ = true;
+  ASSERT_FALSE(source->open().has_value());
+  AudioStream stream(std::move(source), nullptr, "loop_test", chunk_frames);
+  ASSERT_FALSE(stream.start().has_value());
+  // Several passes through the file, but fewer chunks than the queue holds
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  stream.shutdown();
+  std::remove(path.c_str());
+
+  // With no sink, chunks are float
+  std::vector<float> decoded;
+  std::vector<uint8_t> chunk;
+  while (stream.queue_.pop(chunk)) {
+    const float * values = reinterpret_cast<const float *>(chunk.data());
+    decoded.insert(decoded.end(), values, values + chunk.size() / sizeof(float));
+  }
+
+  ASSERT_GT(decoded.size(), static_cast<size_t>(2 * frames));
+  for (size_t i = 0; i < decoded.size(); ++i) {
+    ASSERT_FLOAT_EQ(decoded[i], original[i % frames] / 32768.0f) << "at sample " << i;
+  }
+}
+
+/**
  * Test that a stream into a MessageSink, as used by audio2_capture_node and
  * audio2_play_remote_node, can resolve its samplerate and channel count.
  */

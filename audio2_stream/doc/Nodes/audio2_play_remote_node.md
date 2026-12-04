@@ -33,8 +33,14 @@ ros2 run audio2_stream audio2_play_remote_node --ros-args \
   -p stream_queue_frames:=1024
 
 # Request remote playback of a file
-ros2 topic pub /play_file_remote audio2_stream_msgs/msg/PlayFile \
-  "{path: '/path/to/audio.wav', topic: 'remote_audio_stream', play_type: 0}"
+ros2 topic pub --once /play_file_remote audio2_stream_msgs/msg/PlayFile \
+  "{path: '/path/to/audio.wav', topic: 'remote_audio_stream'}"
+
+# Stream a file in a loop, then stop it
+ros2 topic pub --once /play_file_remote audio2_stream_msgs/msg/PlayFile \
+  "{path: '/path/to/audio.wav', topic: 'remote_audio_stream', play_type: 1}"
+ros2 topic pub --once /play_file_remote audio2_stream_msgs/msg/PlayFile \
+  "{path: '/path/to/audio.wav', topic: 'remote_audio_stream', play_type: 2}"
 ```
 
 ## Notes
@@ -42,6 +48,7 @@ ros2 topic pub /play_file_remote audio2_stream_msgs/msg/PlayFile \
 - The topic name for publishing audio chunks is specified in the `PlayFile` message
 - The `PlayFile` message's `handle` is sent in the header of every chunk, so the receiving `audio2_play_node` applies it (see its Stream Handling section)
 - Multiple files can be streamed concurrently on different topics
+- `play_type` is `0` (`PLAY_ONCE`, the default) to stream the file once, `1` (`PLAY_LOOP`) to stream it in a loop, or `2` (`PLAY_STOP`) to stop the streams of the file at `path` to `topic`. Stopping publishes the stream's end-of-stream chunk, so the receiving node ends it after the audio it has already received
 - The node automatically handles audio file format conversions
 - Finished streams are cleaned up automatically every 20ms
 - This node is typically used in conjunction with `audio2_play_node` on remote machines

@@ -54,9 +54,39 @@ public:
 
   void check_streams_callback()
   {
-    std::erase_if(audio_streams_, [](const std::unique_ptr<AudioStream> & stream) {
-        return stream->shutdown_complete_.load();
-        });
+    for (std::size_t i = audio_streams_.size(); i-- > 0; ) {
+      if (audio_streams_[i]->shutdown_complete_.load()) {
+        erase_stream(i);
+      }
+    }
+  }
+
+  void erase_stream(std::size_t i)
+  {
+    audio_streams_.erase(audio_streams_.begin() + i);
+    topics_.erase(topics_.begin() + i);
+  }
+
+  // Stop the streams playing the file at path to topic. Shutting a stream down publishes its
+  // end-of-stream chunk. Waits for the streams' threads, which end within about a chunk.
+  void stop_file(const std::string & path, const std::string & topic)
+  {
+    std::size_t stopped = 0;
+    for (std::size_t i = audio_streams_.size(); i-- > 0; ) {
+      auto * file_source = dynamic_cast<SndFileSource *>(audio_streams_[i]->source_.get());
+      if (file_source && file_source->file_path() == path && topics_[i] == topic) {
+        audio_streams_[i]->shutdown();
+        erase_stream(i);
+        ++stopped;
+      }
+    }
+    if (stopped == 0) {
+      RCLCPP_WARN(rcl_logger, "No stream is playing <%s> to topic '%s' to stop",
+        path.c_str(), topic.c_str());
+      return;
+    }
+    RCLCPP_INFO(rcl_logger, "Stopped %zu streams playing <%s> to topic '%s'",
+      stopped, path.c_str(), topic.c_str());
   }
 
   void stop_streams_callback()
@@ -65,16 +95,28 @@ public:
       stream->shutdown();
     }
     audio_streams_.clear();
+    topics_.clear();
   }
 
   void play_file_remote_callback(const audio2_stream_msgs::msg::PlayFile::SharedPtr msg)
   {
+    using audio2_stream_msgs::msg::PlayFile;
     RCLCPP_INFO(rcl_logger, "Received PlayFile message for remote: path=%s, play_type=%d",
             msg->path.c_str(), msg->play_type);
     auto file_path = msg->path;
 
+    if (msg->play_type == PlayFile::PLAY_STOP) {
+      stop_file(file_path, msg->topic);
+      return;
+    }
+    if (msg->play_type != PlayFile::PLAY_ONCE && msg->play_type != PlayFile::PLAY_LOOP) {
+      RCLCPP_WARN(rcl_logger, "Unknown play_type %d for <%s>, playing it once",
+        msg->play_type, file_path.c_str());
+    }
+
         // Open the local file
     std::unique_ptr<SndFileSource> snd_file_source = std::make_unique<SndFileSource>(file_path);
+    snd_file_source->loop_ = msg->play_type == PlayFile::PLAY_LOOP;
     auto open_result = snd_file_source->open();
     if (open_result.has_value()) {
       RCLCPP_ERROR(rcl_logger, "Cannot open file <%s>: %s", file_path.c_str(),
@@ -109,6 +151,7 @@ public:
 
     audio_stream->start();
     audio_streams_.push_back(std::move(audio_stream));
+    topics_.push_back(msg->topic);
 
     RCLCPP_INFO(rcl_logger, "Enqueued file for remote playback '%s'", file_path.c_str());
   }
@@ -116,6 +159,8 @@ public:
 private:
   rclcpp::Subscription<audio2_stream_msgs::msg::PlayFile>::SharedPtr play_file_remote_subscriber_;
   std::vector<std::unique_ptr<AudioStream>> audio_streams_;
+  // The topic each stream in audio_streams_ publishes to, at the same index
+  std::vector<std::string> topics_;
   std::unique_ptr<MessageSource> message_source_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<std::jthread> check_thread_;
