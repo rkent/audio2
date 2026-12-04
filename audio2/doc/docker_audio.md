@@ -60,7 +60,7 @@ The container needs four things from `docker run`:
 |--------|-----|
 | `--device /dev/snd` | The sound cards' device nodes. |
 | `--group-add $(getent group audio \| cut -d: -f3)` | Permission to open them. The nodes belong to the host's `audio` group, and its group ID can differ from the image's, so add the host's ID. |
-| `-v /etc/alsa/conf.d/99-ros.conf:/etc/alsa/conf.d/99-ros.conf:ro` | The host's ALSA configuration ([Audio on Linux](linux_audio.md), section 3.2), read-only, at the same path. ALSA in the container reads `/etc/alsa/conf.d` like the host does. Mount only your own files, not the whole directory: the host's other files there can name plugins the image doesn't have. |
+| `-v /etc/alsa/conf.d/99-ros.conf:/etc/alsa/conf.d/99-ros.conf:ro` | The host's ALSA configuration ([Audio on Linux](linux_audio.md), section 3.2), read-only, at the same path. If it is a link, Docker follows it and mounts the file it points to. ALSA in the container reads `/etc/alsa/conf.d` like the host does. Mount only your own files, not the whole directory: the host's other files there can name plugins the image doesn't have. |
 | `--ipc=host` | `dmix` and `dsnoop` share a device through System V shared memory. With the host's IPC namespace, programs on the host and in every container share the same devices. Without it, the first one to open a device keeps it to itself. |
 
 For example:

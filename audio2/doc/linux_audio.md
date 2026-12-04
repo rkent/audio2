@@ -92,11 +92,26 @@ An ALSA configuration on the host defines the devices the nodes use.
 [samples/99-ros.conf](../samples/99-ros.conf) is an example. It defines a capture device,
 `ros_mike`, and a playback device, `ros_speaker`, and makes them the `default` device. Its card
 names are those of one robot, a mike on an I2S board (`sndrpigooglevoi`) and a USB sound card
-(`Device`): change them for yours, then install it on the host:
+(`Device`): change them for yours, then link it into the host's ALSA configuration, from the
+audio2 repository's top directory:
 
 ```bash
-sudo install -m 0644 audio2/samples/99-ros.conf /etc/alsa/conf.d/99-ros.conf
+sudo ln -s "$(pwd)/audio2/samples/99-ros.conf" /etc/alsa/conf.d/99-ros.conf
 ```
+
+With a link, an edit of the file in the repository applies at once, with nothing to install
+again. That has two consequences:
+
+- **The file must be readable by every user that uses ALSA**, through every directory on its path.
+  A repository under a private home directory (`drwx------`) works for that user and root only.
+  For other users, copy the file instead:
+  `sudo install -m 0644 audio2/samples/99-ros.conf /etc/alsa/conf.d/99-ros.conf`.
+- **What the repository has checked out is the live configuration.** Switching to a branch with
+  another version of the file changes the host's sound devices.
+
+Programs read the configuration when they open a device, so a change applies to the next one
+opened. A container gets the file's contents when it starts, so restart running containers after
+a change.
 
 Each device is a chain of ALSA plugins. A program opens the top of the chain, and each plugin
 passes the sound to the next one, its *slave*, down to the card:
