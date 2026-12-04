@@ -45,9 +45,15 @@ const int DEFAULT_SAMPLERATE = 48000;
 // Size of audio queue for buffering between source and sink
 const int AUDIO_QUEUE_SIZE = 100;
 
+// A looping file's end is crossfaded into its start over this many milliseconds (at most half
+// the file), so the seam has no step in the waveform, which is heard as a click
+const int LOOP_CROSSFADE_MS = 50;
 // A source that falls further than this many milliseconds behind its schedule (for example while
 // generating audio) restarts the schedule from now; less lateness is caught up
 const int SOURCE_RESCHEDULE_MS = 50;
+// A device sink fades a stream out over this many milliseconds when it ends or is stopped,
+// rather than stepping to silence
+const int FADE_OUT_MS = 10;
 
 // Default sound file format for audio streams in ROS2 messages
 const int SF_FORMAT_DEFAULT = (SF_FORMAT_WAV | SF_FORMAT_FLOAT);

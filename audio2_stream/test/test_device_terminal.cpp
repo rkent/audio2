@@ -4,7 +4,11 @@
 #ifdef _WIN32
 #include "audio2_stream/WasapiProxyImpl.hpp"
 #endif
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <memory>
+#include <mutex>
 #include <vector>
 #include <thread>
 #include <chrono>
@@ -220,6 +224,146 @@ TEST_F(DeviceTerminalTest, SourceToSinkComplete)
 
     // Test passes if no crash occurs - data flows from source to sink
     SUCCEED();
+}
+
+// A playback device that records the float samples written to it
+class RecordingProxy : public IAudioDeviceProxy
+{
+public:
+  explicit RecordingProxy(std::shared_ptr<std::vector<float>> written)
+  : written_(std::move(written)) {}
+
+  std::optional<std::string> open(DeviceParams & params, AudioDirection) override
+  {
+    params.format = SampleFormat::Float;
+    return std::nullopt;
+  }
+  void close() override {}
+  int write(int samples, void * data, int, std::atomic<bool> *) override
+  {
+    const float * values = static_cast<const float *>(data);
+    std::lock_guard<std::mutex> lock(mutex_);
+    written_->insert(written_->end(), values, values + samples);
+    return samples;
+  }
+  int read(int, void *, int, std::atomic<bool> *) override {return 0;}
+  bool is_open() const override {return true;}
+  std::string device_name() const override {return "recording";}
+  std::string get_error() const override {return "";}
+  SampleFormat get_format() const override {return SampleFormat::Float;}
+
+  std::size_t size()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return written_->size();
+  }
+
+private:
+  std::shared_ptr<std::vector<float>> written_;
+  std::mutex mutex_;
+};
+
+// Runs a stream with no source into a DeviceSink on a RecordingProxy
+struct FadeFixture
+{
+  std::shared_ptr<std::vector<float>> written = std::make_shared<std::vector<float>>();
+  RecordingProxy * proxy;
+  std::unique_ptr<AudioStream> stream;
+  int chunk_frames = 480;
+
+  FadeFixture()
+  {
+    auto recording = std::make_unique<RecordingProxy>(written);
+    proxy = recording.get();
+    stream = std::make_unique<AudioStream>(nullptr,
+        std::make_unique<DeviceSink>("recording", std::move(recording)), "fade_test",
+        chunk_frames);
+    EXPECT_FALSE(stream->fix_parms().has_value());
+  }
+
+  // A chunk with every sample equal to value
+  void push(float value, bool notify = true)
+  {
+    std::vector<float> samples(static_cast<std::size_t>(chunk_frames) * stream->channels_,
+      value);
+    std::vector<uint8_t> chunk(samples.size() * sizeof(float));
+    std::memcpy(chunk.data(), samples.data(), chunk.size());
+    ASSERT_TRUE(stream->queue_.push(chunk));
+    if (notify) {
+      stream->data_available_.store(true);
+      stream->data_available_.notify_one();
+    }
+  }
+
+  void wait_for_samples(std::size_t samples)
+  {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (proxy->size() < samples && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_GE(proxy->size(), samples);
+  }
+
+  // The largest change between consecutive frames after the first chunk began
+  float max_step() const
+  {
+    float step = 0.0f;
+    for (std::size_t i = stream->channels_; i < written->size(); ++i) {
+      step = std::max(step, std::fabs((*written)[i] - (*written)[i - stream->channels_]));
+    }
+    return step;
+  }
+
+  std::size_t fade_frames() const
+  {
+    return std::min(chunk_frames, stream->samplerate_ * FADE_OUT_MS / 1000);
+  }
+};
+
+/**
+ * Test that a stopped stream fades its next queued audio out rather than stepping to silence.
+ */
+TEST(DeviceSinkFade, StoppedStreamFadesOut)
+{
+  FadeFixture f;
+  f.stream->start();
+  f.push(0.5f);
+  const std::size_t chunk_samples = f.chunk_frames * f.stream->channels_;
+  f.wait_for_samples(chunk_samples);
+  f.push(0.5f, false);  // Left queued: the stop wakes the sink
+  f.stream->shutdown();
+
+  const auto & w = *f.written;
+  const std::size_t fade_samples = f.fade_frames() * f.stream->channels_;
+  ASSERT_GE(w.size(), chunk_samples + fade_samples);
+  EXPECT_FLOAT_EQ(w[chunk_samples], 0.5f * (1.0f - 1.0f / f.fade_frames()));
+  EXPECT_FLOAT_EQ(w[chunk_samples + fade_samples - 1], 0.0f);
+  for (std::size_t i = chunk_samples + fade_samples; i < w.size(); ++i) {
+    ASSERT_EQ(w[i], 0.0f) << "at sample " << i;
+  }
+  EXPECT_LE(f.max_step(), 0.5f / f.fade_frames() + 1e-6f);
+}
+
+/**
+ * Test that a stream ending on a nonzero sample is ramped down to silence.
+ */
+TEST(DeviceSinkFade, EndedStreamRampsToSilence)
+{
+  FadeFixture f;
+  f.stream->start();
+  f.push(0.5f, false);
+  ASSERT_TRUE(f.stream->queue_.push(std::vector<uint8_t>()));  // End of stream
+  f.stream->data_available_.store(true);
+  f.stream->data_available_.notify_one();
+  const std::size_t chunk_samples = f.chunk_frames * f.stream->channels_;
+  const std::size_t ramp_frames = f.stream->samplerate_ * FADE_OUT_MS / 1000;
+  f.wait_for_samples(chunk_samples + ramp_frames * f.stream->channels_);
+  f.stream->shutdown();
+
+  const auto & w = *f.written;
+  EXPECT_FLOAT_EQ(w[chunk_samples], 0.5f * (1.0f - 1.0f / ramp_frames));
+  EXPECT_FLOAT_EQ(w[chunk_samples + ramp_frames * f.stream->channels_ - 1], 0.0f);
+  EXPECT_LE(f.max_step(), 0.5f / ramp_frames + 1e-6f);
 }
 
 int main(int argc, char ** argv)

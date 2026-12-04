@@ -333,37 +333,45 @@ TEST_F(AudioStreamTest, SndFileSourceDecodesAppleLossless)
 }
 
 /**
- * Test that a looping SndFileSource restarts the file at its end, and stops on shutdown.
- * The file ends on a partial chunk, so a short read is followed by full ones.
+ * Play a looping SndFileSource of the file at path for a while, and check that it plays the
+ * file over and over, crossfading its end into its start at each seam. Expected audio comes
+ * from decoding the file straight through, so lossy formats are checked too.
  */
-TEST_F(AudioStreamTest, SndFileSourceLoops)
+static void check_loop(const std::string & path)
 {
-  const std::string path =
-    (std::filesystem::temp_directory_path() / "test_audio_loop.wav").string();
-  const int samplerate = 48000;
-  const int frames = 1000;  // about 21 ms
-  const int chunk_frames = 300;
-
-  // Distinct sample values, so that the restart point is detected
-  std::vector<short> original(frames);
-  for (int f = 0; f < frames; ++f) {
-    original[f] = static_cast<short>(f * 16);
-  }
+  std::vector<float> original;
+  int samplerate;
   {
-    SndfileHandle file(path, SFM_WRITE, SF_FORMAT_WAV | SF_FORMAT_PCM_16, 1, samplerate);
+    SndfileHandle file(path);
     ASSERT_FALSE(file.error()) << file.strError();
-    ASSERT_EQ(file.writef(original.data(), frames), frames);
+    ASSERT_EQ(file.channels(), 1);
+    samplerate = file.samplerate();
+    original.resize(file.frames());
+    ASSERT_EQ(file.readf(original.data(), file.frames()), file.frames());
+  }
+  const int frames = static_cast<int>(original.size());
+  const int fade = samplerate * LOOP_CROSSFADE_MS / 1000;
+  ASSERT_LE(fade, frames / 2);
+
+  // The file up to the seam, then for each pass the seam (the end fading out over the start
+  // fading in) and the file from just after the start to the seam
+  std::vector<double> expected(original.begin(), original.end() - fade);
+  for (int pass = 0; pass < 3; ++pass) {
+    for (int f = 0; f < fade; ++f) {
+      const double t = (f + 0.5) / fade * M_PI / 2;
+      expected.push_back(original[frames - fade + f] * std::cos(t) + original[f] * std::sin(t));
+    }
+    expected.insert(expected.end(), original.begin() + fade, original.end() - fade);
   }
 
   auto source = std::make_unique<SndFileSource>(path);
   source->loop_ = true;
   ASSERT_FALSE(source->open().has_value());
-  AudioStream stream(std::move(source), nullptr, "loop_test", chunk_frames);
+  AudioStream stream(std::move(source), nullptr, "loop_test", 300);
   ASSERT_FALSE(stream.start().has_value());
-  // Several passes through the file, but fewer chunks than the queue holds
-  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  // Past two seams (the files play for 250 ms), but fewer chunks than the queue holds
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
   stream.shutdown();
-  std::remove(path.c_str());
 
   // With no sink, chunks are float
   std::vector<float> decoded;
@@ -373,10 +381,47 @@ TEST_F(AudioStreamTest, SndFileSourceLoops)
     decoded.insert(decoded.end(), values, values + chunk.size() / sizeof(float));
   }
 
-  ASSERT_GT(decoded.size(), static_cast<size_t>(2 * frames));
+  ASSERT_GT(decoded.size(), static_cast<size_t>(2 * frames - fade));
+  ASSERT_LE(decoded.size(), expected.size());
   for (size_t i = 0; i < decoded.size(); ++i) {
-    ASSERT_FLOAT_EQ(decoded[i], original[i % frames] / 32768.0f) << "at sample " << i;
+    ASSERT_NEAR(decoded[i], expected[i], 1e-5) << "at sample " << i;
   }
+}
+
+/**
+ * Write a 250 ms mono test file in format at path: distinct sample values, so that misplaced
+ * audio is detected, as a tone that lossy codecs keep.
+ */
+static void write_loop_file(const std::string & path, int format)
+{
+  const int samplerate = 8000;
+  std::vector<float> samples(samplerate / 4);
+  for (size_t f = 0; f < samples.size(); ++f) {
+    samples[f] = static_cast<float>(0.5 * std::sin(2 * M_PI * 300 * f / samplerate) *
+      (0.5 + static_cast<double>(f) / samples.size()));
+  }
+  SndfileHandle file(path, SFM_WRITE, format, 1, samplerate);
+  ASSERT_FALSE(file.error()) << file.strError();
+  ASSERT_EQ(file.writef(samples.data(), samples.size()), static_cast<sf_count_t>(samples.size()));
+}
+
+TEST_F(AudioStreamTest, SndFileSourceLoopsWav)
+{
+  const std::string path =
+    (std::filesystem::temp_directory_path() / "test_audio_loop.wav").string();
+  write_loop_file(path, SF_FORMAT_WAV | SF_FORMAT_PCM_16);
+  check_loop(path);
+  std::remove(path.c_str());
+}
+
+// Ogg Vorbis, for which libsndfile does not seek accurately inside the file
+TEST_F(AudioStreamTest, SndFileSourceLoopsOggVorbis)
+{
+  const std::string path =
+    (std::filesystem::temp_directory_path() / "test_audio_loop.ogg").string();
+  write_loop_file(path, SF_FORMAT_OGG | SF_FORMAT_VORBIS);
+  check_loop(path);
+  std::remove(path.c_str());
 }
 
 /**

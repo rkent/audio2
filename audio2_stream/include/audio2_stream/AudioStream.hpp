@@ -151,8 +151,8 @@ public:
   // the shutdown, after which shutdown_complete_ is set.
   void request_shutdown();
   std::optional<std::string> start();
-  // Queue the file's audio, paced to play in real time. With loop, restart from the
-  // beginning at the end of the file, until shutdown is requested.
+  // Queue the file's audio, paced to play in real time. With loop, play it over and over until
+  // shutdown is requested, crossfading its end into its start (LOOP_CROSSFADE_MS).
   void process_fileh(SndfileHandle & fileh, bool loop = false);
   // Queue all of audio_data (interleaved samples in r_format), paced to play in real time.
   // Does not push the end marker.
@@ -185,6 +185,8 @@ public:
   void push_empty_to_queue();
 
 private:
+  // Play fileh over and over until shutdown is requested, crossfading its end into its start
+  void loop_fileh(SndfileHandle & fileh);
   // Convert samples samples in r_format to the sink's format, queue them and wait until
   // they are due, so that the source runs no faster than real time
   std::optional<std::string> push_source_chunk(
@@ -276,6 +278,13 @@ public:
   {}
 
   void run(AudioStream * audio_stream) override;
+
+private:
+  // End the stream's sound with a fade instead of a step to silence. If stopped, the next
+  // queued chunk is faded out; otherwise, or if none is queued, the last frame written is.
+  void fade_out(AudioStream * audio_stream, bool stopped);
+  // The last frame written to the device, for fade_out(); empty until a frame is written
+  std::vector<float> last_frame_;
 };
 
 class AUDIO2_STREAM_PUBLIC DeviceSource : public DeviceTerminal

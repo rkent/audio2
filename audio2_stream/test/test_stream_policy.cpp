@@ -255,7 +255,8 @@ TEST(DeviceSinkStop, EndOfStreamFlagPlaysQueuedAudio)
 
   EXPECT_TRUE(wait_for_complete(*stream, std::chrono::milliseconds(5000)));
   stream->shutdown();
-  EXPECT_EQ(audio_writes->load(), chunks);
+  // Every queued chunk, then the fade out from the last one's final frame
+  EXPECT_EQ(audio_writes->load(), chunks + 1);
 }
 
 // A MessageSink puts its handle in the header of each published chunk

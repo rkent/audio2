@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <sndfile.hh>
 #include <cstring>
 #include <ios>
@@ -268,7 +269,16 @@ void DeviceSink::run(AudioStream * audio_stream)
       if (write_result < 0) {
         printf("Error writing to audio device: %s\n", proxy_->get_error().c_str());
       }
+      const std::size_t frame_bytes = audio_stream->channels_ * sizeof(float);
+      if (sample_format_ == SampleFormat::Float && audio_data.size() >= frame_bytes) {
+        last_frame_.resize(audio_stream->channels_);
+        std::memcpy(last_frame_.data(), audio_data.data() + audio_data.size() - frame_bytes,
+          frame_bytes);
+      }
     }  while (true);
+  }
+  if (are_parms_fixed_ && proxy_->get_error().empty()) {
+    fade_out(audio_stream, !done);
   }
   printf("DeviceSink::run exiting, pushing silence.\n");
     // Push silence to fill the buffer before closing
@@ -298,6 +308,50 @@ void DeviceSink::run(AudioStream * audio_stream)
   printf("DeviceSink::run final exiting\n");
   audio_stream->shutdown();
   return;
+}
+
+void DeviceSink::fade_out(AudioStream * audio_stream, bool stopped)
+{
+  if (sample_format_ != SampleFormat::Float || last_frame_.empty()) {
+    return;  // Not float audio, or nothing was written
+  }
+  const int channels = audio_stream->channels_;
+  std::vector<float> fade;
+  std::vector<uint8_t> chunk;
+  if (stopped && audio_stream->queue_.pop(chunk) && !chunk.empty() &&
+    !audio_stream->muted_.load())
+  {
+    // Continue with the stream's own audio, fading it out
+    const std::size_t frames = std::min<std::size_t>(
+      chunk.size() / (channels * sizeof(float)),
+      std::max(1, audio_stream->samplerate_ * FADE_OUT_MS / 1000));
+    fade.resize(frames * channels);
+    std::memcpy(fade.data(), chunk.data(), fade.size() * sizeof(float));
+    for (std::size_t f = 0; f < frames; ++f) {
+      const float gain = 1.0f - static_cast<float>(f + 1) / frames;
+      for (int c = 0; c < channels; ++c) {
+        fade[f * channels + c] *= gain;
+      }
+    }
+  } else {
+    if (std::all_of(last_frame_.begin(), last_frame_.end(), [](float v) {return v == 0.0f;})) {
+      return;  // Already silent
+    }
+    // Ramp the last frame down to zero
+    const std::size_t frames = std::max(1, audio_stream->samplerate_ * FADE_OUT_MS / 1000);
+    fade.resize(frames * channels);
+    for (std::size_t f = 0; f < frames; ++f) {
+      const float gain = 1.0f - static_cast<float>(f + 1) / frames;
+      for (int c = 0; c < channels; ++c) {
+        fade[f * channels + c] = last_frame_[c] * gain;
+      }
+    }
+  }
+  printf("DeviceSink: fading out over %zu frames\n", fade.size() / channels);
+  if (proxy_->write(static_cast<int>(fade.size()), fade.data(), channels, nullptr) < 0) {
+    printf("Error writing fade out to audio device: %s\n", proxy_->get_error().c_str());
+  }
+  std::fill(last_frame_.begin(), last_frame_.end(), 0.0f);
 }
 
 void DeviceSource::run(AudioStream * audio_stream)
@@ -740,6 +794,10 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
       return;
     }
   }
+  if (loop) {
+    loop_fileh(fileh);
+    return;
+  }
   auto r_format = sfg_format_from_sndfile_format(fileh.format());
   auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
   printf("AudioStream::process_fileh: file format %d, r_format %d, w_format %d\n",
@@ -757,28 +815,13 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
   printf("AudioStream::process_fileh: length %zu bytes from audio chunk\n", fileh.frames() *
     fileh.channels() * sample_size_from_sfg_format(r_format));
   auto next_time = std::chrono::steady_clock::now();
-  const std::size_t w_buffer_size = w_buffer.size();
-  bool read_since_rewind = false;  // stops a loop on a file with no audio
   while (!(shutdown_flag_.load()) && !done) {
     int samples_read = sfg_read(fileh, r_format, r_buffer.data(),
       queue_frames_ * fileh.channels());
     if (samples_read <= 0) {
-      // End of file or error
-      if (loop && read_since_rewind && fileh.seek(0, SEEK_SET) == 0) {
-        printf("AudioStream::process_fileh: restarting loop of <%s>\n", description_.c_str());
-        read_since_rewind = false;
-        continue;
-      }
-      if (loop) {
-        RCLCPP_ERROR(rcl_logger, "Cannot loop <%s>: %s", description_.c_str(),
-          read_since_rewind ? "cannot seek to the start of the file" : "file has no audio");
-      }
       done = true;
-      break;
+      break;       // End of file or error
     }
-    read_since_rewind = true;
-    // A short read at the end of the file shrank the buffer below
-    w_buffer.resize(w_buffer_size);
     printf("AudioStream::process_fileh: read %d samples from audio chunk at %s\n", samples_read,
       format_timestamp().c_str());
     int samples_converted = convert_types(r_format, w_format, r_buffer.data(), w_buffer.data(),
@@ -815,6 +858,78 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
     next_time += duration;
     std::this_thread::sleep_until(next_time);
 
+  }
+}
+
+void AudioStream::loop_fileh(SndfileHandle & fileh)
+{
+  const int channels = fileh.channels();
+  const sf_count_t length = fileh.frames();
+  if (length <= 0) {
+    RCLCPP_ERROR(rcl_logger, "Cannot loop <%s>: the file has no audio", description_.c_str());
+    return;
+  }
+  // The seam replaces the file's last fade frames with them faded out, mixed with its first
+  // fade frames faded in, so each pass after the first starts at frame fade
+  const sf_count_t fade = std::min<sf_count_t>(
+    static_cast<sf_count_t>(fileh.samplerate()) * LOOP_CROSSFADE_MS / 1000, length / 2);
+  const sf_count_t fade_start = length - fade;
+  std::vector<float> head(static_cast<std::size_t>(fade) * channels);
+  std::vector<float> seam(head.size());
+  std::vector<float> buffer(static_cast<std::size_t>(queue_frames_) * channels);
+  if (fileh.readf(head.data(), fade) != fade || fileh.seek(0, SEEK_SET) != 0) {
+    RCLCPP_ERROR(rcl_logger, "Cannot loop <%s>: cannot read or seek in the file",
+      description_.c_str());
+    return;
+  }
+
+  std::optional<std::string> error;
+  sf_count_t position = 0;  // Next frame to read
+  while (!shutdown_flag_.load() && !error) {
+    while (position < fade_start && !shutdown_flag_.load() && !error) {
+      const sf_count_t frames = fileh.readf(buffer.data(),
+        std::min<sf_count_t>(queue_frames_, fade_start - position));
+      if (frames <= 0) {
+        error = "the file ended before its reported length";
+        break;
+      }
+      error = push_source_audio(buffer.data(), static_cast<std::size_t>(frames), SFG_FLOAT);
+      position += frames;
+    }
+    if (shutdown_flag_.load() || error) {
+      break;
+    }
+    if (fileh.readf(seam.data(), fade) != fade) {
+      error = "the file ended before its reported length";
+      break;
+    }
+    // Equal-power gains, since the two ends are usually not alike: a linear crossfade would
+    // dip in loudness at its middle
+    for (sf_count_t f = 0; f < fade; ++f) {
+      const double t = (f + 0.5) / fade * M_PI / 2;
+      const float out = static_cast<float>(std::cos(t));
+      const float in = static_cast<float>(std::sin(t));
+      for (int c = 0; c < channels; ++c) {
+        const std::size_t i = static_cast<std::size_t>(f) * channels + c;
+        seam[i] = seam[i] * out + head[i] * in;
+      }
+    }
+    error = push_source_audio(seam.data(), static_cast<std::size_t>(fade), SFG_FLOAT);
+    // Continue after the start just played in the seam. Seeking there directly is not
+    // sample-accurate for some formats (libsndfile 1.2 Ogg Vorbis decodes wrong samples after
+    // seeking inside the file), which would be heard as a click, so seek to the start, which
+    // is exact, and read past it.
+    if (!error && (fileh.seek(0, SEEK_SET) != 0 || fileh.readf(seam.data(), fade) != fade)) {
+      error = "cannot seek in the file";
+    }
+    position = fade;
+    printf("AudioStream::loop_fileh: restarting loop of <%s>\n", description_.c_str());
+  }
+  if (!error) {
+    error = flush_source_audio();  // Discards the partial chunk once shutdown is requested
+  }
+  if (error) {
+    RCLCPP_ERROR(rcl_logger, "Cannot loop <%s>: %s", description_.c_str(), error->c_str());
   }
 }
 
