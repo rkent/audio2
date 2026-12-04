@@ -28,14 +28,14 @@ ROS2 node for monitoring and controlling ALSA mixer volume levels. This node pub
 
 ```bash
 # Run with default parameters (Master control on default device)
-ros2 run alsa_gain alsa_gain_node
+ros2 run alsa_gain alsa_gain
 
 # Run with custom mixer control
-ros2 run alsa_gain alsa_gain_node --ros-args \
+ros2 run alsa_gain alsa_gain --ros-args \
   -p control:="PCM"
 
 # Run with custom device and faster publish rate
-ros2 run alsa_gain alsa_gain_node --ros-args \
+ros2 run alsa_gain alsa_gain --ros-args \
   -p device:="hw:0" \
   -p publish_rate:=2.0
 ```

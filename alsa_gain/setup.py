@@ -24,7 +24,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'alsa_gain = alsa_gain.alsa_gain:main'
+            'alsa_gain = alsa_gain.alsa_gain:main',
+            'reset_control = alsa_gain.reset_control:main',
         ],
     },
 )
