@@ -225,5 +225,9 @@ amixer -c <card> sget <control> # show one control
 amixer -c <card> sset <control> 70%
 ```
 
+To see a mike's level in dBFS while you set its gain, run `alsa_gain`'s
+[level_meter](../../alsa_gain/doc/Scripts/level_meter.md) in another terminal:
+`ros2 run alsa_gain level_meter -D <capture device>`.
+
 In `alsamixer`, F3 and F4 switch between playback and capture controls. A capture-only control,
 such as one made by `softvol` for a mike, shows under F4.

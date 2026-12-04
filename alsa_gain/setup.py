@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'alsa_gain = alsa_gain.alsa_gain:main',
             'reset_control = alsa_gain.reset_control:main',
+            'level_meter = alsa_gain.level_meter:main',
         ],
     },
 )
