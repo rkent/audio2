@@ -12,10 +12,10 @@ colcon build --packages-up-to audio2
 source install/setup.bash
 ```
 
-This builds every package, including all four text-to-speech engines. Some of them need pip
-packages (each package's `pip_requirements.txt`) and downloaded voices or models; see their
-READMEs. To build only some packages, name them instead, as in the
-[audio2_stream README](../audio2_stream/README.md#building).
+This builds every package, including all text-to-speech engines. Some of them need separately installed pip
+packages (each package's `pip_requirements.txt`) and downloaded voices or models. Downloaded voices
+are typically automatically downloaded the first time they are needed, and cached for future use in a .cache
+directory in the workspace.
 
 ## Demos
 
@@ -23,7 +23,7 @@ Each demo starts the nodes it needs and sends them requests with `ros2 topic pub
 copy the requests into your own scripts. Run one with, for example:
 
 ```bash
-ros2 launch audio2 stream_handling.launch.py
+ros2 launch audio2 play_file.launch.py
 ```
 
 To list a demo's arguments, add `--show-args`. Every demo that plays sound takes `device_name`,
