@@ -22,7 +22,8 @@ mikes. Its mixer control has some surprises:
   kernel, which the host and every container use. A control created from a container's ALSA
   configuration also shows on the host, and only the host's saved state matters at boot. Define
   the PCMs and controls once on the host, in `/etc/alsa/conf.d`, and mount that file read-only into
-  the container. In `audio2_ws`, that file is `/etc/alsa/conf.d/99-ros.conf`.
+  the container. [samples/99-ros.conf](../samples/99-ros.conf) is such a file, for the I2S ear
+  mikes and a USB sound card.
 
 ## Replacing a control
 
