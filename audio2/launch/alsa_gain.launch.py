@@ -33,7 +33,9 @@ from launch_ros.parameter_descriptions import ParameterValue
 def report_gain():
     """Print the next gain report from alsa_gain_node, then shut the launch down."""
     echo = ExecuteProcess(
-        cmd=['ros2', 'topic', 'echo', '--once', '/alsa_gain'],
+        # With the message type, echo waits for the topic instead of failing when it hasn't
+        # discovered it yet
+        cmd=['ros2', 'topic', 'echo', '--once', '/alsa_gain', 'alsa_gain_msgs/msg/AlsaGain'],
         output='screen')
     exit_after = RegisterEventHandler(OnProcessExit(
         target_action=echo,
