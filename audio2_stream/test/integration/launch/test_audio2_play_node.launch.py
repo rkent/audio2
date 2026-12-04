@@ -1,6 +1,7 @@
 """Launch file for audio2_play_node integration tests."""
 
 import array
+import contextlib
 import http.server
 import io
 import json
@@ -17,6 +18,8 @@ import wave
 
 from audio2_stream_msgs.msg import AudioChunk, StreamHeader, TtsProvider, TtsRequest
 
+import domain_coordinator
+
 import launch
 
 from launch_ros.actions import Node as LaunchNode
@@ -28,6 +31,14 @@ import rclpy
 from rclpy.node import Node
 
 from unique_identifier_msgs.msg import UUID
+
+
+# A ROS domain of the test's own, reserved until the test process exits. In the shared domain,
+# another audio2_play_node (such as one a developer is running) would also receive the test's
+# requests and send its own to the fake server, and would satisfy the wait for a subscriber
+# before the node under test had one. The environment's ROS_DOMAIN_ID is deliberately ignored.
+_domain_reservation = contextlib.ExitStack()
+DOMAIN_ID = _domain_reservation.enter_context(domain_coordinator.domain_id())
 
 
 def make_wav_chunk(samplerate, channels, frames):
@@ -124,7 +135,8 @@ def generate_test_description():
             'stream_queue_frames': 480
         }],
         additional_env={'AMENT_PREFIX_PATH': make_worker_prefix() + os.pathsep +
-                        os.environ.get('AMENT_PREFIX_PATH', '')},
+                        os.environ.get('AMENT_PREFIX_PATH', ''),
+                        'ROS_DOMAIN_ID': str(DOMAIN_ID)},
         output='screen',
         emulate_tty=True,
     )
@@ -141,8 +153,8 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """Initialize ROS 2 for testing."""
-        rclpy.init()
+        """Initialize ROS 2 for testing, in the node under test's domain."""
+        rclpy.init(domain_id=DOMAIN_ID)
 
     @classmethod
     def tearDownClass(cls):
