@@ -55,7 +55,13 @@ public:
   void check_streams_callback()
   {
     for (std::size_t i = audio_streams_.size(); i-- > 0; ) {
-      if (audio_streams_[i]->shutdown_complete_.load()) {
+      auto & stream = audio_streams_[i];
+      // A MessageSink does not complete the shutdown when its stream ends, so finish it here.
+      // Its threads have ended or are about to, so this does not wait long.
+      if (stream->sink_done_.load() && !stream->shutdown_complete_.load()) {
+        stream->shutdown();
+      }
+      if (stream->shutdown_complete_.load()) {
         erase_stream(i);
       }
     }
@@ -149,7 +155,12 @@ public:
             get_parameter("stream_queue_frames").as_int()
     );
 
-    audio_stream->start();
+    auto start_result = audio_stream->start();
+    if (start_result.has_value()) {
+      RCLCPP_ERROR(rcl_logger, "Cannot start remote playback of <%s>: %s", file_path.c_str(),
+        start_result->c_str());
+      return;
+    }
     audio_streams_.push_back(std::move(audio_stream));
     topics_.push_back(msg->topic);
 

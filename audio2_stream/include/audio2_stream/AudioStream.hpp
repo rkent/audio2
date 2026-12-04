@@ -132,6 +132,9 @@ public:
   std::atomic<bool> end_of_stream_{false};
   // Set when the source thread has finished, or at start() if there is no source
   std::atomic<bool> source_done_{false};
+  // Set when the sink thread has finished. A sink that does not shut the stream down itself
+  // (MessageSink) leaves shutdown_complete_ unset; its owner calls shutdown() to finish.
+  std::atomic<bool> sink_done_{false};
   // Ids of the stream's threads, set by each thread as it starts
   std::atomic<std::thread::id> sink_thread_id_;
   std::atomic<std::thread::id> source_thread_id_;

@@ -402,6 +402,42 @@ TEST_F(AudioStreamTest, MessageSinkStreamParametersResolve)
 }
 
 /**
+ * Test that a stream into a MessageSink that plays to its end reports sink_done_, which
+ * audio2_play_remote_node uses to finish and remove the stream, since a MessageSink does
+ * not set shutdown_complete_ itself.
+ */
+TEST_F(AudioStreamTest, MessageSinkStreamReportsSinkDone)
+{
+  const std::string path =
+    (std::filesystem::temp_directory_path() / "test_audio_short.wav").string();
+  {
+    std::vector<short> samples(4800);  // 0.1 s
+    SndfileHandle file(path, SFM_WRITE, SF_FORMAT_WAV | SF_FORMAT_PCM_16, 1, 48000);
+    ASSERT_FALSE(file.error()) << file.strError();
+    file.write(samples.data(), samples.size());
+  }
+  auto node = std::make_shared<rclcpp::Node>("message_sink_done_test");
+  auto publisher = node->create_publisher<audio2_stream_msgs::msg::AudioChunk>("done_chunks", 10);
+
+  auto source = std::make_unique<SndFileSource>(path);
+  ASSERT_FALSE(source->open().has_value());
+  auto sink = std::make_unique<MessageSink>("done_chunks", SF_FORMAT_DEFAULT, publisher, "test");
+  AudioStream stream(std::move(source), std::move(sink), "sink done test");
+  ASSERT_FALSE(stream.start().has_value());
+
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!stream.sink_done_.load() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  std::remove(path.c_str());
+  ASSERT_TRUE(stream.sink_done_.load());
+  EXPECT_FALSE(stream.shutdown_complete_.load());
+
+  stream.shutdown();
+  EXPECT_TRUE(stream.shutdown_complete_.load());
+}
+
+/**
  * Test buffer vector creation for format conversion.
  */
 TEST_F(AudioStreamTest, ConvertBufferCreation)

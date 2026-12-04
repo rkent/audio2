@@ -640,6 +640,7 @@ void AudioStream::run_sink_thread()
     RCLCPP_ERROR(rcl_logger, "Sink of <%s> failed: unknown exception", description_.c_str());
     shutdown();
   }
+  sink_done_.store(true);
 }
 
 void AudioStream::run_source_thread()
