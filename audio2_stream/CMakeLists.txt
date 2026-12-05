@@ -21,6 +21,11 @@ if(WIN32)
   add_compile_definitions(NOMINMAX)
   # MSVC only defines M_PI and friends when asked
   add_compile_definitions(_USE_MATH_DEFINES)
+elseif(APPLE)
+  # Linking a message package's targets also links its Python bindings, which need symbols
+  # from a Python interpreter. GNU ld drops unused libraries (--as-needed); ld64 keeps them
+  # unless told to, and C++ programs then fail to load.
+  add_link_options(-Wl,-dead_strip_dylibs)
 else()
   find_package(ALSA REQUIRED)
 endif()
@@ -36,9 +41,11 @@ find_package(pluginlib REQUIRED)
 # Only headers for code compiled on this platform (see below) are installed; use
 # make_default_device_proxy() rather than naming a backend class directly.
 if(WIN32)
-  set(UNBUILT_HEADERS AlsaProxyImpl.hpp)
+  set(UNBUILT_HEADERS AlsaProxyImpl.hpp CoreAudioProxyImpl.hpp)
+elseif(APPLE)
+  set(UNBUILT_HEADERS AlsaProxyImpl.hpp WasapiProxyImpl.hpp)
 else()
-  set(UNBUILT_HEADERS WasapiProxyImpl.hpp)
+  set(UNBUILT_HEADERS WasapiProxyImpl.hpp CoreAudioProxyImpl.hpp)
 endif()
 set(UNBUILT_HEADER_EXCLUDES)
 foreach(header ${UNBUILT_HEADERS})
@@ -66,6 +73,10 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRA
 if(WIN32)
   target_sources(${PROJECT_NAME} PRIVATE src/lib/WasapiProxyImpl.cpp)
   target_link_libraries(${PROJECT_NAME} PRIVATE ole32)
+elseif(APPLE)
+  target_sources(${PROJECT_NAME} PRIVATE src/lib/CoreAudioProxyImpl.cpp)
+  target_link_libraries(${PROJECT_NAME} PRIVATE
+    "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
 else()
   target_sources(${PROJECT_NAME} PRIVATE src/lib/AlsaProxyImpl.cpp src/lib/alsaops.cpp)
   target_link_libraries(${PROJECT_NAME} PRIVATE ALSA::ALSA)
@@ -315,6 +326,20 @@ if(BUILD_TESTING)
       ${audio2_stream_msgs_TARGETS}
     )
     target_include_directories(test_wasapi PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+      $<INSTALL_INTERFACE:include>
+    )
+  elseif(APPLE)
+    # Unit tests for the Core Audio backend
+    ament_add_gtest(test_coreaudio
+      test/test_coreaudio.cpp
+    )
+    target_link_libraries(test_coreaudio
+      ${PROJECT_NAME}
+      rclcpp::rclcpp
+      ${audio2_stream_msgs_TARGETS}
+    )
+    target_include_directories(test_coreaudio PUBLIC
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
       $<INSTALL_INTERFACE:include>
     )

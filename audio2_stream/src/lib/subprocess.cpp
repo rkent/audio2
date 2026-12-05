@@ -337,6 +337,10 @@ std::optional<std::string> Subprocess::start(const std::vector<std::string> & ar
   pid_ = pid;
   stdin_ = in_pipe[1];
   stdout_ = out_pipe[0];
+#ifdef F_SETNOSIGPIPE
+  // macOS: writing to a closed pipe fails with EPIPE without raising SIGPIPE
+  fcntl(stdin_, F_SETNOSIGPIPE, 1);
+#endif
   started_ = true;
   return std::nullopt;
 }
@@ -362,10 +366,14 @@ bool Subprocess::write(const void * data, std::size_t size)
       if (errno == EINTR) {
         continue;
       }
+#ifndef F_SETNOSIGPIPE
+      // Where SIGPIPE cannot be suppressed on the pipe (start()), it is pending; discard it.
+      // sigtimedwait is not available on macOS, which uses F_SETNOSIGPIPE instead.
       if (errno == EPIPE) {
         timespec zero{0, 0};
         sigtimedwait(&sigpipe, nullptr, &zero);
       }
+#endif
       ok = false;  // The child exited or closed its stdin
       break;
     }

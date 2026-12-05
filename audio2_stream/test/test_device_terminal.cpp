@@ -3,6 +3,8 @@
 #include "audio2_stream/IAudioDeviceProxy.hpp"
 #ifdef _WIN32
 #include "audio2_stream/WasapiProxyImpl.hpp"
+#elif defined(__APPLE__)
+#include "audio2_stream/CoreAudioProxyImpl.hpp"
 #endif
 #include <algorithm>
 #include <cmath>
@@ -16,7 +18,8 @@
 /**
  * Test fixture for DeviceSink/DeviceSource tests using the platform's audio backend.
  * On Linux this is the ALSA 'null' device, which accepts all writes and returns silence on reads.
- * On Windows it is the default WASAPI endpoint, so tests are skipped on machines without one.
+ * On Windows and macOS it is the default WASAPI endpoint or Core Audio device, so tests are
+ * skipped on machines without one.
  */
 class DeviceTerminalTest : public ::testing::Test
 {
@@ -34,7 +37,7 @@ protected:
         // Cleanup happens automatically
   }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
   static constexpr const char * TEST_DEVICE = "default";
 #else
     // ALSA 'null' device name for testing
@@ -42,11 +45,17 @@ protected:
 #endif
 };
 
-// Skip when the test device does not exist (Windows machines without that kind of endpoint)
+// Skip when the test device does not exist (Windows or macOS machines without that kind of
+// device)
 #ifdef _WIN32
 #define REQUIRE_TEST_DEVICE(direction) \
   if (WasapiProxyImpl::list_device_names(direction).empty()) { \
     GTEST_SKIP() << "No active WASAPI endpoint for this direction"; \
+  }
+#elif defined(__APPLE__)
+#define REQUIRE_TEST_DEVICE(direction) \
+  if (CoreAudioProxyImpl::list_device_names(direction).empty()) { \
+    GTEST_SKIP() << "No Core Audio device for this direction"; \
   }
 #else
 #define REQUIRE_TEST_DEVICE(direction)

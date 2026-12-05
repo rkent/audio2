@@ -30,7 +30,7 @@ struct DeviceParams
 
 /**
  * Interface for audio device operations, implemented per platform backend
- * (AlsaProxyImpl on Linux, WasapiProxyImpl on Windows).
+ * (AlsaProxyImpl on Linux, WasapiProxyImpl on Windows, CoreAudioProxyImpl on macOS).
  * This abstraction also allows for mocking and testing of device-dependent code.
  */
 class AUDIO2_STREAM_PUBLIC IAudioDeviceProxy
@@ -119,7 +119,8 @@ public:
 
 /**
  * Create the audio device proxy for this platform's backend.
- * Defined by the compiled backend: AlsaProxyImpl.cpp (Linux) or WasapiProxyImpl.cpp (Windows).
+ * Defined by the compiled backend: AlsaProxyImpl.cpp (Linux), WasapiProxyImpl.cpp (Windows) or
+ * CoreAudioProxyImpl.cpp (macOS).
  */
 AUDIO2_STREAM_PUBLIC
 std::unique_ptr<IAudioDeviceProxy> make_default_device_proxy();
