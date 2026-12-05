@@ -14,17 +14,33 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#define read_fd _read
+#define write_fd _write
+#else
+#include <unistd.h>
+#define read_fd read
+#define write_fd write
 #endif
 
 namespace
 {
 
+// Copies with unbuffered reads and writes, so each piece of input is echoed as soon as it
+// arrives, like cat. fread would wait to fill its whole buffer, and stdout to a pipe is fully
+// buffered, so a caller exchanging data with a running child would never see a reply.
 void copy_stdin_to_stdout()
 {
   std::vector<char> buffer(65536);
-  std::size_t count;
-  while ((count = std::fread(buffer.data(), 1, buffer.size(), stdin)) > 0) {
-    std::fwrite(buffer.data(), 1, count, stdout);
+  int count;
+  while ((count = read_fd(0, buffer.data(), static_cast<unsigned>(buffer.size()))) > 0) {
+    int offset = 0;
+    while (offset < count) {
+      const int written = write_fd(1, buffer.data() + offset, static_cast<unsigned>(count - offset));
+      if (written <= 0) {
+        return;
+      }
+      offset += written;
+    }
   }
 }
 
