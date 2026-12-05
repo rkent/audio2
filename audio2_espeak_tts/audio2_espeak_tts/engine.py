@@ -23,9 +23,11 @@ arrives, so speech can start playing before espeak has finished.
 
 import io
 import logging
+import os
 import shutil
 import struct
 import subprocess
+import sys
 import threading
 from typing import cast, IO, Iterator, List, Optional, Sequence, Tuple
 
@@ -44,10 +46,28 @@ PLACEHOLDER_SIZE = 0x7f000000
 logger = logging.getLogger('audio2_espeak_tts')
 
 
+def windows_install_dirs() -> List[str]:
+    """Return where the Windows installers put espeak, which they do not add to PATH."""
+    if sys.platform != 'win32':
+        return []
+    dirs = []
+    for variable in ('ProgramFiles', 'ProgramFiles(x86)'):
+        base = os.environ.get(variable)
+        if base:
+            dirs.append(os.path.join(base, 'eSpeak NG'))
+            dirs.append(os.path.join(base, 'eSpeak', 'command_line'))
+    return dirs
+
+
 def find_program(candidates: Sequence[str] = PROGRAMS) -> Optional[str]:
     """Return the path of the first of candidates that is installed, or None."""
     for candidate in candidates:
         path = shutil.which(candidate)
+        if path:
+            return path
+    install_path = os.pathsep.join(windows_install_dirs())
+    for candidate in candidates:
+        path = shutil.which(candidate, path=install_path) if install_path else None
         if path:
             return path
     return None

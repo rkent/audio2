@@ -80,7 +80,8 @@ class VocaEngine:
             raise FileNotFoundError(
                 'tiny_voca_vendor is not installed, and no model folder was given')
         self.model_dir = directory
-        config: Dict[str, Any] = json.loads((directory / 'config.json').read_text())
+        config_text = (directory / 'config.json').read_text(encoding='utf-8')
+        config: Dict[str, Any] = json.loads(config_text)
         if config['vocab'] != dizione.symbols.SYMBOL_TO_ID:
             raise ValueError(f'The phoneme ids of the model in {directory} are not those of the '
                              'installed dizione')
