@@ -5,6 +5,7 @@
 #include "audio2_stream/visibility_control.hpp"
 #include "audio2_stream/timestamp.hpp"
 #include "audio2_stream/IAudioDeviceProxy.hpp"
+#include "audio2_stream/logging.hpp"
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/TtsEngineRegistry.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
@@ -97,14 +98,13 @@ public:
     samplerate_(0),
     channels_(0)
   {
-    printf("AudioStream::AudioStream created for %s with queue frames %i\n", description_.c_str(),
-      queue_frames_);
+    RCLCPP_DEBUG(audio2_stream::logging::stream(), "Created stream <%s> with %d frames per chunk",
+      description_.c_str(), queue_frames_);
   }
 
   ~AudioStream()
   {
-    printf("AudioStream::~AudioStream thread %zu called for %s\n",
-      std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000, description_.c_str());
+    RCLCPP_DEBUG(audio2_stream::logging::stream(), "Destroying stream <%s>", description_.c_str());
   }
 
   std::atomic<bool> shutdown_flag_;
@@ -297,11 +297,6 @@ public:
   :DeviceTerminal(device_name, std::move(proxy))
   {}
 
-  ~DeviceSource()
-  {
-    printf("DeviceSource::~DeviceSource called\n");
-  }
-
   void run(AudioStream * audio_stream) override;
 };
 
@@ -327,11 +322,6 @@ public:
     are_parms_bound_ = true;
   }
 
-  ~MessageSink()
-  {
-    printf("MessageSink::~MessageSink called\n");
-  }
-
   void run(AudioStream * audio_stream) override;
 
 protected:
@@ -348,12 +338,6 @@ public:
   MessageSource(std::string topic)
   :AudioTerminal(), topic_(topic)
   {
-    printf("MessageSource::MessageSource created for topic %s\n", topic.c_str());
-  }
-
-  ~MessageSource()
-  {
-    printf("MessageSource::~MessageSource called\n");
   }
 
   void run(AudioStream * audio_stream) override;

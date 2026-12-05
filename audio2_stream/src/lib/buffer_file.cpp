@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "rclcpp/rclcpp.hpp"
+#include "audio2_stream/logging.hpp"
 
 // Virtual I/O callbacks
 static sf_count_t vio_get_filelen(void *user_data)
@@ -192,13 +193,14 @@ int sfg_write_convert(
     int samples_converted = convert_types(from_format, to_format, buffer + offset, byte_buffer,
       to_process);
     if (samples_converted < 0) {
-      printf("Error converting types: %d\n", samples_converted);
+      RCLCPP_ERROR(audio2_stream::logging::file(), "Error converting sample types: %d",
+        samples_converted);
       return samples_converted;       // Conversion error
     }
         // Write converted samples to sndfile
     int written = sfg_write(fileh.rawHandle(), to_format, byte_buffer, samples_converted);
     if (written < 0) {
-      printf("Error writing to sndfile: %d\n", written);
+      RCLCPP_ERROR(audio2_stream::logging::file(), "Error writing to sound file: %d", written);
       return written;       // Write error
     }
     samples -= samples_converted;
@@ -288,7 +290,8 @@ SfgRwFormat sfg_format_from_sndfile_format(int sf_format)
     case SF_FORMAT_DOUBLE:
       return SFG_DOUBLE;
     default:
-      printf("Unsupported sndfile sub-format: %x\n", sub_format);
+      RCLCPP_WARN(audio2_stream::logging::file(), "Unsupported sound file sub-format 0x%x",
+        sub_format);
       return SFG_INT;       // Default to INT for unsupported formats
   }
 }
@@ -425,8 +428,9 @@ std::optional<std::string> create_convert_vectors(
   if (r_sample_size < 0 || w_sample_size < 0) {
     return "Unsupported format for convert vectors";
   }
-  printf(
-    "Creating convert vectors: r_format=%s, w_format=%s, samples=%d, r_sample_size=%d, w_sample_size=%d, r_buffer_size=%d, w_buffer_size=%d\n",
+  RCLCPP_DEBUG(audio2_stream::logging::frames(),
+    "Creating convert vectors: r_format=%s, w_format=%s, samples=%d, r_sample_size=%d, "
+    "w_sample_size=%d, r_buffer_size=%d, w_buffer_size=%d",
     sfg_format_to_string(r_format), sfg_format_to_string(w_format), samples, r_sample_size,
     w_sample_size, r_buffer_size, w_buffer_size);
   // TODO: I think this should be reserve, not resize

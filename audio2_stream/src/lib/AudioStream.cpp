@@ -13,7 +13,16 @@
 namespace
 {
 
-auto rcl_logger = rclcpp::get_logger("audio2_stream/AudioStream");
+namespace alog = audio2_stream::logging;
+
+// For throttling warnings that could otherwise repeat for every chunk
+rclcpp::Clock & throttle_clock()
+{
+  static rclcpp::Clock clock(RCL_STEADY_TIME);
+  return clock;
+}
+
+constexpr int WARN_THROTTLE_MS = 1000;
 
 }  // namespace
 
@@ -26,8 +35,8 @@ std::set<int> AudioStream::combine_samplerates()
     return sink_->config_ranges_->samplerate_values;
   }
   if (!source_ && !sink_) {
-    printf(
-      "AudioStream::combine_samplerates returning empty set because source and sink is missing\n");
+    RCLCPP_DEBUG(alog::stream(), "<%s> has no source or sink, so no samplerates",
+      description_.c_str());
     return {};
   }
   std::set<int> intersection;
@@ -50,8 +59,8 @@ std::set<int> AudioStream::combine_channels()
     return sink_->config_ranges_->channel_values;
   }
   if (!sink_ && !source_) {
-    printf(
-      "AudioStream::combine_channels returning empty set because source and sink is missing\n");
+    RCLCPP_DEBUG(alog::stream(), "<%s> has no source or sink, so no channel counts",
+      description_.c_str());
     return {};
   }
   std::set<int> intersection;
@@ -111,7 +120,7 @@ std::optional<std::string> AudioStream::fix_parms()
       samplerate_ = *std::next(samplerates.begin(), samplerates.size() / 2);
     }
   }
-  printf("AudioStream::fix_parms selected samplerate %u, channels %u\n",
+  RCLCPP_DEBUG(alog::stream(), "<%s> uses samplerate %d, channels %d", description_.c_str(),
     samplerate_, channels_);
   return std::nullopt;
 }
@@ -121,7 +130,6 @@ std::optional<std::string> DeviceTerminal::open(
   AudioStream * audio_stream)
 {
     // Create the platform's default proxy implementation if none provided
-  printf("DeviceTerminal::open called\n");
   if (!proxy_) {
     proxy_ = make_default_device_proxy();
   }
@@ -129,7 +137,7 @@ std::optional<std::string> DeviceTerminal::open(
   if (!audio_stream->parms_fixed()) {
     auto fix_result = audio_stream->fix_parms();
     if (fix_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "Error fixing audio parameters for DeviceTerminal: %s",
+      RCLCPP_ERROR(alog::stream(), "Error fixing audio parameters for DeviceTerminal: %s",
         fix_result->c_str());
       return fix_result;
     }
@@ -141,13 +149,11 @@ std::optional<std::string> DeviceTerminal::open(
   params.samplerate = audio_stream->samplerate_;
   params.format = sample_format_;
 
-  printf(
-    "DeviceTerminal::open called with params: device=%s, channels=%u, samplerate=%u, format=%d, direction=%d\n",
-           params.device.c_str(),
-           params.channels,
-           params.samplerate,
-           static_cast<int>(params.format),
-           static_cast<int>(direction));
+  RCLCPP_INFO(alog::stream(),
+    "Opening audio device %s for %s of <%s>: channels=%u, samplerate=%u, format=%d",
+    params.device.c_str(), direction == AudioDirection::Playback ? "playback" : "capture",
+    audio_stream->description_.c_str(), params.channels, params.samplerate,
+    static_cast<int>(params.format));
 
   auto result = proxy_->open(params, direction);
   if (result.has_value()) {
@@ -157,7 +163,7 @@ std::optional<std::string> DeviceTerminal::open(
   sample_format_ = proxy_->get_format();
   if (audio_stream->samplerate_ != static_cast<int>(params.samplerate)) {
     char buffer[256];
-    snprintf(buffer, sizeof(buffer), "Error: Requested samplerate %u, got %u from audio device.\n",
+    snprintf(buffer, sizeof(buffer), "Error: Requested samplerate %u, got %u from audio device.",
       audio_stream->samplerate_, params.samplerate);
     return std::string(buffer);
   }
@@ -167,7 +173,7 @@ std::optional<std::string> DeviceTerminal::open(
 
 void DeviceTerminal::close()
 {
-  printf("DeviceTerminal::close called\n");
+  RCLCPP_DEBUG(alog::stream(), "Closing audio device %s", device_name_.c_str());
   if (proxy_) {
     proxy_->close();
   }
@@ -178,55 +184,52 @@ void DeviceSink::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
   assert(proxy_);
-  printf("DeviceSink::run started\n");
+  RCLCPP_DEBUG(alog::stream(), "DeviceSink of <%s> started", audio_stream->description_.c_str());
   if (audio_stream->shutdown_flag_.load()) {
-    printf("DeviceSink::run exiting immediately due to shutdown flag\n");
+    RCLCPP_DEBUG(alog::stream(), "DeviceSink of <%s> stopped before it began",
+      audio_stream->description_.c_str());
     return;
   }
   bool done = false;
   while (!done && !audio_stream->shutdown_flag_.load()) {
     std::string error_str = proxy_->get_error();
     if (error_str.length() > 0) {
-      printf("DeviceSink::run exiting due to device error: %s\n", error_str.c_str());
+      RCLCPP_ERROR(alog::stream(), "Audio device error playing <%s>: %s",
+        audio_stream->description_.c_str(), error_str.c_str());
       break;
     }
     std::vector<uint8_t> audio_data;
 
         // Wait to pop from queue
-    printf("Waiting to pop from queue in DeviceSink::run at %s\n", format_timestamp().c_str());
     audio_stream->data_available_.wait(false);     // Wait until there's something to process
-    std::size_t hash_id = std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000;
-    printf("\nDeviceSink::run thread %zu woke up to process audio data at %s\n", hash_id,
-      format_timestamp().c_str());
+    RCLCPP_DEBUG(alog::frames(), "DeviceSink woke with %zu chunks queued",
+      audio_stream->queue_.read_available());
     audio_stream->data_available_.store(false);
 
     if (!are_parms_fixed_) {
-      printf("DeviceSink::run fixing parameters before processing audio data\n");
       if (!audio_stream->parms_fixed()) {
         auto fix_result = audio_stream->fix_parms();
         if (fix_result.has_value()) {
-          RCLCPP_ERROR(rcl_logger, "Error fixing audio parameters for DeviceSink: %s",
+          RCLCPP_ERROR(alog::stream(), "Error fixing audio parameters for DeviceSink: %s",
             fix_result->c_str());
           break;
         }
       }
       if (!audio_stream->parms_fixed()) {
-        RCLCPP_ERROR(rcl_logger, "Audio parameters still not fixed");
+        RCLCPP_ERROR(alog::stream(), "Audio parameters still not fixed");
         break;
       }
           // ToDo: vary format depending on sfg format
       sample_format_ = DEFAULT_SAMPLE_FORMAT;
 
-      printf("DeviceSink::run opening audio device\n");
       auto open_result = open(AudioDirection::Playback, audio_stream);
       if (open_result.has_value()) {
-        RCLCPP_ERROR(rcl_logger, "Failed to open audio device in DeviceSink: %s",
+        RCLCPP_ERROR(alog::stream(), "Failed to open audio device in DeviceSink: %s",
           open_result->c_str());
         // Leave through the common exit, which completes the stream's shutdown. Returning
         // here would leave the stream counted as running forever.
         break;
       }
-      printf("DeviceSink::run audio device opened successfully\n");
     }
 
         // empty the queue
@@ -235,8 +238,6 @@ void DeviceSink::run(AudioStream * audio_stream)
           // Stopped (e.g. cancelled): discard the rest of the queued audio
         break;
       }
-      printf("DeviceSink: popping audio data from queue ra: %zu wa: %zu \n",
-        audio_stream->queue_.read_available(), audio_stream->queue_.write_available());
       auto pop_result = audio_stream->queue_.pop(audio_data);
       if (!pop_result) {
         if (audio_stream->end_of_stream_.load()) {
@@ -259,6 +260,8 @@ void DeviceSink::run(AudioStream * audio_stream)
         // Muted by another stream: play silence (all-zero bytes in every sample format)
         std::fill(audio_data.begin(), audio_data.end(), 0);
       }
+      RCLCPP_DEBUG(alog::frames(), "DeviceSink writing %zu bytes, %zu chunks left in queue",
+        audio_data.size(), audio_stream->queue_.read_available());
       int bytes_per_sample = sample_format_bytes(sample_format_);
       int write_result = proxy_->write(
                 static_cast<int>(audio_data.size() / bytes_per_sample),
@@ -267,7 +270,8 @@ void DeviceSink::run(AudioStream * audio_stream)
                 nullptr  // shutdown flag
       );
       if (write_result < 0) {
-        printf("Error writing to audio device: %s\n", proxy_->get_error().c_str());
+        RCLCPP_ERROR(alog::stream(), "Error writing to audio device: %s",
+          proxy_->get_error().c_str());
       }
       const std::size_t frame_bytes = audio_stream->channels_ * sizeof(float);
       if (sample_format_ == SampleFormat::Float && audio_data.size() >= frame_bytes) {
@@ -280,7 +284,6 @@ void DeviceSink::run(AudioStream * audio_stream)
   if (are_parms_fixed_ && proxy_->get_error().empty()) {
     fade_out(audio_stream, !done);
   }
-  printf("DeviceSink::run exiting, pushing silence.\n");
     // Push silence to fill the buffer before closing
   const int bytes_per_sample = sample_format_bytes(sample_format_);
   int silence_frames = DEVICE_BUFFER_SIZE;
@@ -296,16 +299,15 @@ void DeviceSink::run(AudioStream * audio_stream)
     // The backends return 0 for unrecoverable errors (e.g. a removed device), so stop on
     // that too, or this loops forever and the stream never completes shutdown.
     if (written <= 0) {
-      printf("Error writing silence to audio device: %s\n", proxy_->get_error().c_str());
+      RCLCPP_ERROR(alog::stream(), "Error writing silence to audio device: %s",
+        proxy_->get_error().c_str());
       break;
     }
-    printf("Wrote %d silence frames to audio device of %d\n", written / audio_stream->channels_,
-      silence_frames);
     silence_frames -= written / audio_stream->channels_;
   }
 
   close();
-  printf("DeviceSink::run final exiting\n");
+  RCLCPP_DEBUG(alog::stream(), "DeviceSink of <%s> finished", audio_stream->description_.c_str());
   audio_stream->shutdown();
   return;
 }
@@ -347,9 +349,10 @@ void DeviceSink::fade_out(AudioStream * audio_stream, bool stopped)
       }
     }
   }
-  printf("DeviceSink: fading out over %zu frames\n", fade.size() / channels);
+  RCLCPP_DEBUG(alog::stream(), "DeviceSink fading out over %zu frames", fade.size() / channels);
   if (proxy_->write(static_cast<int>(fade.size()), fade.data(), channels, nullptr) < 0) {
-    printf("Error writing fade out to audio device: %s\n", proxy_->get_error().c_str());
+    RCLCPP_ERROR(alog::stream(), "Error writing fade out to audio device: %s",
+      proxy_->get_error().c_str());
   }
   std::fill(last_frame_.begin(), last_frame_.end(), 0.0f);
 }
@@ -357,54 +360,56 @@ void DeviceSink::fade_out(AudioStream * audio_stream, bool stopped)
 void DeviceSource::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
-  printf("DeviceSource::run started\n");
+  RCLCPP_DEBUG(alog::stream(), "DeviceSource of <%s> started",
+    audio_stream->description_.c_str());
   std::vector<uint8_t> audio_data;
     // Add capacity to audio_data to hold one queue chunk of audio.
   auto bytes_per_chunk = audio_stream->queue_frames_ * audio_stream->channels_ *
     sample_size_from_sfg_format(SFG_RW_FORMAT);
 
   while (!audio_stream->shutdown_flag_.load()) {
-    printf("DeviceSource::run loop started\n");
     audio_data.resize(bytes_per_chunk);
     if (!proxy_ || !proxy_->is_open()) {
-      printf("DeviceSource::run audio device is not open\n");
+      RCLCPP_ERROR(alog::stream(), "Cannot capture <%s>: the audio device is not open",
+        audio_stream->description_.c_str());
       break;
     }
     if (audio_stream->queue_.write_available() == 0) {
             // Queue is full, wait briefly
             // TODO: How to handle this?
-      printf("Audio queue is full, waiting...");
+      RCLCPP_DEBUG(alog::frames(), "DeviceSource waiting for space in the audio queue");
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
-    printf("DeviceSource: Attempting to read from audio device\n");
     auto read_result = proxy_->read(
             audio_stream->queue_frames_ * audio_stream->channels_,
             audio_data.data(),
             audio_stream->channels_,
             &audio_stream->shutdown_flag_);
     if (read_result < 0) {
-      printf("Error reading from audio device: %s\n", proxy_->get_error().c_str());
+      RCLCPP_ERROR(alog::stream(), "Error reading from audio device: %s",
+        proxy_->get_error().c_str());
             // TODO: handle error. Stop rather than resize the buffer to a negative size.
       break;
     }
-    printf("DeviceSource: Read %d samples from audio device at %s\n", read_result,
-      format_timestamp().c_str());
     audio_data.resize(read_result * sample_size_from_sfg_format(SFG_RW_FORMAT));
     if (!audio_stream->queue_.push(audio_data)) {
             // We should not reach here since we checked write_available above
-      printf("Audio queue is full, waiting...");
+      RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
+        "Audio queue is full, dropping captured audio for <%s>",
+        audio_stream->description_.c_str());
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    } else {
+      RCLCPP_DEBUG(alog::frames(), "DeviceSource queued %d samples, %zu chunks in queue",
+        read_result, audio_stream->queue_.read_available());
     }
     audio_stream->data_available_.store(true);
     audio_stream->data_available_.notify_one();
-    printf("DeviceSource: Pushed %d samples to audio queue at %s\n", read_result,
-      format_timestamp().c_str());
   }
-  printf("DeviceSource::run exiting.\n");
 
   close();
-  printf("DeviceSource::run final exiting\n");
+  RCLCPP_DEBUG(alog::stream(), "DeviceSource of <%s> finished",
+    audio_stream->description_.c_str());
   return;
 }
 
@@ -423,7 +428,7 @@ std::optional<std::string> SndFileSource::open()
   are_parms_bound_ = true;
       // TODO: no need to limit the format here.
   //config_ranges_->format_values = {sfg_format_from_sndfile_format(sndfile_format)};
-  printf("Opened file %s: channels=%d, samplerate=%d, sndfile_format=0x%X\n",
+  RCLCPP_DEBUG(alog::stream(), "Opened file %s: channels=%d, samplerate=%d, format=0x%X",
     file_path_.c_str(), sf_channels, sf_samplerate, sndfile_format);
 
   return std::nullopt;
@@ -432,17 +437,16 @@ std::optional<std::string> SndFileSource::open()
 void SndFileSource::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
-  printf("SndFileSource::run started\n");
   do {
     auto open_result = open();
     if (open_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "Cannot open file <%s>: %s", file_path_.c_str(),
+      RCLCPP_ERROR(alog::stream(), "Cannot open file <%s>: %s", file_path_.c_str(),
           open_result.value().c_str());
       break;
     }
     auto fix_result = audio_stream->fix_parms();
     if (fix_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "Error fixing audio parameters for file <%s>: %s",
+      RCLCPP_ERROR(alog::stream(), "Error fixing audio parameters for file <%s>: %s",
         file_path_.c_str(),
           fix_result.value().c_str());
       break;
@@ -450,7 +454,6 @@ void SndFileSource::run(AudioStream * audio_stream)
     audio_stream->process_fileh(sndfileh_, loop_);
   } while (false);
 
-  printf("SndFileSource::run exiting\n");
       // push to queue one last time to signal end of stream
   audio_stream->push_empty_to_queue();
 }
@@ -458,7 +461,8 @@ void SndFileSource::run(AudioStream * audio_stream)
 void MessageSink::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
-  printf("MessageSink::run started\n");
+  RCLCPP_DEBUG(alog::stream(), "Sending <%s> to topic %s", description_.c_str(),
+    topic_.c_str());
   uint32_t sequence_number = 0;
   auto uuid = generate_uuid();
 
@@ -507,12 +511,13 @@ void MessageSink::run(AudioStream * audio_stream)
       if (auto err = wopen_vio_to_vector(snd_file_write, m_vio_sndfileh, SFG_RW_FORMAT, sfFormat_,
         audio_stream->channels_, audio_stream->samplerate_, audio_stream->queue_frames_))
       {
-        printf("Failed to open sound file for writing to buffer: %s\n", err->c_str());
+        RCLCPP_ERROR(alog::stream(), "Failed to open sound file for writing to buffer: %s",
+          err->c_str());
         return;
       }
 
             //if (data_size > snd_file_write.capacity() - MAX_HEADER) {
-            //    RCLCPP_WARN(rcl_logger, "Audio data size %zu exceeds buffer capacity %zu, resizing", data_size, snd_file_write.capacity() - MAX_HEADER);
+            //    RCLCPP_WARN(alog::stream(), "Audio data size %zu exceeds buffer capacity %zu, resizing", data_size, snd_file_write.capacity() - MAX_HEADER);
             //    snd_file_write.reserve(data_size + MAX_HEADER);
             //}
 
@@ -520,7 +525,7 @@ void MessageSink::run(AudioStream * audio_stream)
       int samples_written = sfg_write_convert(m_vio_sndfileh.fileh, SFG_RW_FORMAT, SFG_RW_FORMAT,
                 reinterpret_cast<char *>(audio_data.data()), data_samples);
       if (samples_written != data_samples) {
-        RCLCPP_ERROR(rcl_logger,
+        RCLCPP_ERROR(alog::stream(),
           "Error writing audio data to virtual sound file: expected %d samples, wrote %d samples",
           data_samples, samples_written);
         return;
@@ -535,22 +540,14 @@ void MessageSink::run(AudioStream * audio_stream)
             // Publish the message
       publisher_->publish(std::move(message));
 
-            // print info about the data
-      auto time_since_epoch = next_time.time_since_epoch();
-      auto hours = std::chrono::duration_cast<std::chrono::hours>(time_since_epoch) % 24;
-      auto minutes = std::chrono::duration_cast<std::chrono::minutes>(time_since_epoch) % 60;
-      auto seconds = std::chrono::duration_cast<std::chrono::seconds>(time_since_epoch) % 60;
-      auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(time_since_epoch) %
-        1000;
-      std::size_t hash_id = std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000;
-      printf("MessageSink thread %zu sending audio chunk of %zu bytes sequence %d at %s\n",
-                   hash_id, audio_data.size(), sequence_number, format_timestamp().c_str());
+      RCLCPP_DEBUG(alog::frames(), "MessageSink sent chunk %u of %zu bytes", sequence_number,
+        audio_data.size());
     } else {
             // No data available. Maybe shutdown was requested.
       if (audio_stream->shutdown_flag_.load()) {
         done = true;
       } else {
-        printf("MessageSink: no audio data available in queue, but continuing\n");
+        RCLCPP_DEBUG(alog::frames(), "MessageSink has no audio queued, continuing");
       }
     }
     next_time += duration;
@@ -568,13 +565,13 @@ void MessageSink::run(AudioStream * audio_stream)
 
   publisher_->publish(std::move(message));
 
-  printf("MessageSink::run exiting\n");
+  RCLCPP_DEBUG(alog::stream(), "Finished sending <%s> to topic %s", description_.c_str(),
+    topic_.c_str());
 }
 
 void MessageSource::run([[maybe_unused]] AudioStream * audio_stream)
 {
     // This is just a placeholder, no need for a separate thread as ros2 handles callbacks.
-  printf("MessageSource::run exiting (not needed)\n");
 }
 
 void MessageSource::callback(
@@ -583,11 +580,11 @@ void MessageSource::callback(
 )
 {
   assert(audio_stream);
-  std::size_t hash_id = std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000;
-  printf("MessageSource: thread %zu received audio chunk with %zu bytes sequence %d at %s\n",
-    hash_id, message->data.size(), message->header.sequence, format_timestamp().c_str());
+  RCLCPP_DEBUG(alog::frames(), "MessageSource received chunk %u of %zu bytes",
+    message->header.sequence, message->data.size());
   if ((message->header.sequence == message->header.SEQUENCE_EOS)) {
-    printf("MessageSource received end-of-stream message\n");
+    RCLCPP_DEBUG(alog::stream(), "Received end of stream for <%s>",
+      audio_stream->description_.c_str());
         // Let the sink play out the queued audio and then shut the stream down on its own
         // thread. Calling shutdown() here would block the executor until playback ends.
     audio_stream->push_empty_to_queue();
@@ -597,7 +594,8 @@ void MessageSource::callback(
   VIO_SOUNDFILE_HANDLE vio_handle;
 
   if (auto err = ropen_vio_from_vector(message->data, vio_handle)) {
-    RCLCPP_ERROR(rcl_logger, "Failed to open sound file for reading from buffer: %s", err->c_str());
+    RCLCPP_ERROR(alog::stream(), "Failed to open sound file for reading from buffer: %s",
+      err->c_str());
     return;
   }
 
@@ -608,11 +606,10 @@ void MessageSource::callback(
   auto result = create_convert_vectors(r_format, w_format,
     audio_stream->queue_frames_ * vio_handle.fileh.channels(), r_buffer, w_buffer);
   if (result.has_value()) {
-    RCLCPP_ERROR(rcl_logger, "Failed to create convert vectors: %s", result.value().c_str());
+    RCLCPP_ERROR(alog::stream(), "Failed to create convert vectors: %s", result.value().c_str());
     return;
   }
   bool done = false;
-  printf("MessageSource read: length %zu bytes from audio chunk\n", vio_handle.vio_data.length);
   while (!(audio_stream->shutdown_flag_.load()) && !done) {
     int samples_read = sfg_read(vio_handle.fileh, r_format, r_buffer.data(),
       audio_stream->queue_frames_ * vio_handle.fileh.channels());
@@ -620,16 +617,15 @@ void MessageSource::callback(
       done = true;
       break;       // End of file or error
     }
-    printf("MessageSource: read %d samples from audio chunk at %s\n", samples_read,
-      format_timestamp().c_str());
     int samples_converted = convert_types(r_format, w_format, r_buffer.data(), w_buffer.data(),
       samples_read);
     if (samples_converted < 0) {
-      RCLCPP_ERROR(rcl_logger, "Error converting audio data for streaming: %d", samples_converted);
+      RCLCPP_ERROR(alog::stream(), "Error converting audio data for streaming: %d",
+        samples_converted);
       done = true;
       break;
     } else if (samples_converted != samples_read) {
-      RCLCPP_ERROR(rcl_logger, "Mismatch in converted samples count: expected %d, got %d",
+      RCLCPP_ERROR(alog::stream(), "Mismatch in converted samples count: expected %d, got %d",
         samples_read, samples_converted);
       done = true;
       break;
@@ -642,21 +638,19 @@ void MessageSource::callback(
         // If the queue is full, drop this chunk to avoid blocking the ROS2 executor.
         // Blocking here would prevent other callbacks from running and cause message delivery delays.
     if (!audio_stream->queue_.push(w_buffer)) {
-      RCLCPP_WARN(rcl_logger,
-        "Audio queue is full, dropping audio chunk to avoid blocking executor!");
+      RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
+        "Audio queue is full, dropping audio chunk of <%s>", audio_stream->description_.c_str());
             // TODO: move this to another thread to avoid blocking the callback?
             // Still notify in case the consumer is waiting
       audio_stream->data_available_.store(true);
       audio_stream->data_available_.notify_one();
       continue;
     }
-    printf("MessageSource: Pushed %d samples to audio queue ra: %lu wa: %lu at %s\n",
-      samples_converted, audio_stream->queue_.read_available(),
-      audio_stream->queue_.write_available(), format_timestamp().c_str());
+    RCLCPP_DEBUG(alog::frames(), "MessageSource queued %d samples, %zu chunks in queue",
+      samples_converted, audio_stream->queue_.read_available());
     audio_stream->data_available_.store(true);
     audio_stream->data_available_.notify_one();
   }
-  printf("MessageSource: callback exiting at %s\n", format_timestamp().c_str());
 }
 
 std::optional<std::string> AudioStream::start()
@@ -666,9 +660,7 @@ std::optional<std::string> AudioStream::start()
   if (merge_parms_result.has_value()) {
     return merge_parms_result.value();
   }
-  printf("AudioStream::start thread %zu called for <%s> at %s\n",
-    std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000, description_.c_str(),
-    format_timestamp().c_str());
+  RCLCPP_DEBUG(alog::stream(), "Starting threads of <%s>", description_.c_str());
   started_ = true;
   source_done_.store(!source_);
   if (sink_) {
@@ -688,10 +680,10 @@ void AudioStream::run_sink_thread()
   try {
     sink_->run(this);
   } catch (const std::exception & e) {
-    RCLCPP_ERROR(rcl_logger, "Sink of <%s> failed: %s", description_.c_str(), e.what());
+    RCLCPP_ERROR(alog::stream(), "Sink of <%s> failed: %s", description_.c_str(), e.what());
     shutdown();
   } catch (...) {
-    RCLCPP_ERROR(rcl_logger, "Sink of <%s> failed: unknown exception", description_.c_str());
+    RCLCPP_ERROR(alog::stream(), "Sink of <%s> failed: unknown exception", description_.c_str());
     shutdown();
   }
   sink_done_.store(true);
@@ -703,10 +695,10 @@ void AudioStream::run_source_thread()
   try {
     source_->run(this);
   } catch (const std::exception & e) {
-    RCLCPP_ERROR(rcl_logger, "Source of <%s> failed: %s", description_.c_str(), e.what());
+    RCLCPP_ERROR(alog::stream(), "Source of <%s> failed: %s", description_.c_str(), e.what());
     push_empty_to_queue();
   } catch (...) {
-    RCLCPP_ERROR(rcl_logger, "Source of <%s> failed: unknown exception", description_.c_str());
+    RCLCPP_ERROR(alog::stream(), "Source of <%s> failed: unknown exception", description_.c_str());
     push_empty_to_queue();
   }
   source_done_.store(true);
@@ -715,8 +707,7 @@ void AudioStream::run_source_thread()
 
 void AudioStream::request_shutdown()
 {
-  printf("AudioStream::request_shutdown called for <%s> at %s\n", description_.c_str(),
-    format_timestamp().c_str());
+  RCLCPP_DEBUG(alog::stream(), "Stop requested for <%s>", description_.c_str());
   shutdown_flag_.store(true);
   data_available_.store(true);
   data_available_.notify_all();
@@ -731,8 +722,7 @@ void AudioStream::request_shutdown()
 
 void AudioStream::shutdown()
 {
-  printf("AudioStream::shutdown called for <%s> at %s\n", description_.c_str(),
-    format_timestamp().c_str());
+  RCLCPP_DEBUG(alog::stream(), "Shutting down <%s>", description_.c_str());
   shutdown_flag_.store(true);
   data_available_.store(true);
   data_available_.notify_all();
@@ -763,24 +753,18 @@ void AudioStream::shutdown()
   } else {
     joined_.wait(false);
   }
-  printf("AudioStream: sending shutdown_complete for %s at %s\n", description_.c_str(),
-    format_timestamp().c_str());
+  RCLCPP_DEBUG(alog::stream(), "Shut down <%s>", description_.c_str());
   shutdown_complete_.store(true);
 }
 
 void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
 {
-  printf("AudioStream::process_fileh called for <%s> at %s\n", description_.c_str(),
-    format_timestamp().c_str());
   int samplerate = fileh.samplerate();
     // Messages will be sent at a constant rate based on samplerate and buffer size.
   auto duration = std::chrono::microseconds(static_cast<int64_t>(1'000'000.0 *
       queue_frames_ / (samplerate)));
 
         // These were probably set during the open, but reset here to be sure.
-  printf(
-    "AudioStream::process_fileh setting samplerate %d and channels %d for source config ranges\n",
-    samplerate, fileh.channels());
   if (source_) {
     source_->config_ranges_->samplerate_values = {fileh.samplerate()};
     source_->config_ranges_->channel_values = {fileh.channels()};
@@ -789,7 +773,7 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
   if (!parms_fixed()) {
     auto fix_result = fix_parms();
     if (fix_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "Error fixing audio parameters for file source: %s",
+      RCLCPP_ERROR(alog::stream(), "Error fixing audio parameters for file source: %s",
         fix_result->c_str());
       return;
     }
@@ -800,20 +784,19 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
   }
   auto r_format = sfg_format_from_sndfile_format(fileh.format());
   auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
-  printf("AudioStream::process_fileh: file format %d, r_format %d, w_format %d\n",
-    fileh.format(), r_format, w_format);
+  RCLCPP_DEBUG(alog::stream(), "Reading <%s>: %lld frames, file format 0x%X, r_format %d, "
+    "w_format %d", description_.c_str(), static_cast<long long>(fileh.frames()), fileh.format(),
+    r_format, w_format);
   std::vector<uint8_t> r_buffer;
   std::vector<uint8_t> w_buffer;
   auto result = create_convert_vectors(r_format, w_format,
     queue_frames_ * fileh.channels(), r_buffer, w_buffer);
   if (result.has_value()) {
-    RCLCPP_ERROR(rcl_logger, "Failed to create convert vectors: %s", result.value().c_str());
+    RCLCPP_ERROR(alog::stream(), "Failed to create convert vectors: %s", result.value().c_str());
     return;
   }
 
   bool done = false;
-  printf("AudioStream::process_fileh: length %zu bytes from audio chunk\n", fileh.frames() *
-    fileh.channels() * sample_size_from_sfg_format(r_format));
   auto next_time = std::chrono::steady_clock::now();
   while (!(shutdown_flag_.load()) && !done) {
     int samples_read = sfg_read(fileh, r_format, r_buffer.data(),
@@ -822,16 +805,15 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
       done = true;
       break;       // End of file or error
     }
-    printf("AudioStream::process_fileh: read %d samples from audio chunk at %s\n", samples_read,
-      format_timestamp().c_str());
     int samples_converted = convert_types(r_format, w_format, r_buffer.data(), w_buffer.data(),
       samples_read);
     if (samples_converted < 0) {
-      RCLCPP_ERROR(rcl_logger, "Error converting audio data for streaming: %d", samples_converted);
+      RCLCPP_ERROR(alog::stream(), "Error converting audio data for streaming: %d",
+        samples_converted);
       done = true;
       break;
     } else if (samples_converted != samples_read) {
-      RCLCPP_ERROR(rcl_logger, "Mismatch in converted samples count: expected %d, got %d",
+      RCLCPP_ERROR(alog::stream(), "Mismatch in converted samples count: expected %d, got %d",
         samples_read, samples_converted);
       done = true;
       break;
@@ -842,17 +824,16 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
 
         // Try to push to the queue without blocking.
     if (!queue_.push(w_buffer)) {
-      RCLCPP_WARN(rcl_logger,
-        "Audio queue is full, dropping audio chunk to avoid blocking executor!");
+      RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
+        "Audio queue is full, dropping audio chunk of <%s>", description_.c_str());
             // TODO: move this to another thread to avoid blocking the callback?
             // Still notify in case the consumer is waiting
       data_available_.store(true);
       data_available_.notify_one();
       continue;
     }
-    printf("AudioStream::process_fileh: Pushed %d samples to audio queue ra: %lu wa: %lu at %s\n",
-      samples_converted, queue_.read_available(),
-      queue_.write_available(), format_timestamp().c_str());
+    RCLCPP_DEBUG(alog::frames(), "File source queued %d samples, %zu chunks in queue",
+      samples_converted, queue_.read_available());
     data_available_.store(true);
     data_available_.notify_one();
     next_time += duration;
@@ -866,7 +847,7 @@ void AudioStream::loop_fileh(SndfileHandle & fileh)
   const int channels = fileh.channels();
   const sf_count_t length = fileh.frames();
   if (length <= 0) {
-    RCLCPP_ERROR(rcl_logger, "Cannot loop <%s>: the file has no audio", description_.c_str());
+    RCLCPP_ERROR(alog::stream(), "Cannot loop <%s>: the file has no audio", description_.c_str());
     return;
   }
   // The seam replaces the file's last fade frames with them faded out, mixed with its first
@@ -878,7 +859,7 @@ void AudioStream::loop_fileh(SndfileHandle & fileh)
   std::vector<float> seam(head.size());
   std::vector<float> buffer(static_cast<std::size_t>(queue_frames_) * channels);
   if (fileh.readf(head.data(), fade) != fade || fileh.seek(0, SEEK_SET) != 0) {
-    RCLCPP_ERROR(rcl_logger, "Cannot loop <%s>: cannot read or seek in the file",
+    RCLCPP_ERROR(alog::stream(), "Cannot loop <%s>: cannot read or seek in the file",
       description_.c_str());
     return;
   }
@@ -923,23 +904,24 @@ void AudioStream::loop_fileh(SndfileHandle & fileh)
       error = "cannot seek in the file";
     }
     position = fade;
-    printf("AudioStream::loop_fileh: restarting loop of <%s>\n", description_.c_str());
+    RCLCPP_DEBUG(alog::stream(), "Restarting loop of <%s>", description_.c_str());
   }
   if (!error) {
     error = flush_source_audio();  // Discards the partial chunk once shutdown is requested
   }
   if (error) {
-    RCLCPP_ERROR(rcl_logger, "Cannot loop <%s>: %s", description_.c_str(), error->c_str());
+    RCLCPP_ERROR(alog::stream(), "Cannot loop <%s>: %s", description_.c_str(), error->c_str());
   }
 }
 
 void AudioStream::process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format)
 {
-  printf("AudioStream::process_raw: length %zu bytes from audio chunk\n", audio_data.size());
+  RCLCPP_DEBUG(alog::stream(), "Queueing %zu bytes of raw audio for <%s>", audio_data.size(),
+    description_.c_str());
   if (!parms_fixed()) {
     auto fix_result = fix_parms();
     if (fix_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "Error fixing audio parameters for raw source: %s",
+      RCLCPP_ERROR(alog::stream(), "Error fixing audio parameters for raw source: %s",
         fix_result->c_str());
       return;
     }
@@ -952,7 +934,7 @@ void AudioStream::process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_f
     result = flush_source_audio();
   }
   if (result) {
-    RCLCPP_ERROR(rcl_logger, "Error queueing raw audio for <%s>: %s", description_.c_str(),
+    RCLCPP_ERROR(alog::stream(), "Error queueing raw audio for <%s>: %s", description_.c_str(),
       result->c_str());
   }
 }
@@ -1071,12 +1053,11 @@ std::optional<std::string> AudioStream::push_source_chunk(
 
   // Try to push to the queue without blocking
   if (queue_.push(w_buffer)) {
-    printf("AudioStream::push_source_chunk: Pushed %d samples to audio queue ra: %zu wa: %zu "
-      "at %s\n", samples_converted, queue_.read_available(), queue_.write_available(),
-      format_timestamp().c_str());
+    RCLCPP_DEBUG(alog::frames(), "Source queued %d samples, %zu chunks in queue",
+      samples_converted, queue_.read_available());
   } else {
-    RCLCPP_WARN(rcl_logger, "Audio queue is full, dropping audio chunk for <%s>",
-      description_.c_str());
+    RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
+      "Audio queue is full, dropping audio chunk of <%s>", description_.c_str());
   }
   // Notify even when the chunk was dropped, in case the consumer is waiting
   data_available_.store(true);
@@ -1121,7 +1102,8 @@ void TtsSource::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
   const std::string & name = slot_->name();
-  printf("TtsSource::run started with %s at %s\n", name.c_str(), format_timestamp().c_str());
+  RCLCPP_DEBUG(alog::stream(), "Text-to-speech engine %s starting <%s>", name.c_str(),
+    audio_stream->description_.c_str());
   const std::atomic<bool> & stop = audio_stream->shutdown_flag_;
   std::optional<std::string> error;
   do {
@@ -1176,12 +1158,13 @@ void TtsSource::run(AudioStream * audio_stream)
 
   // Errors after a stop are expected, from requests cancelled partway
   if (error && !stop.load()) {
-    RCLCPP_ERROR(rcl_logger, "TtsSource: text-to-speech engine %s failed: %s", name.c_str(),
+    RCLCPP_ERROR(alog::stream(), "TtsSource: text-to-speech engine %s failed: %s", name.c_str(),
       error->c_str());
   }
   // push to queue one last time to signal end of stream
   audio_stream->push_empty_to_queue();
-  RCLCPP_INFO(rcl_logger, "TtsSource::run completed at %s\n", format_timestamp().c_str());
+  RCLCPP_DEBUG(alog::stream(), "Text-to-speech engine %s finished <%s>", name.c_str(),
+    audio_stream->description_.c_str());
 }
 
 void TtsSource::on_shutdown_requested()

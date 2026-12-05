@@ -21,7 +21,7 @@ namespace audio2_stream
 namespace
 {
 
-auto engine_logger = rclcpp::get_logger("audio2_stream/tts");
+auto engine_logger = rclcpp::get_logger("audio2_stream.tts");
 
 }  // namespace
 

@@ -1,5 +1,6 @@
 #include "audio2_stream/AlsaProxyImpl.hpp"
 #include "alsaops.hpp"
+#include "audio2_stream/logging.hpp"
 #include <cstdio>
 
 std::unique_ptr<IAudioDeviceProxy> make_default_device_proxy()
@@ -38,15 +39,6 @@ std::optional<std::string> AlsaProxyImpl::open(
   DeviceParams & params,
   AudioDirection direction)
 {
-  printf("AlsaProxyImpl::open called at %s\n", format_timestamp().c_str());
-  printf(
-    "AlsaProxyImpl::open called with params: device=%s, channels=%u, samplerate=%u, format=%d, direction=%d\n",
-           params.device.c_str(),
-           params.channels,
-           params.samplerate,
-           static_cast<int>(params.format),
-           static_cast<int>(direction));
-
   if (alsa_dev_ && device_name_ != params.device) {
     // Pre-opened for a different device
     snd_pcm_close(alsa_dev_);
@@ -66,7 +58,6 @@ std::optional<std::string> AlsaProxyImpl::open(
 
     // Open the ALSA device, reusing a pre-opened handle if present
   auto result = alsa_open(hw_vals, sw_vals, alsa_dev_);
-  printf("AlsaProxyImpl::open completed at %s\n", format_timestamp().c_str());
 
   if (result.has_value()) {
     alsa_dev_ = nullptr;  // alsa_open closes the device on failure
@@ -82,13 +73,16 @@ std::optional<std::string> AlsaProxyImpl::open(
   params.buffer_frames = hw_vals.buffer_size;
   format_ = from_alsa_format(hw_vals.format);
   epipe_count_ = 0;
+  RCLCPP_DEBUG(audio2_stream::logging::device(),
+    "Opened ALSA device %s: format %d, period %lu frames, buffer %lu frames",
+    device_name_.c_str(), static_cast<int>(hw_vals.format), hw_vals.period_size,
+    hw_vals.buffer_size);
 
   return std::nullopt;
 }
 
 void AlsaProxyImpl::close()
 {
-  printf("AlsaProxyImpl::close called\n");
   if (alsa_dev_) {
     // Drain only playback: on a capture stream, drain can block forever (seen with the
     // default device), hanging node shutdown. Capture just discards unread frames.
@@ -147,6 +141,5 @@ int AlsaProxyImpl::read(
   if (result < 0) {
     error_str_ = std::string("ALSA read failed: ") + snd_strerror(result);
   }
-  printf("AlsaProxyImpl::read requested %d samples, got %d samples\n", samples, result);
   return result;
 }

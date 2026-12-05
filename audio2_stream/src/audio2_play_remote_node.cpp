@@ -13,12 +13,13 @@
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/AudioStream.hpp"
+#include "audio2_stream/logging.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 
 #include "audio2_stream_msgs/msg/play_file.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 
-static auto rcl_logger = rclcpp::get_logger("audio2_stream");
+static auto rcl_logger = rclcpp::get_logger("audio2_play_remote");
 
 class Audio2PlayRemoteNode : public rclcpp::Node {
 public:
@@ -31,6 +32,8 @@ public:
     param_desc.additional_constraints = "Must be a positive integer.";
     param_desc.read_only = false;
     this->declare_parameter<int>("stream_queue_frames", STREAM_QUEUE_FRAMES, param_desc);
+
+    log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
         // Subscriber for local PlayFile messages
 
@@ -173,6 +176,7 @@ private:
   // The topic each stream in audio_streams_ publishes to, at the same index
   std::vector<std::string> topics_;
   std::unique_ptr<MessageSource> message_source_;
+  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<std::jthread> check_thread_;
 };
@@ -180,9 +184,6 @@ private:
 
 int main(int argc, [[maybe_unused]] char ** argv)
 {
-  RCLCPP_INFO(rcl_logger, "Starting Audio2PlayRemoteNode thread %zu at %s",
-                std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000,
-                format_timestamp().c_str());
   rclcpp::init(argc, argv);
   auto node = std::make_shared<Audio2PlayRemoteNode>();
   rclcpp::spin(node);

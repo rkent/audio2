@@ -13,6 +13,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/AudioStream.hpp"
+#include "audio2_stream/logging.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
@@ -34,7 +35,6 @@ public:
       "An ALSA device name on Linux; on Windows \"default\", or part of a device's name or its ID.";
     param_desc.read_only = false;
     this->declare_parameter<std::string>("device_name", DEFAULT_DEVICE_NAME, param_desc);
-    printf("Audio device name: %s\n", get_parameter("device_name").as_string().c_str());
 
     param_desc.description = "Audio sample format for capture";
     param_desc.additional_constraints =
@@ -75,6 +75,8 @@ public:
     param_desc.read_only = false;
     this->declare_parameter<bool>("auto_start", true, param_desc);
 
+    log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
+
         // Register shutdown callback
     using rclcpp::contexts::get_global_default_context;
     get_global_default_context()->add_pre_shutdown_callback(
@@ -104,13 +106,11 @@ public:
 
   void stop_streams_callback()
   {
-    printf("Audio2CaptureNode: Stopping all audio streams...\n");
+    RCLCPP_DEBUG(rcl_logger, "Stopping %zu audio streams", audio_streams_.size());
     for (auto & stream : audio_streams_) {
       stream->shutdown();
     }
-    printf("Audio2CaptureNode: Clearing streams\n");
     audio_streams_.clear();
-    printf("Audio2CaptureNode: All audio streams stopped.\n");
   }
 
   void start_capture()
@@ -172,24 +172,17 @@ public:
 
 private:
     //std::vector<std::unique_ptr<AudioStream>> audio_streams_;
+  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 
 
 int main(int argc, char ** argv)
 {
-  printf("argc: %d\n", argc);
-  for (int i = 0; i < argc; i++) {
-    printf("argv[%d]: %s\n", i, argv[i]);
-  }
-
-  RCLCPP_INFO(rcl_logger, "Starting Audio2CaptureNode thread %zu at %s",
-                std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000,
-                format_timestamp().c_str());
   rclcpp::init(argc, argv);
   auto node = std::make_shared<Audio2CaptureNode>();
   rclcpp::spin(node);
-  printf("audio2_capture_node shutting down.\n");
+  RCLCPP_INFO(rcl_logger, "audio2_capture_node shutting down...");
   // Ctrl-C under ros2 launch sends SIGINT twice (from the terminal and from launch), and a
   // second one must not kill the process during cleanup. Release the node (closing streams and
   // the audio device) while rclcpp's handler still absorbs SIGINT, then ignore SIGINT once

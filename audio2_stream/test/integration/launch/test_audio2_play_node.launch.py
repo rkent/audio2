@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -205,11 +206,10 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
             end_of_stream.header.sequence = StreamHeader.SEQUENCE_EOS
             publisher.publish(end_of_stream)
 
-            # Printed by the node's library to stdout; assertWaitFor reads stderr by default
             proc_output.assertWaitFor(
-                f'DeviceTerminal::open called with params: device=null, '
-                f'channels={channels}, samplerate={samplerate}',
-                process=node_under_test, timeout=10, stream='stdout')
+                re.compile(f'Opening audio device null for playback of <.*>: '
+                           f'channels={channels}, samplerate={samplerate},'),
+                process=node_under_test, timeout=10)
 
     def publish_tts(self, name, text, voice=''):
         """Publish a TtsRequest once audio2_play_node subscribes to tts_request."""
@@ -244,9 +244,9 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         self.assertTrue(server.received.wait(10), 'the template request should reach the server')
         self.assertEqual(server.requests, [{'text': text, 'voice': 'alloy'}])
         # 32000 Hz stereo, a format no other test uses
-        proc_output.assertWaitFor(
-            'DeviceTerminal::open called with params: device=null, channels=2, samplerate=32000',
-            process=node_under_test, timeout=10, stream='stdout')
+        # The stream's description includes the text, whose newline splits the line
+        proc_output.assertWaitFor('>: channels=2, samplerate=32000,',
+                                  process=node_under_test, timeout=10)
 
     def test_tts_template_http_error_reported(self, proc_output, node_under_test):
         """Test that an HTTP error from a template provider is reported."""
@@ -273,10 +273,9 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         self.publish_tts('tone', 'beep beep')
         # The tone engine plays 8000 Hz mono, a format no other test uses
         proc_output.assertWaitFor(
-            'DeviceTerminal::open called with params: device=null, channels=1, samplerate=8000',
-            process=node_under_test, timeout=10, stream='stdout')
-        proc_output.assertWaitFor('called for tts request with text beep beep...',
-                                  process=node_under_test, timeout=10, stream='stdout')
+            'Opening audio device null for playback of <tts request with text beep beep...>: '
+            'channels=1, samplerate=8000,',
+            process=node_under_test, timeout=10)
 
     @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
     def test_tts_worker_plays(self, proc_output, node_under_test):
@@ -284,10 +283,9 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         self.publish_tts(FAKE_WORKER, 'three short words', voice='stereo')
         # The fake worker's stereo voice is 16000 Hz stereo, a format no other test uses
         proc_output.assertWaitFor(
-            'DeviceTerminal::open called with params: device=null, channels=2, samplerate=16000',
-            process=node_under_test, timeout=30, stream='stdout')
-        proc_output.assertWaitFor('called for tts request with text three short words...',
-                                  process=node_under_test, timeout=10, stream='stdout')
+            'Opening audio device null for playback of '
+            '<tts request with text three short words...>: channels=2, samplerate=16000,',
+            process=node_under_test, timeout=30)
 
     def test_tts_empty_text_rejected(self, proc_output, node_under_test):
         """Test that a request with no text is rejected."""

@@ -23,6 +23,10 @@ def generate_launch_description():
             'stream_queue_frames',
             default_value='480',
             description='Frames per audio chunk in a stream'),
+        DeclareLaunchArgument(
+            'log_frames',
+            default_value='false',
+            description='Log every audio chunk, about 100 lines a second per stream (debugging)'),
     ]
 
     play_node = Node(
@@ -36,6 +40,7 @@ def generate_launch_description():
             'sample_format': ParameterValue(LaunchConfiguration('sample_format'), value_type=int),
             'stream_queue_frames': ParameterValue(
                 LaunchConfiguration('stream_queue_frames'), value_type=int),
+            'log_frames': ParameterValue(LaunchConfiguration('log_frames'), value_type=bool),
         }],
         output='screen',
         emulate_tty=True,

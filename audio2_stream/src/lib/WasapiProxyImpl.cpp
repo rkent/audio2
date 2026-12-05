@@ -1,5 +1,5 @@
 #include "audio2_stream/WasapiProxyImpl.hpp"
-#include "audio2_stream/timestamp.hpp"
+#include "audio2_stream/logging.hpp"
 
 #include <windows.h>
 #include <mmdeviceapi.h>
@@ -272,7 +272,7 @@ bool WasapiProxyImpl::is_open() const
 int WasapiProxyImpl::fail(const char * context, long hr)
 {
   error_str_ = hresult_error(context, static_cast<HRESULT>(hr));
-  printf("WasapiProxyImpl: %s\n", error_str_.c_str());
+  RCLCPP_DEBUG(audio2_stream::logging::device(), "%s", error_str_.c_str());
   return -1;
 }
 
@@ -378,14 +378,6 @@ std::optional<std::string> WasapiProxyImpl::open(
   AudioDirection direction)
 {
   ensure_com();
-  printf("WasapiProxyImpl::open called at %s\n", format_timestamp().c_str());
-  printf(
-    "WasapiProxyImpl::open called with params: device=%s, channels=%u, samplerate=%u, format=%d, direction=%s\n",
-           params.device.c_str(),
-           params.channels,
-           params.samplerate,
-           static_cast<int>(params.format),
-           direction_name(direction));
   error_str_.clear();
 
   if (params.channels == 0 || params.samplerate == 0) {
@@ -420,7 +412,8 @@ std::optional<std::string> WasapiProxyImpl::open(
       SampleFormat::Float})
   {
     if (!error_str_.empty()) {
-      printf("WasapiProxyImpl::open failed: (%s)\nretrying with format %d\n", error_str_.c_str(),
+      RCLCPP_DEBUG(audio2_stream::logging::device(),
+        "WASAPI open failed (%s), retrying with format %d", error_str_.c_str(),
         static_cast<int>(format));
     }
     WAVEFORMATEXTENSIBLE wfx;
@@ -484,14 +477,16 @@ std::optional<std::string> WasapiProxyImpl::open(
     impl_->samplerate = params.samplerate;
     error_str_.clear();
     if (format != params.format) {
-      printf("\nWarning: Requested sample format %d not available, using %d instead.\n",
+      RCLCPP_DEBUG(audio2_stream::logging::device(),
+        "Requested sample format %d not available, using %d instead",
         static_cast<int>(params.format), static_cast<int>(format));
     }
     format_ = format;
     params.format = format;
     params.buffer_frames = impl_->buffer_frames;
-    printf("WasapiProxyImpl::open succeeded at %s: buffer %u frames\n",
-      format_timestamp().c_str(), impl_->buffer_frames);
+    RCLCPP_DEBUG(audio2_stream::logging::device(),
+      "Opened WASAPI device %s for %s: buffer %u frames", params.device.c_str(),
+      direction_name(direction), impl_->buffer_frames);
     return std::nullopt;
   }
 
@@ -505,7 +500,6 @@ std::optional<std::string> WasapiProxyImpl::open(
 void WasapiProxyImpl::close()
 {
   ensure_com();
-  printf("WasapiProxyImpl::close called\n");
   if (impl_->initialized && impl_->client) {
     if (impl_->render) {
         // Drain: let queued playback finish, like snd_pcm_drain

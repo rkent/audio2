@@ -51,6 +51,7 @@ ros2 launch audio2_stream audio2_play.launch.py device_name:=Speakers
 | `device_name` | `default` | Playback device; `default` is the system default |
 | `sample_format` | `14` | Device sample format, as a `SampleFormat` value (14 = float) |
 | `stream_queue_frames` | `480` | Frames per audio chunk |
+| `log_frames` | `false` | Log every audio chunk (see [Logging](#logging)) |
 
 To see the arguments from the command line: `ros2 launch audio2_stream audio2_play.launch.py --show-args`.
 
@@ -81,6 +82,37 @@ ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest "{text: 'Ne
 See [doc/Nodes/audio2_play_node.md](doc/Nodes/audio2_play_node.md#stream-handling) for details.
 
 Stop the node with Ctrl-C.
+
+## Logging
+
+By default the nodes log at info level: startup, each request, and each time a stream opens the
+audio device. The library's loggers are named under `audio2_stream`:
+
+| Logger | What it logs |
+|---|---|
+| `audio2_stream.stream` | Streams starting and ending, the formats they choose, device opens |
+| `audio2_stream.device` | The ALSA or WASAPI backend: format fallbacks, underruns |
+| `audio2_stream.file` | Sound file reading, writing and conversion |
+| `audio2_stream.tts` | Text-to-speech engines, templates (`.registry`) and workers (`.worker.<name>`) |
+| `audio2_stream.frames` | Every audio chunk, at debug level |
+
+The nodes' own loggers are `audio2_play`, `audio2_capture` and `audio2_play_remote`.
+
+To see the library's debug detail, without the per-chunk lines:
+
+```bash
+ros2 run audio2_stream audio2_play_node --ros-args --log-level audio2_stream:=debug
+```
+
+Per-chunk logging, about 100 lines a second for each stream, is off unless the node's
+`log_frames` parameter is true. It can be set at startup or while the node runs:
+
+```bash
+ros2 launch audio2_stream audio2_play.launch.py log_frames:=true
+ros2 param set /audio2_play_node log_frames true
+```
+
+`--log-level audio2_stream.frames:=debug` also turns it on.
 
 ## Testing
 

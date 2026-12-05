@@ -22,7 +22,7 @@ namespace audio2_stream
 namespace
 {
 
-auto registry_logger = rclcpp::get_logger("audio2_stream/TtsEngineRegistry");
+auto registry_logger = rclcpp::get_logger("audio2_stream.tts.registry");
 
 int64_t now_ns()
 {

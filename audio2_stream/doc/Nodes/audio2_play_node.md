@@ -22,6 +22,7 @@ ROS2 node for playing audio through an audio device (ALSA on Linux, WASAPI on Wi
 | `tts_preload` | string array | `[]` | Text-to-speech engines (plugins or workers) to initialize at startup (in the background), by provider name. Other engines are initialized on first use. Read-only |
 | `tts_default_provider` | string | `piper` | Text-to-speech provider for requests that name none. If it is empty or not installed, a warning is logged and the first installed worker in name order is used. Read-only |
 | `tts_worker_start_timeout` | double | `60.0` | Seconds a text-to-speech worker may take from starting until it is ready (its models loaded). Read-only |
+| `log_frames` | bool | `false` | Log every audio chunk (debug output of the `audio2_stream.frames` logger), about 100 lines a second for each stream. For debugging; can be changed while the node runs. See [Logging](../../README.md#logging) |
 
 ## Text-to-Speech Providers
 

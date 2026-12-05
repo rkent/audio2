@@ -16,6 +16,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/AudioStream.hpp"
+#include "audio2_stream/logging.hpp"
 #include "audio2_stream/stream_policy.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 
@@ -90,6 +91,8 @@ public:
       "Time from starting a worker program until it reports it is ready (its models loaded).";
     param_desc.read_only = true;
     this->declare_parameter<double>("tts_worker_start_timeout", 60.0, param_desc);
+
+    log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
         // Text-to-speech engine plugins, constructed now and initialized on first use
     tts_engines_ = std::make_unique<audio2_stream::TtsEngineRegistry>(*this);
@@ -197,7 +200,6 @@ public:
         msg->provider.format},
       slot);
 
-    RCLCPP_INFO(rcl_logger, "Opening audio device");
 
         // Use pre-opened device proxy if possible
     std::unique_ptr<DeviceSink> device_sink = std::make_unique<DeviceSink>(
@@ -280,11 +282,8 @@ public:
 
   void audio_chunk_callback(const audio2_stream_msgs::msg::AudioChunk::SharedPtr msg)
   {
-    std::size_t hash_id = std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000;
-    printf(
-      "audio_chunk_callback: thread %zu Received audio chunk with %zu bytes sequence %u at %s\n",
-      hash_id, msg->data.size(), msg->header.sequence, format_timestamp().c_str());
-        // Here you can handle incoming audio chunks if needed
+    RCLCPP_DEBUG(audio2_stream::logging::frames(), "Received chunk %u of %zu bytes",
+      msg->header.sequence, msg->data.size());
     const auto & uuid = msg->header.uuid;
     const UuidKey & key = uuid.uuid;
     const bool eos = msg->header.sequence == StreamHeader::SEQUENCE_EOS;
@@ -594,7 +593,7 @@ public:
   std::unique_ptr<IAudioDeviceProxy> get_device_proxy(const std::string & device_name)
   {
     if (preopened_proxy_ && preopened_proxy_->device_name() == device_name) {
-      printf("get_device_proxy: Using pre-opened audio device\n");
+      RCLCPP_DEBUG(rcl_logger, "Using pre-opened audio device %s", device_name.c_str());
       return std::move(preopened_proxy_);
     }
     auto proxy = make_default_device_proxy();
@@ -628,6 +627,7 @@ private:
   // Arrival time of the latest chunk of each chunk stream still awaiting its end-of-stream
   std::map<UuidKey, rclcpp::Time> last_chunk_times_;
   std::unique_ptr<MessageSource> message_source_;
+  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<std::jthread> check_thread_;
   std::unique_ptr<IAudioDeviceProxy> preopened_proxy_;
@@ -637,9 +637,6 @@ private:
 
 int main(int argc, [[maybe_unused]] char ** argv)
 {
-  RCLCPP_INFO(rcl_logger, "Starting Audio2PlayNode thread %zu at %s",
-                std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000,
-                format_timestamp().c_str());
   rclcpp::init(argc, argv);
   auto node = std::make_shared<Audio2PlayNode>();
   rclcpp::spin(node);

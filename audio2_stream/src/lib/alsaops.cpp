@@ -1,6 +1,7 @@
 #include <cstring>
 
 #include "alsaops.hpp"
+#include "audio2_stream/logging.hpp"
 #include "rclcpp/rclcpp.hpp"
 
 #include <atomic>
@@ -13,6 +14,8 @@
 
 namespace
 {
+
+namespace alog = audio2_stream::logging;
 
 // Write frames, recovering from xruns. epipe_count is the caller's per-stream score of
 // recent xruns: it decays by 1 per call and rises by 100 per xrun, and a further xrun while it
@@ -53,17 +56,17 @@ int alsa_write_frames(
                   // unless we explicitly start it.
           snd_pcm_start (alsa_dev);
         } else {
-          printf("alsa_write: wrote zero frames.\n");
+          RCLCPP_DEBUG(alog::frames(), "alsa_write: wrote zero frames");
         }
         continue;
       case -EAGAIN:
-        puts ("alsa_write: EAGAIN");
+        RCLCPP_DEBUG(alog::frames(), "alsa_write: EAGAIN");
         continue;
         break;
 
       case -EPIPE:
         // An underrun: the device ran out of audio, which is heard as a gap or click
-        printf ("alsa_write: EPIPE (underrun) %d\n", epipe_count);
+        RCLCPP_WARN(alog::device(), "ALSA playback underrun (xrun score %d)", epipe_count);
         if (epipe_count > 140) {
           return retval;
         }
@@ -73,23 +76,23 @@ int alsa_write_frames(
         break;
 
       case -EBADFD:
-        fprintf (stderr, "alsa_write: Bad PCM state.\n");
+        RCLCPP_ERROR(alog::device(), "alsa_write: bad PCM state");
         return 0;
         break;
 
   #if defined ESTRPIPE && ESTRPIPE != EPIPE
       case -ESTRPIPE:
-        fprintf (stderr, "alsa_write: Suspend event.\n");
+        RCLCPP_ERROR(alog::device(), "alsa_write: suspend event");
         return 0;
         break;
   #endif
 
       case -EIO:
-        puts ("alsa_write: EIO");
+        RCLCPP_ERROR(alog::device(), "alsa_write: EIO");
         return 0;
 
       default:
-        fprintf (stderr, "alsa_write: retval = %d\n", retval);
+        RCLCPP_ERROR(alog::device(), "alsa_write: %s", snd_strerror(retval));
         return 0;
         break;
     }            /* switch */
@@ -110,9 +113,6 @@ int alsa_write(
   } else if (samples <= 0) {
     return 0;
   }
-  std::size_t hash_id = std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000;
-  printf("alsa_write: thread: %zu, samples=%d, channels=%d, format=%x at %s\n", hash_id, samples,
-    channels, alsa_format, format_timestamp().c_str());
   int frames = samples / channels;
   if (alsa_format == SND_PCM_FORMAT_S16) {
     return channels * alsa_write_frames(alsa_dev, reinterpret_cast<short *>(data), frames, channels,
@@ -157,7 +157,8 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
       SND_PCM_FORMAT_FLOAT})
   {
     if (error_str.length() > 0) {
-      printf("alsa_open failed: (%s)\nretrying with format %d\n", error_str.c_str(), format);
+      RCLCPP_DEBUG(alog::device(), "alsa_open failed (%s), retrying with format %d",
+        error_str.c_str(), format);
       error_str.clear();
       hw_vals = requested_hw_vals;       // Reset to requested values
     }
@@ -165,7 +166,6 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
     if (!alsa_dev) {
       ECALL(snd_pcm_open, _S("cannot open audio device ") + _S(device), &alsa_dev, device,
         hw_vals.direction, 0);
-      printf("alsa_open: snd_pcm_open succeeded at %s\n", format_timestamp().c_str());
     }
     snd_pcm_hw_params_alloca (&hw_params);
 
@@ -203,23 +203,24 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
     if (error_str.empty()) {
       break;
     }
-    printf("alsa_open: alsa_open succeeded at %s\n", format_timestamp().c_str());
   }
   if (error_str.empty()) {
     if (hw_vals.format != requested_hw_vals.format) {
-      printf("\nWarning: Requested ALSA format %d not available, using %d instead.\n",
+      RCLCPP_DEBUG(alog::device(), "Requested ALSA format %d not available, using %d instead",
         requested_hw_vals.format, hw_vals.format);
     }
     if (hw_vals.samplerate != requested_hw_vals.samplerate) {
-      printf("\nWarning: Requested ALSA samplerate %u not available, using %u instead.\n",
+      RCLCPP_WARN(alog::device(), "Requested ALSA samplerate %u not available, using %u instead",
         requested_hw_vals.samplerate, hw_vals.samplerate);
     }
     if (hw_vals.period_size != requested_hw_vals.period_size) {
-      printf("\nWarning: Requested ALSA period size %lu not available, using %lu instead.\n",
+      RCLCPP_DEBUG(alog::device(),
+        "Requested ALSA period size %lu not available, using %lu instead",
         requested_hw_vals.period_size, hw_vals.period_size);
     }
     if (hw_vals.buffer_size != requested_hw_vals.buffer_size) {
-      printf("\nWarning: Requested ALSA buffer size %lu not available, using %lu instead.\n",
+      RCLCPP_DEBUG(alog::device(),
+        "Requested ALSA buffer size %lu not available, using %lu instead",
         requested_hw_vals.buffer_size, hw_vals.buffer_size);
     }
     return std::nullopt;
@@ -266,13 +267,13 @@ int alsa_read_frames(
       case 0:
         continue;
       case -EAGAIN:
-        puts ("alsa_read: EAGAIN");
+        RCLCPP_DEBUG(alog::frames(), "alsa_read: EAGAIN");
         continue;
         break;
 
       case -EPIPE:
         if (epipe_count > 0) {
-          printf ("alsa_read: EPIPE %d\n", epipe_count);
+          RCLCPP_WARN(alog::device(), "ALSA capture overrun (xrun score %d)", epipe_count);
           if (epipe_count > 140) {
             return retval;
           }
@@ -282,12 +283,12 @@ int alsa_read_frames(
         break;
 
       case -EBADFD:
-        fprintf (stderr, "alsa_read: Bad PCM state.\n");
+        RCLCPP_ERROR(alog::device(), "alsa_read: bad PCM state");
         return 0;
         break;
 
       default:
-        fprintf (stderr, "alsa_read: retval = %d\n", retval);
+        RCLCPP_ERROR(alog::device(), "alsa_read: %s", snd_strerror(retval));
         return 0;
         break;
     }            /* switch */
@@ -303,9 +304,6 @@ int alsa_read(
   int samples, snd_pcm_t * alsa_dev, void * data, int channels,
   snd_pcm_format_t alsa_format, std::atomic<bool> * shutdown_flag, int & epipe_count)
 {
-  std::size_t hash_id = std::hash<std::thread::id>{}(std::this_thread::get_id()) % 10000;
-  printf("alsa_read: thread: %zu, samples=%d, channels=%d, format=%x at %s\n", hash_id, samples,
-    channels, alsa_format, format_timestamp().c_str());
   int frames = samples / channels;
   if (alsa_format == SND_PCM_FORMAT_S16) {
     return channels * alsa_read_frames(alsa_dev, reinterpret_cast<short *>(data), frames, channels,

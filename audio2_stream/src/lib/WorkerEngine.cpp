@@ -56,7 +56,7 @@ WorkerEngine::WorkerEngine(
   std::optional<std::chrono::milliseconds> start_timeout)
 : argv_(std::move(argv)),
   start_timeout_(start_timeout),
-  logger_(rclcpp::get_logger("audio2_stream/tts_worker"))
+  logger_(rclcpp::get_logger("audio2_stream.tts.worker"))
 {
 }
 
@@ -84,7 +84,7 @@ bool WorkerEngine::send(const std::string & json_line)
 std::optional<std::string> WorkerEngine::initialize(rclcpp::Node & node, const std::string & name)
 {
   name_ = name;
-  logger_ = rclcpp::get_logger("audio2_stream/tts_worker/" + name);
+  logger_ = rclcpp::get_logger("audio2_stream.tts.worker." + name);
   if (!start_timeout_ && node.has_parameter("tts_worker_start_timeout")) {
     double seconds = node.get_parameter("tts_worker_start_timeout").as_double();
     start_timeout_ = std::chrono::milliseconds(static_cast<int64_t>(seconds * 1000));
