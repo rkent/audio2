@@ -17,8 +17,10 @@ inline std::string format_timestamp()
     1000;
 
   char buffer[256];
-  snprintf(buffer, sizeof(buffer), "%02ld:%02ld:%02ld:%03ld",
-                hours.count(), minutes.count(), seconds.count(), milliseconds.count());
+  snprintf(buffer, sizeof(buffer), "%02lld:%02lld:%02lld:%03lld",
+                static_cast<long long>(hours.count()), static_cast<long long>(minutes.count()),
+                static_cast<long long>(seconds.count()),
+                static_cast<long long>(milliseconds.count()));
   return std::string(buffer);
 }
 

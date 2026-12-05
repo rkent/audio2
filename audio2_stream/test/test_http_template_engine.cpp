@@ -301,8 +301,10 @@ TEST(HttpTemplateEngine, SpeaksReply)
   EXPECT_NE(request.find("Authorization: Bearer key\r\n"), std::string::npos) << request;
   EXPECT_EQ(count_of(lower(request), "content-type:"), 1u) << request;
   EXPECT_NE(request.find("Content-Type: application/json\r\n"), std::string::npos) << request;
-  // The text is escaped inside the JSON string
-  EXPECT_NE(request.find(R"({"text":"Hello \"you\""})"), std::string::npos) << request;
+  // The text is escaped inside the JSON string. Kept out of the macro: MSVC's
+  // traditional preprocessor mis-parses raw strings containing \" in macro arguments.
+  const std::string expected_body = R"({"text":"Hello \"you\""})";
+  EXPECT_NE(request.find(expected_body), std::string::npos) << request;
 }
 
 TEST(HttpTemplateEngine, TemplateContentTypeNotDuplicated)
