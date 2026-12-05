@@ -1,5 +1,5 @@
 #include "audio2_stream/CoreAudioProxyImpl.hpp"
-#include "audio2_stream/timestamp.hpp"
+#include "audio2_stream/logging.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
@@ -447,7 +447,7 @@ int CoreAudioProxyImpl::fail(const std::string & message)
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->error = message;
   }
-  printf("CoreAudioProxyImpl: %s\n", message.c_str());
+  RCLCPP_DEBUG(audio2_stream::logging::device(), "%s", message.c_str());
   return -1;
 }
 
@@ -527,15 +527,6 @@ std::optional<std::string> CoreAudioProxyImpl::open(
   DeviceParams & params,
   AudioDirection direction)
 {
-  printf("CoreAudioProxyImpl::open called at %s\n", format_timestamp().c_str());
-  printf(
-    "CoreAudioProxyImpl::open called with params: device=%s, channels=%u, samplerate=%u, format=%d, direction=%s\n",
-    params.device.c_str(),
-    params.channels,
-    params.samplerate,
-    static_cast<int>(params.format),
-    direction_name(direction));
-
   impl_->dispose();
   impl_->preopened = false;
   {
@@ -565,7 +556,8 @@ std::optional<std::string> CoreAudioProxyImpl::open(
       SampleFormat::Float})
   {
     if (!error.empty()) {
-      printf("CoreAudioProxyImpl::open failed: (%s)\nretrying with format %d\n", error.c_str(),
+      RCLCPP_DEBUG(audio2_stream::logging::device(),
+        "Core Audio open failed (%s), retrying with format %d", error.c_str(),
         static_cast<int>(format));
     }
     AudioStreamBasicDescription asbd;
@@ -647,7 +639,8 @@ std::optional<std::string> CoreAudioProxyImpl::open(
     }
 
     if (format != params.format) {
-      printf("\nWarning: Requested sample format %d not available, using %d instead.\n",
+      RCLCPP_DEBUG(audio2_stream::logging::device(),
+        "Requested sample format %d not available, using %d instead",
         static_cast<int>(params.format), static_cast<int>(format));
     }
     format_ = format;
@@ -655,8 +648,9 @@ std::optional<std::string> CoreAudioProxyImpl::open(
     params.buffer_frames = static_cast<unsigned long>(
       (impl_->ring.capacity() + impl_->buffers.size() * impl_->queue_buffer_bytes) /
       asbd.mBytesPerFrame);
-    printf("CoreAudioProxyImpl::open succeeded at %s: buffer %lu frames\n",
-      format_timestamp().c_str(), params.buffer_frames);
+    RCLCPP_DEBUG(audio2_stream::logging::device(),
+      "Opened Core Audio device %s for %s: buffer %lu frames", params.device.c_str(),
+      direction_name(direction), params.buffer_frames);
     return std::nullopt;
   }
 
@@ -674,7 +668,6 @@ void CoreAudioProxyImpl::close()
     impl_->preopened = false;
     return;
   }
-  printf("CoreAudioProxyImpl::close called\n");
   if (impl_->direction == AudioDirection::Playback) {
     // Drain: let queued playback finish, like snd_pcm_drain
     bool start = false;
