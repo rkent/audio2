@@ -117,6 +117,13 @@ public:
     param_desc.read_only = true;
     this->declare_parameter<std::string>("raw_audio_topic", "", param_desc);
 
+    param_desc.description = "Topic for the echo reference, as given to the echo canceller";
+    param_desc.additional_constraints =
+      "Empty for none. For checking echo cancellation: mono, aligned with audio_topic and "
+      "raw_audio_topic. Its echo should appear in the raw audio up to echo_tail_ms later.";
+    param_desc.read_only = true;
+    this->declare_parameter<std::string>("reference_audio_topic", "", param_desc);
+
     log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
     if (get_parameter("echo_cancel").as_bool()) {
@@ -241,55 +248,74 @@ public:
       return;
     }
 
-    // The microphone before echo cancellation, if asked for
-    std::unique_ptr<AudioStream> raw_stream;
+    // Copies for comparison and diagnosis, if asked for: the microphone before echo
+    // cancellation, and the echo reference given to the canceller
+    std::vector<std::unique_ptr<AudioStream>> copy_streams;
     const std::string raw_topic = get_parameter("raw_audio_topic").as_string();
-    if (!raw_topic.empty() && !device_source_raw->echo_cancelling()) {
-      RCLCPP_WARN(rcl_logger,
-        "raw_audio_topic is set but echo cancellation is off, so it is not published");
-    } else if (!raw_topic.empty()) {
-      raw_stream = make_raw_stream(raw_topic, samplerate, channels);
-      if (raw_stream) {
-        device_source_raw->set_raw_output(raw_stream.get());
+    const std::string reference_topic = get_parameter("reference_audio_topic").as_string();
+    if ((!raw_topic.empty() || !reference_topic.empty()) &&
+      !device_source_raw->echo_cancelling())
+    {
+      RCLCPP_WARN(rcl_logger, "raw_audio_topic or reference_audio_topic is set but echo "
+        "cancellation is off, so they are not published");
+    } else {
+      if (!raw_topic.empty()) {
+        if (auto stream = make_copy_stream(raw_topic, samplerate, channels,
+            "Audio capture before echo cancellation from "))
+        {
+          device_source_raw->set_raw_output(stream.get());
+          copy_streams.push_back(std::move(stream));
+          RCLCPP_INFO(rcl_logger, "Publishing audio before echo cancellation on topic '%s'",
+            raw_topic.c_str());
+        }
+      }
+      if (!reference_topic.empty()) {
+        if (auto stream = make_copy_stream(reference_topic, samplerate, 1,
+            "Echo reference for audio capture from "))
+        {
+          device_source_raw->set_reference_output(stream.get());
+          copy_streams.push_back(std::move(stream));
+          RCLCPP_INFO(rcl_logger, "Publishing the echo reference on topic '%s'",
+            reference_topic.c_str());
+        }
       }
     }
 
     auto start_result = audio_stream->start();
     if (start_result.has_value()) {
       RCLCPP_ERROR(rcl_logger, "Cannot start audio stream: %s", start_result->c_str());
-      if (raw_stream) {
-        raw_stream->shutdown();
+      for (auto & stream : copy_streams) {
+        stream->shutdown();
       }
       return;
     }
-    // The capture stream first, so stopping it (which ends the raw stream) comes first
+    // The capture stream first, so stopping it (which ends the copies) comes first
     audio_streams_.push_back(std::move(audio_stream));
-    if (raw_stream) {
-      audio_streams_.push_back(std::move(raw_stream));
-      RCLCPP_INFO(rcl_logger, "Publishing audio before echo cancellation on topic '%s'",
-        raw_topic.c_str());
+    for (auto & stream : copy_streams) {
+      audio_streams_.push_back(std::move(stream));
     }
 
     RCLCPP_INFO(rcl_logger, "Audio capture started on topic '%s'", audio_topic.c_str());
   }
 
-  // A started stream that publishes audio queued to it (by DeviceSource::set_raw_output()) on
-  // topic, or nullptr if it cannot start
-  std::unique_ptr<AudioStream> make_raw_stream(
+  // A started stream that publishes audio queued to it (by DeviceSource::set_raw_output() or
+  // set_reference_output()) on topic, described as description and the device name, or nullptr
+  // if it cannot start
+  std::unique_ptr<AudioStream> make_copy_stream(
     const std::string & topic, int samplerate,
-    int channels)
+    int channels, const std::string & description)
   {
-    raw_publisher_ = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(topic,
+    auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(topic,
       AUDIO_CHUNK_QOS);
-    auto sink = std::make_unique<MessageSink>(topic, SF_FORMAT_DEFAULT, raw_publisher_,
-        std::string("Audio capture before echo cancellation from ") +
-        get_parameter("device_name").as_string(),
+    copy_publishers_.push_back(publisher);
+    auto sink = std::make_unique<MessageSink>(topic, SF_FORMAT_DEFAULT, publisher,
+        description + get_parameter("device_name").as_string(),
         static_cast<uint8_t>(get_parameter("handle").as_int()));
     // No source to negotiate with: the stream has the capture's format
     sink->config_ranges_->samplerate_values = {samplerate};
     sink->config_ranges_->channel_values = {channels};
     auto stream = std::make_unique<AudioStream>(nullptr, std::move(sink),
-        std::string("Raw audio capture stream on ") + topic,
+        "Copy of audio capture on " + topic,
         get_parameter("stream_queue_frames").as_int());
     // MessageSink uses the stream's format but, unlike a device, does not fix it itself
     auto result = stream->fix_parms();
@@ -297,7 +323,8 @@ public:
       result = stream->start();
     }
     if (result) {
-      RCLCPP_ERROR(rcl_logger, "Cannot start the raw audio stream: %s", result->c_str());
+      RCLCPP_ERROR(rcl_logger, "Cannot start the stream for topic %s: %s", topic.c_str(),
+        result->c_str());
       return nullptr;
     }
     return stream;
@@ -305,7 +332,7 @@ public:
 
 private:
   std::vector<std::unique_ptr<AudioStream>> audio_streams_;
-  rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr raw_publisher_;
+  std::vector<rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr> copy_publishers_;
   rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;

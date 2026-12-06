@@ -34,6 +34,7 @@ The capture node's echo cancellation parameters:
 | `echo_delay_ms` | double | `0.0` | How much later than its timestamp the reference is heard, beyond the device's reported delay. A positive value frees filter length when audio is stamped early. It must not exceed the real delay, or the echo cannot be cancelled. Use a negative value if the reference arrives late |
 | `noise_suppress` | bool | `false` | Also suppress stationary noise (fans, hum) |
 | `raw_audio_topic` | string | `""` | Also publish the microphone before echo cancellation on this topic, empty for none. It is delayed as much as the cancelled audio (10 ms), so the two stay aligned sample for sample |
+| `reference_audio_topic` | string | `""` | Also publish the echo reference, as given to the canceller with each chunk, on this topic, aligned with the other two. For checking the reference's timing; empty for none |
 
 ## Launch
 
@@ -52,8 +53,9 @@ ros2 launch audio2_stream audio2.launch.py capture_device:=plughw:CARD=PCH,DEV=0
 | `audio_topic` | `captured_audio_chunks` | Topic for the captured audio |
 | `echo_cancel`, `echo_tail_ms`, `echo_delay_ms`, `noise_suppress` | see above | Echo cancellation |
 | `raw_audio_topic` | empty | Topic for the microphone before echo cancellation; `raw_audio_chunks` when `record` is true |
+| `reference_audio_topic` | empty | Topic for the echo reference; `echo_reference_chunks` when `record` is true |
 | `log_frames` | `false` | Log every audio chunk of both nodes |
-| `record` | `false` | Also start an [`audio2_record_node`](audio2_record_node.md) recording the captured audio and the audio before echo cancellation |
+| `record` | `false` | Also start an [`audio2_record_node`](audio2_record_node.md) recording the captured audio, the audio before echo cancellation, and the echo reference |
 | `record_pattern` | `audio2_recordings/{time}_{description}.wav` | File name pattern for `record` |
 
 ## Recording
@@ -64,7 +66,14 @@ To hear what echo cancellation does, record a take with and without it at once:
 ros2 launch audio2_stream audio2.launch.py record:=true
 ```
 
-Play or speak something, then press Ctrl-C. `audio2_recordings/` (in the directory you launched from) then has two files of the same length, one from each topic. The raw file's name includes `before_echo_cancellation`.
+Play or speak something, then press Ctrl-C. `audio2_recordings/` (in the directory you launched from) then has three files of the same length: the cancelled audio, the raw audio (its name includes `before_echo_cancellation`), and the echo reference (`Echo_reference`).
+
+## Checking echo cancellation
+
+Echo cancellation removes little if either of these is wrong:
+
+- **The microphone clips.** Clipped echo is no longer a copy of what was played, which is what the canceller models. The capture node warns when more than 0.1% of samples are at full scale. Lower the capture gain (see the `alsa_gain` package) or the speaker volume until the raw recording peaks well below full scale, at most about −6 dBFS.
+- **The reference's timing.** The echo must appear in the microphone between 0 and `echo_tail_ms` after the reference. Compare the raw and reference recordings, which are aligned: cross-correlate them, and find the lag of the peak. If the echo comes before the reference (a negative lag), set `echo_delay_ms` to that negative amount, less a few milliseconds. If it comes later than `echo_tail_ms`, set `echo_delay_ms` to most of the lag, or raise `echo_tail_ms`.
 
 ## Notes
 

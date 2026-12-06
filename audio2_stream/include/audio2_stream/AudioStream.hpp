@@ -323,20 +323,40 @@ public:
   // with no source, such as one with a MessageSink. With echo cancellation the copy is delayed
   // as much as the cancelled audio, so the two stay aligned. raw_stream gets the end marker when
   // capture stops, and must outlive this source's thread. Call before the stream starts.
-  void set_raw_output(AudioStream * raw_stream) {raw_stream_ = raw_stream;}
+  void set_raw_output(AudioStream * raw_stream) {raw_output_.stream = raw_stream;}
+  // Also queue the echo reference, as given to the echo canceller with each chunk (mono), to
+  // reference_stream, aligned with the cancelled audio as the raw output is. For checking the
+  // reference's timing: its echo should appear in the raw audio up to echo_tail_ms later.
+  void set_reference_output(AudioStream * reference_stream)
+  {
+    reference_output_.stream = reference_stream;
+  }
   // Whether set_echo_canceller() has set a canceller
   bool echo_cancelling() const {return echo_canceller_ != nullptr;}
 
 private:
   // Cancel the echo in frames frames just read from the device, in place
   void cancel_echo(AudioStream * audio_stream, float * data, std::size_t frames);
-  // Queue a copy of frames frames just read from the device to raw_stream_
-  void push_raw(AudioStream * audio_stream, const float * data, std::size_t frames);
+  // A stream that gets a copy of audio from the capture, delayed to match the echo canceller
+  struct CopyOutput
+  {
+    AudioStream * stream = nullptr;
+    // Audio not yet queued, delaying it as much as the canceller delays its output
+    std::vector<float> delay;
+    bool primed = false;
+  };
+  // Queue frames frames of audio with channels channels to output
+  void push_copy(
+    CopyOutput & output, AudioStream * audio_stream, const float * data,
+    std::size_t frames, int channels);
+  // Warn if the microphone clips, which keeps echo cancellation from working
+  void check_clipping(AudioStream * audio_stream, const float * data, std::size_t samples);
 
-  AudioStream * raw_stream_ = nullptr;
-  // Captured audio not yet queued to raw_stream_, delaying it to match the echo canceller
-  std::vector<float> raw_delay_;
-  bool raw_delay_primed_ = false;
+  CopyOutput raw_output_;
+  CopyOutput reference_output_;
+  // Samples, and samples at full scale, since the last clipping check
+  std::size_t clip_samples_ = 0;
+  std::size_t clip_count_ = 0;
 
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
   std::unique_ptr<audio2_stream::EchoCanceller> echo_canceller_;

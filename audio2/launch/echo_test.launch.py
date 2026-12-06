@@ -21,8 +21,9 @@ A separate audio2_play_node, in the talker namespace, then speaks a phrase. Its 
 the reference, so to the canceller it is like a person in the room, and should be kept.
 
 audio2_record_node records the microphone after echo cancellation and before it (the raw
-topic), from the same take, to two files of the same length in record_dir. Run it with
-speakers the microphone can hear, not headphones.
+topic), and the echo reference given to the canceller, from the same take, to three files of
+the same length in record_dir. Run it with speakers the microphone can hear, not headphones,
+with the microphone gain low enough that it does not clip (audio2_node warns if it does).
 """
 
 from typing import List
@@ -173,9 +174,10 @@ def generate_launch_description():
         target_action=phrase_request,
         on_exit=[
             TimerAction(period=speech_seconds, actions=[
-                LogInfo(msg=['Done. Recordings, after and before echo cancellation: ',
-                             record_dir, '/*_Audio_capture_from_*.wav and ', record_dir,
-                             '/*_Audio_capture_before_echo_cancellation_from_*.wav']),
+                LogInfo(msg=['Done. Recordings, after and before echo cancellation, and the '
+                             'reference: ', record_dir, '/*_Audio_capture_from_*.wav, ',
+                             record_dir, '/*_Audio_capture_before_echo_cancellation_from_*.wav '
+                             'and ', record_dir, '/*_Echo_reference_*.wav']),
                 # Stopping the nodes ends the noise and closes the recordings
                 Shutdown(reason='echo test finished'),
             ]),

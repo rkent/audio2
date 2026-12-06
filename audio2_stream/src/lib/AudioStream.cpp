@@ -23,6 +23,11 @@ rclcpp::Clock & throttle_clock()
 }
 
 constexpr int WARN_THROTTLE_MS = 1000;
+// Captured samples at least this loud count as clipped
+constexpr float CLIP_LEVEL = 0.999f;
+// Warn when more than this fraction of a second's samples are clipped
+constexpr double CLIP_WARN_FRACTION = 0.001;
+constexpr int CLIP_WARN_THROTTLE_MS = 5000;
 
 }  // namespace
 
@@ -435,9 +440,9 @@ void DeviceSource::run(AudioStream * audio_stream)
       break;
     }
     audio_data.resize(read_result * sample_size_from_sfg_format(SFG_RW_FORMAT));
-    if (raw_stream_ && read_result > 0) {
-      push_raw(audio_stream, reinterpret_cast<const float *>(audio_data.data()),
-        static_cast<std::size_t>(read_result / audio_stream->channels_));
+    if (raw_output_.stream && read_result > 0) {
+      push_copy(raw_output_, audio_stream, reinterpret_cast<const float *>(audio_data.data()),
+        static_cast<std::size_t>(read_result / audio_stream->channels_), audio_stream->channels_);
     }
     if (echo_canceller_ && read_result > 0) {
       cancel_echo(audio_stream, reinterpret_cast<float *>(audio_data.data()),
@@ -457,8 +462,10 @@ void DeviceSource::run(AudioStream * audio_stream)
     audio_stream->data_available_.notify_one();
   }
 
-  if (raw_stream_) {
-    raw_stream_->push_empty_to_queue();
+  for (auto * output : {&raw_output_, &reference_output_}) {
+    if (output->stream) {
+      output->stream->push_empty_to_queue();
+    }
   }
   close();
   RCLCPP_DEBUG(alog::stream(), "DeviceSource of <%s> finished",
@@ -524,33 +531,65 @@ void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::si
   }
   echo_reference_buffer_.resize(frames);
   echo_reference_->read(start, echo_reference_buffer_.data(), frames);
+  check_clipping(audio_stream, data, frames * options.channels);
+  if (reference_output_.stream) {
+    push_copy(reference_output_, audio_stream, echo_reference_buffer_.data(), frames, 1);
+  }
   echo_canceller_->process(data, echo_reference_buffer_.data(), frames);
 }
 
-void DeviceSource::push_raw(AudioStream * audio_stream, const float * data, std::size_t frames)
+void DeviceSource::push_copy(
+  CopyOutput & output, AudioStream * audio_stream, const float * data,
+  std::size_t frames, int channels)
 {
-  const std::size_t channels = static_cast<std::size_t>(audio_stream->channels_);
-  const std::size_t samples = frames * channels;
+  const std::size_t samples = frames * static_cast<std::size_t>(channels);
   std::vector<uint8_t> chunk(samples * sizeof(float));
   if (echo_canceller_) {
     // The canceller returns audio one processing frame late; delay the copy as much
-    if (!raw_delay_primed_) {
-      raw_delay_.assign(echo_canceller_->frame_size() * channels, 0.0f);
-      raw_delay_primed_ = true;
+    if (!output.primed) {
+      output.delay.assign(echo_canceller_->frame_size() * channels, 0.0f);
+      output.primed = true;
     }
-    raw_delay_.insert(raw_delay_.end(), data, data + samples);
-    std::memcpy(chunk.data(), raw_delay_.data(), chunk.size());
-    raw_delay_.erase(raw_delay_.begin(), raw_delay_.begin() + samples);
+    output.delay.insert(output.delay.end(), data, data + samples);
+    std::memcpy(chunk.data(), output.delay.data(), chunk.size());
+    output.delay.erase(output.delay.begin(), output.delay.begin() + samples);
   } else {
     std::memcpy(chunk.data(), data, chunk.size());
   }
-  if (!raw_stream_->queue_.push(chunk)) {
+  if (!output.stream->queue_.push(chunk)) {
     RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
-      "Audio queue is full, dropping raw captured audio of <%s>",
-      audio_stream->description_.c_str());
+      "Audio queue is full, dropping a copy of the captured audio of <%s> for <%s>",
+      audio_stream->description_.c_str(), output.stream->description_.c_str());
   }
-  raw_stream_->data_available_.store(true);
-  raw_stream_->data_available_.notify_one();
+  output.stream->data_available_.store(true);
+  output.stream->data_available_.notify_one();
+}
+
+void DeviceSource::check_clipping(
+  AudioStream * audio_stream, const float * data,
+  std::size_t samples)
+{
+  for (std::size_t i = 0; i < samples; ++i) {
+    if (std::fabs(data[i]) >= CLIP_LEVEL) {
+      ++clip_count_;
+    }
+  }
+  clip_samples_ += samples;
+  // Judge each second of audio
+  const std::size_t window = static_cast<std::size_t>(audio_stream->samplerate_) *
+    audio_stream->channels_;
+  if (clip_samples_ < window) {
+    return;
+  }
+  const double fraction = static_cast<double>(clip_count_) / clip_samples_;
+  if (fraction > CLIP_WARN_FRACTION) {
+    RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), CLIP_WARN_THROTTLE_MS,
+      "The microphone of <%s> is clipping (%.1f%% of samples at full scale), so echo "
+      "cancellation cannot remove the echo: lower the capture gain or the speaker volume",
+      audio_stream->description_.c_str(), 100.0 * fraction);
+  }
+  clip_samples_ = 0;
+  clip_count_ = 0;
 }
 
 std::optional<std::string> SndFileSource::open()

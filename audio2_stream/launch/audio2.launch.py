@@ -44,6 +44,10 @@ ARGUMENTS = [
      'Topic for the captured audio before echo cancellation, empty for none (raw_audio_chunks '
      'when record is true)',
      str, 'audio2_capture_node', 'raw_audio_topic'),
+    ('reference_audio_topic', '',
+     'Topic for the echo reference given to the canceller, for checking its timing; empty for '
+     'none (echo_reference_chunks when record is true)',
+     str, 'audio2_capture_node', 'reference_audio_topic'),
     ('log_frames', 'false', 'Log every audio chunk of both nodes',
      bool, None, 'log_frames'),
 ]
@@ -59,7 +63,8 @@ def to_type(value, value_type):
 # Arguments for recording, which go to an audio2_record_node rather than to audio2_node
 RECORD_ARGUMENTS = [
     ('record', 'false',
-     'Also record the captured audio, and the audio before echo cancellation, to files'),
+     'Also record the captured audio, the audio before echo cancellation, and the echo '
+     'reference, to files'),
     ('record_pattern', 'audio2_recordings/{time}_{description}.wav',
      'File name pattern for recordings (see audio2_record_node)'),
 ]
@@ -74,8 +79,11 @@ def make_node(context):
             parameters[target][parameter] = value
     capture = parameters['audio2_capture_node']
     record = to_type(LaunchConfiguration('record').perform(context), bool)
-    if record and capture['echo_cancel'] and not capture['raw_audio_topic']:
-        capture['raw_audio_topic'] = 'raw_audio_chunks'
+    if record and capture['echo_cancel']:
+        if not capture['raw_audio_topic']:
+            capture['raw_audio_topic'] = 'raw_audio_chunks'
+        if not capture['reference_audio_topic']:
+            capture['reference_audio_topic'] = 'echo_reference_chunks'
     with tempfile.NamedTemporaryFile(
             mode='w', prefix='audio2_node_', suffix='.yaml', delete=False) as f:
         yaml.dump({node: {'ros__parameters': values} for node, values in parameters.items()}, f)
@@ -88,8 +96,9 @@ def make_node(context):
     )]
     if record:
         topics = [capture['audio_topic']]
-        if capture['echo_cancel'] and capture['raw_audio_topic']:
-            topics.append(capture['raw_audio_topic'])
+        if capture['echo_cancel']:
+            topics += [capture[topic] for topic in ('raw_audio_topic', 'reference_audio_topic')
+                       if capture[topic]]
         nodes.append(Node(
             package='audio2_stream',
             executable='audio2_record_node',

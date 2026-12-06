@@ -410,10 +410,10 @@ private:
 };
 
 /**
- * Test that with echo cancellation, a raw output gets the captured audio unchanged, delayed as
- * much as the cancelled audio.
+ * Test that with echo cancellation, a raw output gets the captured audio unchanged, and a
+ * reference output the reference, both delayed as much as the cancelled audio.
  */
-TEST(DeviceSourceRaw, RawOutputIsUncancelledAndAligned)
+TEST(DeviceSourceRaw, CopiesAreUncancelledAndAligned)
 {
   if (!rclcpp::ok()) {
     rclcpp::init(0, nullptr);
@@ -442,6 +442,18 @@ TEST(DeviceSourceRaw, RawOutputIsUncancelledAndAligned)
   ASSERT_FALSE(raw_stream.start().has_value());
   source->set_raw_output(&raw_stream);
 
+  // The reference given to the canceller: nothing is played, so silence, as long as the raw
+  auto reference = std::make_shared<std::vector<float>>();
+  auto reference_sink = std::make_unique<DeviceSink>("reference",
+      std::make_unique<RecordingProxy>(reference));
+  reference_sink->config_ranges_->samplerate_values = {RATE};
+  reference_sink->config_ranges_->channel_values = {1};
+  AudioStream reference_stream(nullptr, std::move(reference_sink), "reference", 160);
+  ASSERT_FALSE(reference_stream.fix_parms().has_value());
+  StreamShutdownGuard reference_guard{&reference_stream};
+  ASSERT_FALSE(reference_stream.start().has_value());
+  source->set_reference_output(&reference_stream);
+
   AudioStream stream(std::move(source),
     std::make_unique<DeviceSink>("cancelled", std::make_unique<RecordingProxy>(cancelled)),
     "capture", 160);
@@ -451,6 +463,7 @@ TEST(DeviceSourceRaw, RawOutputIsUncancelledAndAligned)
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   stream.shutdown();
   raw_stream.shutdown();
+  reference_stream.shutdown();
 
   // Raw: one canceller frame of silence, then the ramp exactly
   const std::size_t checked = 2000;
@@ -465,6 +478,10 @@ TEST(DeviceSourceRaw, RawOutputIsUncancelledAndAligned)
   const double difference = std::fabs(static_cast<double>(raw->size()) -
     static_cast<double>(cancelled->size()));
   EXPECT_LE(difference, RATE * FADE_OUT_MS / 1000);
+  // As long as the raw, apart from the fade out the sink gives the raw's last (nonzero) sample
+  EXPECT_LE(raw->size() - reference->size(), static_cast<std::size_t>(RATE * FADE_OUT_MS / 1000));
+  EXPECT_GE(raw->size(), reference->size());
+  EXPECT_TRUE(std::all_of(reference->begin(), reference->end(), [](float v) {return v == 0.0f;}));
 }
 
 int main(int argc, char ** argv)
