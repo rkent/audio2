@@ -26,6 +26,7 @@ ROS2 node for capturing audio from an audio device (ALSA on Linux, WASAPI on Win
 | `echo_tail_ms` | integer | `200` | Length of the echo to cancel, in milliseconds. See [audio2_node.md](audio2_node.md#parameters) |
 | `echo_delay_ms` | double | `0.0` | Extra delay between playing audio and hearing it, in milliseconds. See [audio2_node.md](audio2_node.md#parameters) |
 | `noise_suppress` | bool | `false` | Also suppress stationary noise; needs echo cancellation |
+| `raw_audio_topic` | string | `""` | Topic for the captured audio before echo cancellation, empty for none. Published only with echo cancellation, delayed to stay aligned with `audio_topic`, so the two can be compared |
 | `log_frames` | bool | `false` | Log every audio chunk (debug output of the `audio2_stream.frames` logger), about 100 lines a second for each stream. For debugging; can be changed while the node runs. See [Logging](../../README.md#logging) |
 
 ## Example Usage

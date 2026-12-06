@@ -375,6 +375,98 @@ TEST(DeviceSinkFade, EndedStreamRampsToSilence)
   EXPECT_LE(f.max_step(), 0.5f / ramp_frames + 1e-6f);
 }
 
+// A capture device that records a known ramp, one sample after another, in real time
+class RampCaptureProxy : public IAudioDeviceProxy
+{
+public:
+  static float value(std::size_t i) {return static_cast<float>(i % 1000) * 0.0005f;}
+
+  std::optional<std::string> open(DeviceParams & params, AudioDirection) override
+  {
+    params.format = SampleFormat::Float;
+    samplerate_ = params.samplerate;
+    return std::nullopt;
+  }
+  void close() override {}
+  int write(int, void *, int, std::atomic<bool> *) override {return -1;}
+  int read(int samples, void * data, int channels, std::atomic<bool> *) override
+  {
+    std::this_thread::sleep_for(std::chrono::microseconds(
+        1'000'000LL * samples / channels / samplerate_));
+    float * out = static_cast<float *>(data);
+    for (int i = 0; i < samples; ++i) {
+      out[i] = value(next_++);
+    }
+    return samples;
+  }
+  bool is_open() const override {return true;}
+  std::string device_name() const override {return "ramp";}
+  std::string get_error() const override {return "";}
+  SampleFormat get_format() const override {return SampleFormat::Float;}
+
+private:
+  unsigned int samplerate_ = 16000;
+  std::size_t next_ = 0;
+};
+
+/**
+ * Test that with echo cancellation, a raw output gets the captured audio unchanged, delayed as
+ * much as the cancelled audio.
+ */
+TEST(DeviceSourceRaw, RawOutputIsUncancelledAndAligned)
+{
+  if (!rclcpp::ok()) {
+    rclcpp::init(0, nullptr);
+  }
+  constexpr int RATE = 16000;
+  auto cancelled = std::make_shared<std::vector<float>>();
+  auto raw = std::make_shared<std::vector<float>>();
+
+  auto source = std::make_unique<DeviceSource>("ramp", std::make_unique<RampCaptureProxy>());
+  source->config_ranges_->samplerate_values = {RATE};
+  source->config_ranges_->channel_values = {1};
+  DeviceSource * source_ptr = source.get();
+  audio2_stream::EchoCanceller::Options options;
+  options.samplerate = RATE;
+  options.channels = 1;
+  ASSERT_FALSE(source->set_echo_canceller(
+      std::make_shared<audio2_stream::EchoReference>(RATE), options).has_value());
+  const std::size_t lag = static_cast<std::size_t>(RATE / 100);
+
+  auto raw_sink = std::make_unique<DeviceSink>("raw", std::make_unique<RecordingProxy>(raw));
+  raw_sink->config_ranges_->samplerate_values = {RATE};
+  raw_sink->config_ranges_->channel_values = {1};
+  AudioStream raw_stream(nullptr, std::move(raw_sink), "raw", 160);
+  ASSERT_FALSE(raw_stream.fix_parms().has_value());
+  StreamShutdownGuard raw_guard{&raw_stream};
+  ASSERT_FALSE(raw_stream.start().has_value());
+  source->set_raw_output(&raw_stream);
+
+  AudioStream stream(std::move(source),
+    std::make_unique<DeviceSink>("cancelled", std::make_unique<RecordingProxy>(cancelled)),
+    "capture", 160);
+  StreamShutdownGuard guard{&stream};
+  ASSERT_FALSE(source_ptr->open(AudioDirection::Capture, &stream).has_value());
+  ASSERT_FALSE(stream.start().has_value());
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  stream.shutdown();
+  raw_stream.shutdown();
+
+  // Raw: one canceller frame of silence, then the ramp exactly
+  const std::size_t checked = 2000;
+  ASSERT_GE(raw->size(), lag + checked);
+  for (std::size_t i = 0; i < lag; ++i) {
+    ASSERT_EQ((*raw)[i], 0.0f) << "sample " << i;
+  }
+  for (std::size_t i = 0; i < checked; ++i) {
+    ASSERT_EQ((*raw)[lag + i], RampCaptureProxy::value(i)) << "sample " << i;
+  }
+  // Cancelled: the same number of chunks, so as long, apart from a fade out at the end
+  const double difference = std::fabs(static_cast<double>(raw->size()) -
+    static_cast<double>(cancelled->size()));
+  EXPECT_LE(difference, RATE * FADE_OUT_MS / 1000);
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

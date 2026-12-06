@@ -71,6 +71,7 @@ add_library(
     src/lib/HttpTemplateEngine.cpp
     src/lib/EchoReference.cpp
     src/lib/EchoCanceller.cpp
+    src/lib/ChunkRecorder.cpp
 )
 # Selects dllexport in visibility_control.hpp while building the library; users get dllimport
 target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
@@ -96,7 +97,9 @@ add_executable(audio2_play_node src/audio2_play_node.cpp)
 add_executable(audio2_capture_node src/audio2_capture_node.cpp)
 # Play and capture in one process, with echo cancellation
 add_executable(audio2_node src/audio2_node.cpp)
-foreach(node audio2_play_node audio2_capture_node audio2_node)
+# Records streams from topics to sound files
+add_executable(audio2_record_node src/audio2_record_node.cpp)
+foreach(node audio2_play_node audio2_capture_node audio2_node audio2_record_node)
   # The node classes, in src/nodes
   target_include_directories(${node} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 endforeach()
@@ -136,6 +139,14 @@ target_link_libraries(audio2_play_node
 )
 
 target_link_libraries(audio2_capture_node
+  PRIVATE
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
+)
+
+target_link_libraries(audio2_record_node
   PRIVATE
     ${PROJECT_NAME}
     ${SNDFILE_LIBRARIES}
@@ -230,6 +241,17 @@ if(BUILD_TESTING)
     test/test_echo_canceller.cpp
   )
   target_link_libraries(test_echo_cancel
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
+  )
+
+  # Recording of AudioChunk streams to sound files
+  ament_add_gtest(test_chunk_recorder
+    test/test_chunk_recorder.cpp
+  )
+  target_link_libraries(test_chunk_recorder
     ${PROJECT_NAME}
     ${SNDFILE_LIBRARIES}
     rclcpp::rclcpp
@@ -388,6 +410,13 @@ if(BUILD_TESTING)
     TIMEOUT 60
   )
 
+  # Integration test for audio2_record_node
+  add_launch_test(
+    test/integration/launch/test_audio2_record_node.launch.py
+    TARGET test_audio2_record_node_integration
+    TIMEOUT 60
+  )
+
   # Install integration test files
   install(
     DIRECTORY test/integration/
@@ -414,6 +443,7 @@ install(TARGETS
   audio2_play_node
   audio2_capture_node
   audio2_node
+  audio2_record_node
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

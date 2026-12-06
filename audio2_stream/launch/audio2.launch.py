@@ -2,7 +2,8 @@
 Launch audio2_node: playback and capture in one process, with echo cancellation.
 
 The microphone audio is published without the sound this node plays (text-to-speech, sound
-files, streamed audio), so speakers can be used near the microphone.
+files, streamed audio), so speakers can be used near the microphone. With record:=true, an
+audio2_record_node also saves it, and the audio before echo cancellation, to files.
 """
 
 import tempfile
@@ -39,6 +40,10 @@ ARGUMENTS = [
      float, 'audio2_capture_node', 'echo_delay_ms'),
     ('noise_suppress', 'false', 'Also suppress stationary noise in the captured audio',
      bool, 'audio2_capture_node', 'noise_suppress'),
+    ('raw_audio_topic', '',
+     'Topic for the captured audio before echo cancellation, empty for none (raw_audio_chunks '
+     'when record is true)',
+     str, 'audio2_capture_node', 'raw_audio_topic'),
     ('log_frames', 'false', 'Log every audio chunk of both nodes',
      bool, None, 'log_frames'),
 ]
@@ -51,6 +56,15 @@ def to_type(value, value_type):
     return value_type(value)
 
 
+# Arguments for recording, which go to an audio2_record_node rather than to audio2_node
+RECORD_ARGUMENTS = [
+    ('record', 'false',
+     'Also record the captured audio, and the audio before echo cancellation, to files'),
+    ('record_pattern', 'audio2_recordings/{time}_{description}.wav',
+     'File name pattern for recordings (see audio2_record_node)'),
+]
+
+
 def make_node(context):
     """Start audio2_node with a parameter file giving each node its own parameters."""
     parameters = {'audio2_play_node': {}, 'audio2_capture_node': {}}
@@ -58,16 +72,37 @@ def make_node(context):
         value = to_type(LaunchConfiguration(name).perform(context), value_type)
         for target in ([node] if node else parameters.keys()):
             parameters[target][parameter] = value
+    capture = parameters['audio2_capture_node']
+    record = to_type(LaunchConfiguration('record').perform(context), bool)
+    if record and capture['echo_cancel'] and not capture['raw_audio_topic']:
+        capture['raw_audio_topic'] = 'raw_audio_chunks'
     with tempfile.NamedTemporaryFile(
             mode='w', prefix='audio2_node_', suffix='.yaml', delete=False) as f:
         yaml.dump({node: {'ros__parameters': values} for node, values in parameters.items()}, f)
-    return [Node(
+    nodes = [Node(
         package='audio2_stream',
         executable='audio2_node',
         parameters=[f.name],
         output='screen',
         emulate_tty=True,
     )]
+    if record:
+        topics = [capture['audio_topic']]
+        if capture['echo_cancel'] and capture['raw_audio_topic']:
+            topics.append(capture['raw_audio_topic'])
+        nodes.append(Node(
+            package='audio2_stream',
+            executable='audio2_record_node',
+            name='audio2_record_node',
+            parameters=[{
+                'audio_topics': topics,
+                'file_pattern': LaunchConfiguration('record_pattern').perform(context),
+                'log_frames': parameters['audio2_play_node']['log_frames'],
+            }],
+            output='screen',
+            emulate_tty=True,
+        ))
+    return nodes
 
 
 def generate_launch_description():
@@ -75,5 +110,8 @@ def generate_launch_description():
     arguments = [
         DeclareLaunchArgument(name, default_value=default, description=description)
         for name, default, description, _, _, _ in ARGUMENTS
+    ] + [
+        DeclareLaunchArgument(name, default_value=default, description=description)
+        for name, default, description in RECORD_ARGUMENTS
     ]
     return LaunchDescription(arguments + [OpaqueFunction(function=make_node)])

@@ -319,9 +319,24 @@ public:
     const audio2_stream::EchoCanceller::Options & options,
     double delay_ms = 0.0);
 
+  // Also queue a copy of the captured audio, before echo cancellation, to raw_stream: a stream
+  // with no source, such as one with a MessageSink. With echo cancellation the copy is delayed
+  // as much as the cancelled audio, so the two stay aligned. raw_stream gets the end marker when
+  // capture stops, and must outlive this source's thread. Call before the stream starts.
+  void set_raw_output(AudioStream * raw_stream) {raw_stream_ = raw_stream;}
+  // Whether set_echo_canceller() has set a canceller
+  bool echo_cancelling() const {return echo_canceller_ != nullptr;}
+
 private:
   // Cancel the echo in frames frames just read from the device, in place
   void cancel_echo(AudioStream * audio_stream, float * data, std::size_t frames);
+  // Queue a copy of frames frames just read from the device to raw_stream_
+  void push_raw(AudioStream * audio_stream, const float * data, std::size_t frames);
+
+  AudioStream * raw_stream_ = nullptr;
+  // Captured audio not yet queued to raw_stream_, delaying it to match the echo canceller
+  std::vector<float> raw_delay_;
+  bool raw_delay_primed_ = false;
 
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
   std::unique_ptr<audio2_stream::EchoCanceller> echo_canceller_;

@@ -20,6 +20,7 @@ set(msg_files
   "msg/PlayFile.msg"
   "msg/TtsProvider.msg"
   "msg/TtsRequest.msg"
+  "msg/RecordFile.msg"
 )
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

@@ -435,6 +435,10 @@ void DeviceSource::run(AudioStream * audio_stream)
       break;
     }
     audio_data.resize(read_result * sample_size_from_sfg_format(SFG_RW_FORMAT));
+    if (raw_stream_ && read_result > 0) {
+      push_raw(audio_stream, reinterpret_cast<const float *>(audio_data.data()),
+        static_cast<std::size_t>(read_result / audio_stream->channels_));
+    }
     if (echo_canceller_ && read_result > 0) {
       cancel_echo(audio_stream, reinterpret_cast<float *>(audio_data.data()),
         static_cast<std::size_t>(read_result / audio_stream->channels_));
@@ -453,6 +457,9 @@ void DeviceSource::run(AudioStream * audio_stream)
     audio_stream->data_available_.notify_one();
   }
 
+  if (raw_stream_) {
+    raw_stream_->push_empty_to_queue();
+  }
   close();
   RCLCPP_DEBUG(alog::stream(), "DeviceSource of <%s> finished",
     audio_stream->description_.c_str());
@@ -518,6 +525,32 @@ void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::si
   echo_reference_buffer_.resize(frames);
   echo_reference_->read(start, echo_reference_buffer_.data(), frames);
   echo_canceller_->process(data, echo_reference_buffer_.data(), frames);
+}
+
+void DeviceSource::push_raw(AudioStream * audio_stream, const float * data, std::size_t frames)
+{
+  const std::size_t channels = static_cast<std::size_t>(audio_stream->channels_);
+  const std::size_t samples = frames * channels;
+  std::vector<uint8_t> chunk(samples * sizeof(float));
+  if (echo_canceller_) {
+    // The canceller returns audio one processing frame late; delay the copy as much
+    if (!raw_delay_primed_) {
+      raw_delay_.assign(echo_canceller_->frame_size() * channels, 0.0f);
+      raw_delay_primed_ = true;
+    }
+    raw_delay_.insert(raw_delay_.end(), data, data + samples);
+    std::memcpy(chunk.data(), raw_delay_.data(), chunk.size());
+    raw_delay_.erase(raw_delay_.begin(), raw_delay_.begin() + samples);
+  } else {
+    std::memcpy(chunk.data(), data, chunk.size());
+  }
+  if (!raw_stream_->queue_.push(chunk)) {
+    RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
+      "Audio queue is full, dropping raw captured audio of <%s>",
+      audio_stream->description_.c_str());
+  }
+  raw_stream_->data_available_.store(true);
+  raw_stream_->data_available_.notify_one();
 }
 
 std::optional<std::string> SndFileSource::open()

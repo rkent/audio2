@@ -33,6 +33,7 @@ The capture node's echo cancellation parameters:
 | `echo_tail_ms` | integer | `200` | Length of the echo to cancel, in milliseconds: the room's reverberation plus any error in the reference's timing. Longer adapts more slowly and uses more CPU |
 | `echo_delay_ms` | double | `0.0` | How much later than its timestamp the reference is heard, beyond the device's reported delay. A positive value frees filter length when audio is stamped early. It must not exceed the real delay, or the echo cannot be cancelled. Use a negative value if the reference arrives late |
 | `noise_suppress` | bool | `false` | Also suppress stationary noise (fans, hum) |
+| `raw_audio_topic` | string | `""` | Also publish the microphone before echo cancellation on this topic, empty for none. It is delayed as much as the cancelled audio (10 ms), so the two stay aligned sample for sample |
 
 ## Launch
 
@@ -50,7 +51,20 @@ ros2 launch audio2_stream audio2.launch.py capture_device:=plughw:CARD=PCH,DEV=0
 | `samplerate` | `48000` | Capture sample rate, also the echo canceller's rate |
 | `audio_topic` | `captured_audio_chunks` | Topic for the captured audio |
 | `echo_cancel`, `echo_tail_ms`, `echo_delay_ms`, `noise_suppress` | see above | Echo cancellation |
+| `raw_audio_topic` | empty | Topic for the microphone before echo cancellation; `raw_audio_chunks` when `record` is true |
 | `log_frames` | `false` | Log every audio chunk of both nodes |
+| `record` | `false` | Also start an [`audio2_record_node`](audio2_record_node.md) recording the captured audio and the audio before echo cancellation |
+| `record_pattern` | `audio2_recordings/{time}_{description}.wav` | File name pattern for `record` |
+
+## Recording
+
+To hear what echo cancellation does, record a take with and without it at once:
+
+```bash
+ros2 launch audio2_stream audio2.launch.py record:=true
+```
+
+Play or speak something, then press Ctrl-C. `audio2_recordings/` (in the directory you launched from) then has two files of the same length, one from each topic. The raw file's name includes `before_echo_cancellation`.
 
 ## Notes
 

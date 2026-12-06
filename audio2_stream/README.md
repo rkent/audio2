@@ -12,6 +12,7 @@ others).
 | [`audio2_play_node`](doc/Nodes/audio2_play_node.md) | Plays sound files, text-to-speech requests and streamed audio on an audio device |
 | [`audio2_capture_node`](doc/Nodes/audio2_capture_node.md) | Captures audio from a device and publishes it as a stream |
 | [`audio2_play_remote_node`](doc/Nodes/audio2_play_remote_node.md) | Streams a sound file over a topic, for another node to play |
+| [`audio2_record_node`](doc/Nodes/audio2_record_node.md) | Records streamed audio, such as a microphone, to sound files |
 | [`audio2_node`](doc/Nodes/audio2_node.md) | The play and capture nodes in one process, with the sound it plays cancelled from the captured audio (echo cancellation) |
 
 ## Building
@@ -100,6 +101,20 @@ ros2 launch audio2_stream audio2.launch.py capture_device:=default
 
 See [doc/Nodes/audio2_node.md](doc/Nodes/audio2_node.md).
 
+## Recording
+
+`audio2_record_node` saves streamed audio to files, one per stream: by default, everything on
+`captured_audio_chunks` (the microphone of `audio2_node`), in `audio2_recordings/`:
+
+```bash
+ros2 run audio2_stream audio2_record_node
+# Or the microphone of audio2_capture_node, as FLAC
+ros2 launch audio2_stream audio2_record.launch.py audio_topics:=audio_stream_chunks \
+  file_pattern:='audio2_recordings/{time}.flac'
+```
+
+See [doc/Nodes/audio2_record_node.md](doc/Nodes/audio2_record_node.md).
+
 ## Logging
 
 By default the nodes log at info level: startup, each request, and each time a stream opens the
@@ -113,7 +128,8 @@ audio device. The library's loggers are named under `audio2_stream`:
 | `audio2_stream.tts` | Text-to-speech engines, templates (`.registry`) and workers (`.worker.<name>`) |
 | `audio2_stream.frames` | Every audio chunk, at debug level |
 
-The nodes' own loggers are `audio2_play`, `audio2_capture`, `audio2_play_remote` and `audio2_node`.
+The nodes' own loggers are `audio2_play`, `audio2_capture`, `audio2_play_remote`, `audio2_record`
+and `audio2_node`.
 
 To see the library's debug detail, without the per-chunk lines:
 
