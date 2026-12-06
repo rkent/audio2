@@ -35,7 +35,8 @@ void copy_stdin_to_stdout()
   while ((count = read_fd(0, buffer.data(), static_cast<unsigned>(buffer.size()))) > 0) {
     int offset = 0;
     while (offset < count) {
-      const int written = write_fd(1, buffer.data() + offset, static_cast<unsigned>(count - offset));
+      const int written = write_fd(1, buffer.data() + offset,
+          static_cast<unsigned>(count - offset));
       if (written <= 0) {
         return;
       }
