@@ -291,11 +291,11 @@ TEST(ChunkRecorder, FormatChangeStartsNewFile)
   EXPECT_EQ(second.channels, 1);
 }
 
-TEST(ChunkRecorder, SplitsAtMaxSeconds)
+TEST(ChunkRecorder, SplitsAtSplitSeconds)
 {
   TempDir dir;
   auto options = options_for(dir, "part-{n}.wav");
-  options.max_seconds = 0.025;  // 1200 frames at 48000 Hz
+  options.split_seconds = 0.025;  // 1200 frames at 48000 Hz
   ChunkRecorder recorder(options);
   const auto now = Clock::now();
   for (uint32_t seq = 1; seq <= 5; ++seq) {  // 2400 frames
@@ -342,4 +342,37 @@ TEST(ChunkRecorder, OpusRefusesOtherRates)
   EXPECT_NE(error->find("44100 Hz"), std::string::npos) << *error;
   recorder.stop();
   EXPECT_TRUE(dir.files().empty());
+}
+
+TEST(ChunkRecorder, StopsAtMaxSecondsOverAllFiles)
+{
+  TempDir dir;
+  auto options = options_for(dir, "part-{n}.wav");
+  options.split_seconds = 0.0125;  // 600 frames at 48000 Hz
+  options.max_seconds = 0.025;     // 1200 frames: two files
+  ChunkRecorder recorder(options);
+  std::vector<ChunkRecorder::FileEvent> closed;
+  recorder.on_closed = [&closed](const ChunkRecorder::FileEvent & event) {
+      closed.push_back(event);
+    };
+  const auto now = Clock::now();
+  for (uint32_t seq = 1; seq <= 5; ++seq) {  // 2400 frames
+    EXPECT_FALSE(recorder.feed(make_chunk(1, seq, 48000, 1, (seq - 1) * FRAMES), now));
+  }
+  // The rest of the stream, even in a new format, is ignored, and its end is quiet
+  EXPECT_FALSE(recorder.feed(make_chunk(1, 6, 16000, 1), now));
+  recorder.feed(make_eos(1), now);
+  // A new stream is recorded from the start
+  recorder.feed(make_chunk(2, 1, 48000, 1), now);
+  recorder.stop();
+
+  ASSERT_EQ(closed.size(), 3u);
+  EXPECT_FALSE(closed[0].reached_max);
+  EXPECT_TRUE(closed[1].reached_max);
+  EXPECT_FALSE(closed[2].reached_max);
+  EXPECT_EQ(read_file(dir.file("part-1.wav")).samples.size(), 600u);
+  auto second = read_file(dir.file("part-2.wav"));
+  ASSERT_EQ(second.samples.size(), 600u);
+  EXPECT_EQ(second.samples[0], signal(600));
+  EXPECT_EQ(dir.files().size(), 3u);
 }

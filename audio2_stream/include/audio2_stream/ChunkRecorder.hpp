@@ -80,8 +80,11 @@ public:
   {
     // File name pattern; see expand_record_pattern()
     std::string pattern = "audio2_recordings/{time}_{description}.wav";
-    // Longest file, in seconds; a longer stream continues in a new file. 0 for no limit.
+    // Most audio recorded from one stream, in seconds, over all its files. The rest of a longer
+    // stream is not recorded. 0 for no limit.
     double max_seconds = 0.0;
+    // Longest file, in seconds; a longer stream continues in a new file. 0 for no limit.
+    double split_seconds = 0.0;
     // A stream with no chunk for this long is closed, as if it had ended
     double idle_timeout_s = 2.0;
   };
@@ -95,6 +98,8 @@ public:
     int channels = 0;
     // Frames written, when closed
     int64_t frames = 0;
+    // Closed because the stream reached max_seconds; the rest of it is not recorded
+    bool reached_max = false;
   };
 
   // Throws std::invalid_argument if the pattern's extension is not a supported format
@@ -132,6 +137,10 @@ private:
     uint32_t last_sequence = 0;
     std::size_t chunk_frames = 0;
     Clock::time_point last_chunk;
+    // Frames written over all the stream's files
+    int64_t total_frames = 0;
+    // Reached max_seconds: the rest of the stream is ignored
+    bool finished = false;
   };
   using UuidKey = std::array<uint8_t, 16>;
 

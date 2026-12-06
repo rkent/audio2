@@ -210,6 +210,11 @@ std::optional<std::string> ChunkRecorder::feed(
     }
     return std::nullopt;
   }
+  if (found != streams_.end() && found->second.finished) {
+    // Past max_seconds: ignore the rest, but keep it from looking like a new stream
+    found->second.last_chunk = now;
+    return std::nullopt;
+  }
 
   DecodedAudio audio;
   if (auto err = decode_chunk_audio(chunk.data, audio)) {
@@ -362,15 +367,19 @@ std::optional<std::string> ChunkRecorder::write(
   std::size_t frames)
 {
   const int channels = stream.event.channels;
-  const int64_t max_frames = options_.max_seconds > 0.0 ?
-    static_cast<int64_t>(options_.max_seconds * stream.event.samplerate) : 0;
-  while (frames > 0) {
+  const auto to_frames = [&stream](double seconds) {
+      return seconds > 0.0 ?
+             std::max<int64_t>(1, static_cast<int64_t>(seconds * stream.event.samplerate)) : 0;
+    };
+  const int64_t max_frames = to_frames(options_.max_seconds);
+  const int64_t split_frames = to_frames(options_.split_seconds);
+  while (frames > 0 && !stream.finished) {
     if (!stream.file) {
       return "<" + stream.event.description + "> has no open file";
     }
     std::size_t count = frames;
-    if (max_frames > 0) {
-      if (stream.event.frames >= max_frames) {
+    if (split_frames > 0) {
+      if (stream.event.frames >= split_frames) {
         close_file(stream);
         ++stream.names.n;
         if (auto err = open_file(stream)) {
@@ -378,15 +387,25 @@ std::optional<std::string> ChunkRecorder::write(
         }
       }
       count = std::min<std::size_t>(count,
-          static_cast<std::size_t>(max_frames - stream.event.frames));
+          static_cast<std::size_t>(split_frames - stream.event.frames));
+    }
+    if (max_frames > 0) {
+      count = std::min<std::size_t>(count,
+          static_cast<std::size_t>(max_frames - stream.total_frames));
     }
     const sf_count_t written = stream.file.writef(samples, static_cast<sf_count_t>(count));
     if (written != static_cast<sf_count_t>(count)) {
       return "cannot write to " + stream.event.path + ": " + stream.file.strError();
     }
     stream.event.frames += written;
+    stream.total_frames += written;
     samples += count * channels;
     frames -= count;
+    if (max_frames > 0 && stream.total_frames >= max_frames) {
+      stream.event.reached_max = true;
+      close_file(stream);
+      stream.finished = true;
+    }
   }
   return std::nullopt;
 }

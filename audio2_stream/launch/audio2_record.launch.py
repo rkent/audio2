@@ -19,6 +19,7 @@ def make_node(context):
             'auto_record': LaunchConfiguration('auto_record').perform(context).lower() == 'true',
             'file_pattern': LaunchConfiguration('file_pattern').perform(context),
             'max_seconds': float(LaunchConfiguration('max_seconds').perform(context)),
+            'split_seconds': float(LaunchConfiguration('split_seconds').perform(context)),
         }],
         output='screen',
         emulate_tty=True,
@@ -45,6 +46,12 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'max_seconds',
             default_value='0.0',
-            description='Longest file in seconds, 0 for no limit'),
+            description='Most audio recorded from each stream in seconds, over all its files; '
+                        '0 for no limit'),
+        DeclareLaunchArgument(
+            'split_seconds',
+            default_value='0.0',
+            description='Longest file in seconds, a longer stream continuing in a new file; '
+                        '0 for no limit'),
     ]
     return LaunchDescription(arguments + [OpaqueFunction(function=make_node)])

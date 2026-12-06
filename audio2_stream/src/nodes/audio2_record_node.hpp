@@ -48,11 +48,17 @@ public:
     this->declare_parameter<std::string>("file_pattern",
       "audio2_recordings/{time}_{description}.wav", param_desc);
 
+    param_desc.description = "Longest recording of a stream, in seconds, over all its files";
+    param_desc.additional_constraints =
+      "The rest of a longer stream is not recorded. 0 for no limit.";
+    param_desc.read_only = true;
+    this->declare_parameter<double>("max_seconds", 0.0, param_desc);
+
     param_desc.description = "Longest recording file, in seconds";
     param_desc.additional_constraints =
       "A longer stream continues in a new file. 0 for no limit.";
     param_desc.read_only = true;
-    this->declare_parameter<double>("max_seconds", 0.0, param_desc);
+    this->declare_parameter<double>("split_seconds", 0.0, param_desc);
 
     log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
@@ -69,7 +75,7 @@ public:
       const auto topics = get_parameter("audio_topics").as_string_array();
       for (const auto & topic : topics) {
         start_recording(topic, get_parameter("file_pattern").as_string(),
-          get_parameter("max_seconds").as_double());
+          get_parameter("max_seconds").as_double(), get_parameter("split_seconds").as_double());
       }
     }
     RCLCPP_INFO(rcl_logger, "Audio2RecordNode initialized.");
@@ -83,7 +89,9 @@ public:
 
   // Start recording the streams on topic to files named by pattern. Returns false if the topic
   // is already being recorded or the pattern is not usable.
-  bool start_recording(const std::string & topic, const std::string & pattern, double max_seconds)
+  bool start_recording(
+    const std::string & topic, const std::string & pattern, double max_seconds,
+    double split_seconds)
   {
     if (recordings_.count(topic)) {
       RCLCPP_WARN(rcl_logger, "Already recording topic %s", topic.c_str());
@@ -92,6 +100,7 @@ public:
     audio2_stream::ChunkRecorder::Options options;
     options.pattern = pattern;
     options.max_seconds = max_seconds;
+    options.split_seconds = split_seconds;
     std::unique_ptr<audio2_stream::ChunkRecorder> recorder;
     try {
       recorder = std::make_unique<audio2_stream::ChunkRecorder>(options);
@@ -104,8 +113,10 @@ public:
           event.description.c_str(), event.path.c_str(), event.samplerate, event.channels);
       };
     recorder->on_closed = [](const audio2_stream::ChunkRecorder::FileEvent & event) {
-        RCLCPP_INFO(rcl_logger, "Closed %s: %.2f s", event.path.c_str(),
-          event.samplerate > 0 ? static_cast<double>(event.frames) / event.samplerate : 0.0);
+        RCLCPP_INFO(rcl_logger, "Closed %s: %.2f s%s", event.path.c_str(),
+          event.samplerate > 0 ? static_cast<double>(event.frames) / event.samplerate : 0.0,
+          event.reached_max ? " (max_seconds reached; the rest of the stream is not recorded)" :
+          "");
       };
     Recording recording;
     recording.recorder = std::move(recorder);
@@ -155,7 +166,9 @@ public:
         start_recording(topic,
           msg.path.empty() ? get_parameter("file_pattern").as_string() : msg.path,
           msg.max_seconds > 0.0f ? static_cast<double>(msg.max_seconds) :
-          get_parameter("max_seconds").as_double());
+          get_parameter("max_seconds").as_double(),
+          msg.split_seconds > 0.0f ? static_cast<double>(msg.split_seconds) :
+          get_parameter("split_seconds").as_double());
         break;
       case RecordFile::RECORD_STOP:
         stop_recording(topic);
