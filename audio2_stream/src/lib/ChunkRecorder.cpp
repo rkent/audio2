@@ -125,6 +125,12 @@ std::optional<int> record_format_for_path(const std::string & path)
   if (ext == ".ogg") {
     return SF_FORMAT_OGG | SF_FORMAT_VORBIS;
   }
+  if (ext == ".opus") {
+    return SF_FORMAT_OGG | SF_FORMAT_OPUS;
+  }
+  if (ext == ".mp3") {
+    return SF_FORMAT_MPEG | SF_FORMAT_MPEG_LAYER_III;
+  }
   return std::nullopt;
 }
 
@@ -180,7 +186,7 @@ ChunkRecorder::ChunkRecorder(Options options)
   auto format = record_format_for_path(options_.pattern);
   if (!format) {
     throw std::invalid_argument("Cannot record to <" + options_.pattern +
-            ">: the file name must end in .wav, .flac or .ogg");
+            ">: the file name must end in .wav, .flac, .ogg, .opus or .mp3");
   }
   sf_format_ = *format;
 }
@@ -300,6 +306,14 @@ std::optional<std::string> ChunkRecorder::open_file(Stream & stream)
     std::error_code ec;
     if (!fs::exists(path, ec)) {
       break;
+    }
+  }
+  // Opus takes only these rates, and libsndfile's error would not say so
+  if ((sf_format_ & SF_FORMAT_SUBMASK) == SF_FORMAT_OPUS) {
+    const int rate = stream.event.samplerate;
+    if (rate != 8000 && rate != 12000 && rate != 16000 && rate != 24000 && rate != 48000) {
+      return "cannot record to " + path + ": Opus needs a sample rate of 8, 12, 16, 24 or 48 "
+             "kHz, not " + std::to_string(rate) + " Hz";
     }
   }
   const fs::path parent = fs::path(path).parent_path();

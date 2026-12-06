@@ -159,8 +159,11 @@ TEST(RecordPattern, FormatFromExtension)
   EXPECT_EQ(audio2_stream::record_format_for_path("a.wav"), SF_FORMAT_WAV | SF_FORMAT_FLOAT);
   EXPECT_EQ(audio2_stream::record_format_for_path("a.FLAC"), SF_FORMAT_FLAC | SF_FORMAT_PCM_16);
   EXPECT_EQ(audio2_stream::record_format_for_path("a.ogg"), SF_FORMAT_OGG | SF_FORMAT_VORBIS);
-  EXPECT_FALSE(audio2_stream::record_format_for_path("a.mp3").has_value());
-  EXPECT_THROW(ChunkRecorder(ChunkRecorder::Options{"a.mp3", 0.0, 2.0}), std::invalid_argument);
+  EXPECT_EQ(audio2_stream::record_format_for_path("a.opus"), SF_FORMAT_OGG | SF_FORMAT_OPUS);
+  EXPECT_EQ(audio2_stream::record_format_for_path("a.mp3"),
+    SF_FORMAT_MPEG | SF_FORMAT_MPEG_LAYER_III);
+  EXPECT_FALSE(audio2_stream::record_format_for_path("a.aac").has_value());
+  EXPECT_THROW(ChunkRecorder(ChunkRecorder::Options{"a.aac", 0.0, 2.0}), std::invalid_argument);
 }
 
 TEST(ChunkRecorder, RecordsStreamToWav)
@@ -308,11 +311,11 @@ TEST(ChunkRecorder, SplitsAtMaxSeconds)
   EXPECT_EQ(second.samples[0], signal(1200));
 }
 
-TEST(ChunkRecorder, WritesFlacAndOgg)
+TEST(ChunkRecorder, WritesCompressedFormats)
 {
   TempDir dir;
   const auto now = Clock::now();
-  for (const std::string name : {"a.flac", "a.ogg"}) {
+  for (const std::string name : {"a.flac", "a.ogg", "a.opus", "a.mp3"}) {
     ChunkRecorder recorder(options_for(dir, name));
     for (uint32_t seq = 1; seq <= 10; ++seq) {
       recorder.feed(make_chunk(1, seq, 48000, 1, (seq - 1) * FRAMES), now);
@@ -328,4 +331,15 @@ TEST(ChunkRecorder, WritesFlacAndOgg)
       }
     }
   }
+}
+
+TEST(ChunkRecorder, OpusRefusesOtherRates)
+{
+  TempDir dir;
+  ChunkRecorder recorder(options_for(dir, "a.opus"));
+  auto error = recorder.feed(make_chunk(1, 1, 44100, 1, 0), Clock::now());
+  ASSERT_TRUE(error.has_value());
+  EXPECT_NE(error->find("44100 Hz"), std::string::npos) << *error;
+  recorder.stop();
+  EXPECT_TRUE(dir.files().empty());
 }

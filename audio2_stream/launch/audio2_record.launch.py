@@ -41,7 +41,7 @@ def generate_launch_description():
             'file_pattern',
             default_value='audio2_recordings/{time}_{description}.wav',
             description='File name pattern; placeholders {time}, {description}, {uuid}, {n}; '
-                        'the extension (.wav, .flac, .ogg) chooses the format'),
+                        'the extension (.wav, .flac, .ogg, .opus, .mp3) chooses the format'),
         DeclareLaunchArgument(
             'max_seconds',
             default_value='0.0',

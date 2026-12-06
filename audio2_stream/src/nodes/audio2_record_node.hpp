@@ -42,8 +42,8 @@ public:
 
     param_desc.description = "File name pattern for recordings";
     param_desc.additional_constraints =
-      "Placeholders {time}, {description}, {uuid}, {n}. Ends in .wav, .flac or .ogg, which "
-      "chooses the format. Directories are created; a leading ~/ is the home directory.";
+      "Placeholders {time}, {description}, {uuid}, {n}. Ends in .wav, .flac, .ogg, .opus or "
+      ".mp3, which chooses the format. Directories are created; a leading ~/ is the home directory.";
     param_desc.read_only = true;
     this->declare_parameter<std::string>("file_pattern",
       "audio2_recordings/{time}_{description}.wav", param_desc);

@@ -46,8 +46,8 @@ std::optional<std::string> encode_chunk_audio(
   const float * samples, std::size_t frames, int channels, int samplerate, int sf_format,
   std::vector<uint8_t> & out);
 
-// The libsndfile format for a file name's extension: .wav (float samples), .flac (16 bit) or
-// .ogg (Vorbis); nullopt for any other
+// The libsndfile format for a file name's extension: .wav (float samples), .flac (16 bit),
+// .ogg (Vorbis), .opus (Ogg Opus) or .mp3; nullopt for any other
 AUDIO2_STREAM_PUBLIC
 std::optional<int> record_format_for_path(const std::string & path);
 
