@@ -60,20 +60,42 @@ private:
   std::vector<int64_t> stamps_;
 };
 
-// Keeps consecutive chunks of audio contiguous in the reference timeline. A chunk's measured
-// time jitters (thread scheduling, device delay readings); consecutive chunks are placed one
-// after the other unless the measured time moves further than tolerance from that, as after a
-// gap or an underrun.
+// Places consecutive chunks of a stream's audio in the reference timeline. A stream's audio is
+// continuous, but the measured time of each chunk is not: it jitters with thread scheduling, and
+// the device's delay readings can be off by tens of milliseconds for a second at a time. Moving
+// the reference with those readings would undo what the echo canceller has learned, so chunks are
+// placed one after another, and the measured times only steer that slowly:
+//  - the offset of measured from placed times is averaged over SMOOTHING_S seconds;
+//  - while that average is more than DEADBAND_MS off, the placement moves by one sample per
+//    chunk toward it, following clock drift between the device and the system clock (up to 100
+//    samples a second with 10 ms chunks) too gradually for the canceller to be disturbed;
+//  - a measured time JUMP_MS or more off is a real break (an underrun, a stalled device), and
+//    placement restarts there.
 class AUDIO2_STREAM_PUBLIC EchoReferenceCursor
 {
 public:
-  // Index at which to place a chunk of frames samples measured at target. Sets reanchored when
-  // the chunk does not follow on from the previous one.
-  int64_t place(int64_t target, std::size_t frames, int64_t tolerance, bool & reanchored);
-  void reset() {next_.reset();}
+  static constexpr int JUMP_MS = 100;
+  static constexpr double SMOOTHING_S = 5.0;
+  static constexpr int DEADBAND_MS = 5;
+
+  // Index at which to place a chunk of frames samples (at samplerate) measured at target. Sets
+  // reanchored when the chunk does not follow on from the previous one.
+  int64_t place(int64_t target, std::size_t frames, int samplerate, bool & reanchored);
+  void reset()
+  {
+    next_.reset();
+    offset_ = 0.0;
+    jump_ = 0;
+  }
+  // After a placement that set reanchored: how far, in samples, the measured time was from
+  // where the chunk would have followed on; 0 for the first placement
+  int64_t last_jump() const {return jump_;}
 
 private:
   std::optional<int64_t> next_;
+  int64_t jump_ = 0;
+  // Average of measured minus placed position, in samples
+  double offset_ = 0.0;
 };
 
 // One playback stream's input to an EchoReference: downmixes the stream's audio to mono and
@@ -91,9 +113,6 @@ public:
   void add(
     const float * interleaved, std::size_t frames, int channels, int samplerate,
     EchoReference::Clock::time_point play_time);
-
-  // Chunks this far (in milliseconds) from where the previous chunk ended start a new run
-  static constexpr int REANCHOR_MS = 20;
 
 private:
   std::shared_ptr<EchoReference> reference_;

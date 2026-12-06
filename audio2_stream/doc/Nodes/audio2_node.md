@@ -75,6 +75,8 @@ Echo cancellation removes little if either of these is wrong:
 - **The microphone clips.** Clipped echo is no longer a copy of what was played, which is what the canceller models. The capture node warns when more than 0.1% of samples are at full scale. Lower the capture gain (see the `alsa_gain` package) or the speaker volume until the raw recording peaks well below full scale, at most about −6 dBFS.
 - **The reference's timing.** The echo must appear in the microphone between 0 and `echo_tail_ms` after the reference. Compare the raw and reference recordings, which are aligned: cross-correlate them, and find the lag of the peak. If the echo comes before the reference (a negative lag), set `echo_delay_ms` to that negative amount, less a few milliseconds. If it comes later than `echo_tail_ms`, set `echo_delay_ms` to most of the lag, or raise `echo_tail_ms`.
 
+The reference follows the devices' reported delays slowly, averaged over a few seconds, so that a momentary error in one reading does not shift it. The canceller would have to re-adapt after any shift, and the echo would return for several seconds. Only a jump of 100 ms or more, such as after an underrun or overrun, moves the reference at once. It logs a warning ("timing ... jumped"). An occasional one is harmless. If they repeat, the device is dropping audio, and cancellation will suffer.
+
 ## Notes
 
 - Echo cancellation needs float playback and capture (the default `sample_format`, 14). With another format it is skipped, with a warning.

@@ -2,6 +2,8 @@
 
 #include <speex/speex_resampler.h>
 
+#include "audio2_stream/logging.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -82,12 +84,29 @@ void EchoReference::read(int64_t start, float * out, std::size_t frames)
 }
 
 int64_t EchoReferenceCursor::place(
-  int64_t target, std::size_t frames, int64_t tolerance,
+  int64_t target, std::size_t frames, int samplerate,
   bool & reanchored)
 {
-  reanchored = !next_ || std::llabs(target - *next_) > tolerance;
+  const int64_t jump = static_cast<int64_t>(samplerate) * JUMP_MS / 1000;
+  reanchored = !next_ || std::llabs(target - *next_) >= jump;
   if (reanchored) {
+    jump_ = next_ ? target - *next_ : 0;
     next_ = target;
+    offset_ = 0.0;
+  } else {
+    // Average the offset over SMOOTHING_S of audio
+    const double weight = std::min(1.0,
+        static_cast<double>(frames) / (SMOOTHING_S * samplerate));
+    offset_ += weight * (static_cast<double>(target - *next_) - offset_);
+    const double deadband = static_cast<double>(samplerate) * DEADBAND_MS / 1000.0;
+    if (offset_ > deadband) {
+      // Measured later than placed: skip a sample
+      *next_ += 1;
+      offset_ -= 1.0;
+    } else if (offset_ < -deadband) {
+      *next_ -= 1;
+      offset_ += 1.0;
+    }
   }
   const int64_t start = *next_;
   *next_ += static_cast<int64_t>(frames);
@@ -158,12 +177,18 @@ void EchoReferenceTap::add(
 
   // The resampler delays its output by latency samples; place it that much earlier
   const int64_t target = reference_->index_at(play_time) - latency;
-  const int64_t tolerance = static_cast<int64_t>(out_rate) * REANCHOR_MS / 1000;
   bool reanchored = false;
-  int64_t start = cursor_.place(target, out_frames, tolerance, reanchored);
+  int64_t start = cursor_.place(target, out_frames, out_rate, reanchored);
   if (reanchored && resampler_ && samplerate != out_rate) {
     // A new run: its audio does not continue from what the resampler holds
     speex_resampler_reset_mem(resampler_);
+  }
+  if (reanchored && cursor_.last_jump() != 0) {
+    // At most one every few seconds, since a device in trouble can cause many
+    static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
+    RCLCPP_WARN_THROTTLE(logging::stream(), throttle_clock, 5000,
+      "Played audio's timing jumped by %.1f ms (an underrun?); echo cancellation will re-adapt",
+      1000.0 * static_cast<double>(cursor_.last_jump()) / out_rate);
   }
   reference_->add(start, out, out_frames);
 }

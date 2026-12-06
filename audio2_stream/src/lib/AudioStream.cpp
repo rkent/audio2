@@ -28,6 +28,9 @@ constexpr float CLIP_LEVEL = 0.999f;
 // Warn when more than this fraction of a second's samples are clipped
 constexpr double CLIP_WARN_FRACTION = 0.001;
 constexpr int CLIP_WARN_THROTTLE_MS = 5000;
+// At most one warning this often about jumps in captured audio's timing, which can come in
+// bursts (such as while a device hands over audio buffered before capture started)
+constexpr int JUMP_WARN_THROTTLE_MS = 5000;
 
 }  // namespace
 
@@ -520,14 +523,14 @@ void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::si
   const auto capture_time = std::chrono::steady_clock::now() -
     std::chrono::duration_cast<std::chrono::steady_clock::duration>(
     std::chrono::duration<double>(seconds_ago));
-  const int64_t tolerance = static_cast<int64_t>(options.samplerate) *
-    audio2_stream::EchoReferenceTap::REANCHOR_MS / 1000;
   bool reanchored = false;
   const int64_t start = echo_cursor_.place(echo_reference_->index_at(capture_time), frames,
-      tolerance, reanchored);
-  if (reanchored) {
-    RCLCPP_DEBUG(alog::stream(), "Echo reference for <%s> realigned at sample %lld",
-      audio_stream->description_.c_str(), static_cast<long long>(start));
+      options.samplerate, reanchored);
+  if (reanchored && echo_cursor_.last_jump() != 0) {
+    RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), JUMP_WARN_THROTTLE_MS,
+      "Captured audio's timing for <%s> jumped by %.1f ms (an overrun?); echo cancellation will "
+      "re-adapt", audio_stream->description_.c_str(),
+      1000.0 * static_cast<double>(echo_cursor_.last_jump()) / options.samplerate);
   }
   echo_reference_buffer_.resize(frames);
   echo_reference_->read(start, echo_reference_buffer_.data(), frames);

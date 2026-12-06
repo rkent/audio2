@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <random>
 #include <vector>
 
 #include "audio2_stream/EchoReference.hpp"
@@ -77,18 +78,74 @@ TEST(EchoReference, IndexFollowsTime)
   EXPECT_NEAR(reference.index_at(t + seconds(0.5)) - reference.index_at(t), 24000, 1);
 }
 
-TEST(EchoReferenceCursor, KeepsChunksContiguousWithinTolerance)
+TEST(EchoReferenceCursor, FollowsOnAndReanchorsOnlyOnJumps)
 {
   EchoReferenceCursor cursor;
   bool reanchored = false;
-  EXPECT_EQ(cursor.place(1000, 100, 20, reanchored), 1000);
+  EXPECT_EQ(cursor.place(1000, 480, 48000, reanchored), 1000);
   EXPECT_TRUE(reanchored);
-  // Measured 10 samples late: still follows on
-  EXPECT_EQ(cursor.place(1110, 100, 20, reanchored), 1100);
+  EXPECT_EQ(cursor.last_jump(), 0);
+  // Measured 30 ms late: still follows on
+  EXPECT_EQ(cursor.place(1480 + 1440, 480, 48000, reanchored), 1480);
   EXPECT_FALSE(reanchored);
-  // Far off: a new run
-  EXPECT_EQ(cursor.place(5000, 100, 20, reanchored), 5000);
+  // 125 ms off: a real break
+  EXPECT_EQ(cursor.place(1960 + 6000, 480, 48000, reanchored), 1960 + 6000);
   EXPECT_TRUE(reanchored);
+  EXPECT_EQ(cursor.last_jump(), 6000);
+}
+
+namespace
+{
+constexpr int RATE = 48000;
+constexpr int CHUNK = 480;  // 10 ms
+}  // namespace
+
+// Jitter, and a delay reading off by 22 ms for a second (as seen with PipeWire), must not move
+// the placement at all: moving it would undo what the echo canceller has learned
+TEST(EchoReferenceCursor, IgnoresJitterAndExcursions)
+{
+  EchoReferenceCursor cursor;
+  std::mt19937 rng(1);
+  std::uniform_int_distribution<int> jitter(-RATE * 5 / 1000, RATE * 5 / 1000);
+  const int64_t base = 100000;
+  int64_t first = 0;
+  for (int i = 0; i < 3000; ++i) {  // 30 s
+    int64_t measured = base + static_cast<int64_t>(i) * CHUNK + jitter(rng);
+    if (i >= 500 && i < 600) {  // 5 to 6 s
+      measured += RATE * 22 / 1000;
+    }
+    bool reanchored = false;
+    const int64_t start = cursor.place(measured, CHUNK, RATE, reanchored);
+    if (i == 0) {
+      first = start;  // Anchored at the first chunk's measured time, jitter and all
+    }
+    ASSERT_EQ(start, first + static_cast<int64_t>(i) * CHUNK) << "chunk " << i;
+    ASSERT_EQ(reanchored, i == 0) << "chunk " << i;
+  }
+}
+
+// Clock drift between the device and the system clock is followed one sample at a time
+TEST(EchoReferenceCursor, FollowsDriftGradually)
+{
+  EchoReferenceCursor cursor;
+  const double drift = 500e-6;
+  int64_t previous = 0;
+  int64_t start = 0;
+  int64_t measured = 0;
+  for (int i = 0; i < 12000; ++i) {  // 2 minutes
+    measured = static_cast<int64_t>(static_cast<double>(i) * CHUNK * (1.0 + drift));
+    bool reanchored = false;
+    start = cursor.place(measured, CHUNK, RATE, reanchored);
+    ASSERT_EQ(reanchored, i == 0) << "chunk " << i;
+    if (i > 0) {
+      const int64_t step = start - previous;
+      ASSERT_TRUE(step == CHUNK || step == CHUNK + 1) << "chunk " << i << " step " << step;
+    }
+    previous = start;
+  }
+  // 60 ms of drift, followed to within the deadband (and the averaging's lag)
+  EXPECT_NEAR(static_cast<double>(start), static_cast<double>(measured),
+    RATE * (EchoReferenceCursor::DEADBAND_MS + 4) / 1000.0);
 }
 
 TEST(EchoReferenceTap, DownmixesAtPlayTime)
@@ -128,13 +185,14 @@ TEST(EchoReferenceTap, GapStartsNewRun)
   const auto t0 = Clock::now() + seconds(0.1);
   std::vector<float> ones(10, 1.0f);
   tap.add(ones.data(), 10, 1, 1000, t0);
-  tap.add(ones.data(), 10, 1, 1000, t0 + seconds(0.1));
+  // A 300 ms gap: longer than EchoReferenceCursor::JUMP_MS
+  tap.add(ones.data(), 10, 1, 1000, t0 + seconds(0.3));
   const int64_t start = reference->index_at(t0);
-  auto out = read_back(*reference, start, 110);
+  auto out = read_back(*reference, start, 310);
   EXPECT_FLOAT_EQ(out[15], 0.0f);
-  const int64_t second = reference->index_at(t0 + seconds(0.1)) - start;
-  ASSERT_GE(second, 95);
-  ASSERT_LE(second, 100);
+  const int64_t second = reference->index_at(t0 + seconds(0.3)) - start;
+  ASSERT_GE(second, 295);
+  ASSERT_LE(second, 300);
   EXPECT_FLOAT_EQ(out[second], 1.0f);
 }
 
