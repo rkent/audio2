@@ -8,6 +8,8 @@
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/TtsEngineRegistry.hpp"
+#include "audio2_stream/EchoCanceller.hpp"
+#include "audio2_stream/EchoReference.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 #include <atomic>
 #include <chrono>
@@ -279,12 +281,20 @@ public:
 
   void run(AudioStream * audio_stream) override;
 
+  // Also add the audio played to reference, for echo cancellation. Call before the stream
+  // starts.
+  void set_echo_reference(std::shared_ptr<audio2_stream::EchoReference> reference);
+
 private:
   // End the stream's sound with a fade instead of a step to silence. If stopped, the next
   // queued chunk is faded out; otherwise, or if none is queued, the last frame written is.
   void fade_out(AudioStream * audio_stream, bool stopped);
+  // Add samples samples just written to the device to the echo reference, if there is one
+  void tap_echo_reference(AudioStream * audio_stream, const void * data, int samples);
   // The last frame written to the device, for fade_out(); empty until a frame is written
   std::vector<float> last_frame_;
+  std::unique_ptr<audio2_stream::EchoReferenceTap> echo_tap_;
+  bool echo_format_warned_ = false;
 };
 
 class AUDIO2_STREAM_PUBLIC DeviceSource : public DeviceTerminal
@@ -298,6 +308,26 @@ public:
   {}
 
   void run(AudioStream * audio_stream) override;
+
+  // Remove the echo of reference (the audio this process plays) from the captured audio.
+  // options.samplerate must be the reference's samplerate, and the stream must capture at that
+  // rate with options.channels channels. delay_ms: how much later than its timestamp the
+  // reference is heard, beyond what the device reports (see doc/Nodes/audio2_node.md). Call
+  // before the stream starts. Returns an error message if the canceller cannot be made.
+  std::optional<std::string> set_echo_canceller(
+    std::shared_ptr<audio2_stream::EchoReference> reference,
+    const audio2_stream::EchoCanceller::Options & options,
+    double delay_ms = 0.0);
+
+private:
+  // Cancel the echo in frames frames just read from the device, in place
+  void cancel_echo(AudioStream * audio_stream, float * data, std::size_t frames);
+
+  std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
+  std::unique_ptr<audio2_stream::EchoCanceller> echo_canceller_;
+  audio2_stream::EchoReferenceCursor echo_cursor_;
+  double echo_delay_ms_ = 0.0;
+  std::vector<float> echo_reference_buffer_;
 };
 
 class AUDIO2_STREAM_PUBLIC MessageSink : public AudioTerminal

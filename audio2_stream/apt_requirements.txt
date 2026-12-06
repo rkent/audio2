@@ -2,3 +2,6 @@ libasound2-dev
 # aplay -L, to list ALSA devices; sndfile-info etc. for inspecting audio files
 alsa-utils
 sndfile-programs
+# Echo cancellation, noise suppression and resampling (SpeexDSP); no rosdep key exists for it
+libspeexdsp-dev
+pkg-config

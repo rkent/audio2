@@ -3,7 +3,7 @@
 <package format="3">
   <name>audio2_stream</name>
   <version>0.0.0</version>
-  <description>Nodes that play and capture audio on Linux (ALSA) and Windows (WASAPI): sound files, text-to-speech, and audio streamed between nodes over topics</description>
+  <description>Nodes that play and capture audio on Linux (ALSA) and Windows (WASAPI): sound files, text-to-speech, audio streamed between nodes over topics, and echo cancellation (SpeexDSP)</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>Apache-2.0</license>
 
@@ -19,6 +19,8 @@
   <depend>curl</depend>
   <depend>nlohmann-json-dev</depend>
   <depend>pluginlib</depend>
+  <!-- libspeexdsp-dev has no rosdep key; apt_requirements.txt installs it -->
+  <buildtool_depend>pkg-config</buildtool_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <test_depend>ament_lint_auto</test_depend>

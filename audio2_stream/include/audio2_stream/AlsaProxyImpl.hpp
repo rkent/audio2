@@ -69,6 +69,8 @@ public:
     return format_;
   }
 
+  long delay_frames() const override;
+
   snd_pcm_t * get_handle()
   {
     return alsa_dev_;

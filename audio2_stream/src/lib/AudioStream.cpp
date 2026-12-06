@@ -272,6 +272,8 @@ void DeviceSink::run(AudioStream * audio_stream)
       if (write_result < 0) {
         RCLCPP_ERROR(alog::stream(), "Error writing to audio device: %s",
           proxy_->get_error().c_str());
+      } else {
+        tap_echo_reference(audio_stream, audio_data.data(), write_result);
       }
       const std::size_t frame_bytes = audio_stream->channels_ * sizeof(float);
       if (sample_format_ == SampleFormat::Float && audio_data.size() >= frame_bytes) {
@@ -303,6 +305,7 @@ void DeviceSink::run(AudioStream * audio_stream)
         proxy_->get_error().c_str());
       break;
     }
+    tap_echo_reference(audio_stream, silence_buffer.data(), written);
     silence_frames -= written / audio_stream->channels_;
   }
 
@@ -350,11 +353,50 @@ void DeviceSink::fade_out(AudioStream * audio_stream, bool stopped)
     }
   }
   RCLCPP_DEBUG(alog::stream(), "DeviceSink fading out over %zu frames", fade.size() / channels);
-  if (proxy_->write(static_cast<int>(fade.size()), fade.data(), channels, nullptr) < 0) {
+  const int written = proxy_->write(static_cast<int>(fade.size()), fade.data(), channels, nullptr);
+  if (written < 0) {
     RCLCPP_ERROR(alog::stream(), "Error writing fade out to audio device: %s",
       proxy_->get_error().c_str());
+  } else {
+    tap_echo_reference(audio_stream, fade.data(), written);
   }
   std::fill(last_frame_.begin(), last_frame_.end(), 0.0f);
+}
+
+void DeviceSink::set_echo_reference(std::shared_ptr<audio2_stream::EchoReference> reference)
+{
+  echo_tap_ = reference ?
+    std::make_unique<audio2_stream::EchoReferenceTap>(std::move(reference)) : nullptr;
+}
+
+void DeviceSink::tap_echo_reference(AudioStream * audio_stream, const void * data, int samples)
+{
+  const int channels = audio_stream->channels_;
+  const int samplerate = audio_stream->samplerate_;
+  if (!echo_tap_ || samples <= 0 || channels <= 0 || samplerate <= 0) {
+    return;
+  }
+  if (sample_format_ != SampleFormat::Float) {
+    if (!echo_format_warned_) {
+      RCLCPP_WARN(alog::stream(),
+        "<%s> plays in sample format %d, not float, so echo cancellation cannot use it",
+        audio_stream->description_.c_str(), static_cast<int>(sample_format_));
+      echo_format_warned_ = true;
+    }
+    return;
+  }
+  const std::size_t frames = static_cast<std::size_t>(samples / channels);
+  // The device's delay includes the frames just written; the first of them is heard once the
+  // rest of the delay has played. If the backend cannot tell, stamp the audio now: early, which
+  // the echo canceller's filter tail absorbs, rather than late, which it cannot.
+  auto play_time = std::chrono::steady_clock::now();
+  const long delay = proxy_->delay_frames();
+  if (delay > static_cast<long>(frames)) {
+    const double seconds = static_cast<double>(delay - static_cast<long>(frames)) / samplerate;
+    play_time += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+      std::chrono::duration<double>(seconds));
+  }
+  echo_tap_->add(static_cast<const float *>(data), frames, channels, samplerate, play_time);
 }
 
 void DeviceSource::run(AudioStream * audio_stream)
@@ -393,6 +435,10 @@ void DeviceSource::run(AudioStream * audio_stream)
       break;
     }
     audio_data.resize(read_result * sample_size_from_sfg_format(SFG_RW_FORMAT));
+    if (echo_canceller_ && read_result > 0) {
+      cancel_echo(audio_stream, reinterpret_cast<float *>(audio_data.data()),
+        static_cast<std::size_t>(read_result / audio_stream->channels_));
+    }
     if (!audio_stream->queue_.push(audio_data)) {
             // We should not reach here since we checked write_available above
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
@@ -411,6 +457,67 @@ void DeviceSource::run(AudioStream * audio_stream)
   RCLCPP_DEBUG(alog::stream(), "DeviceSource of <%s> finished",
     audio_stream->description_.c_str());
   return;
+}
+
+std::optional<std::string> DeviceSource::set_echo_canceller(
+  std::shared_ptr<audio2_stream::EchoReference> reference,
+  const audio2_stream::EchoCanceller::Options & options,
+  double delay_ms)
+{
+  if (!reference) {
+    echo_reference_.reset();
+    echo_canceller_.reset();
+    return std::nullopt;
+  }
+  if (reference->samplerate() != options.samplerate) {
+    return "Echo reference samplerate " + std::to_string(reference->samplerate()) +
+           " differs from capture samplerate " + std::to_string(options.samplerate);
+  }
+  try {
+    echo_canceller_ = std::make_unique<audio2_stream::EchoCanceller>(options);
+  } catch (const std::exception & e) {
+    return std::string(e.what());
+  }
+  echo_reference_ = std::move(reference);
+  echo_delay_ms_ = delay_ms;
+  echo_cursor_.reset();
+  return std::nullopt;
+}
+
+void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::size_t frames)
+{
+  const auto & options = echo_canceller_->options();
+  if (sample_format_ != SampleFormat::Float || audio_stream->samplerate_ != options.samplerate ||
+    audio_stream->channels_ != options.channels)
+  {
+    RCLCPP_ERROR(alog::stream(),
+      "Echo cancellation for <%s> expects float audio at %d Hz with %d channels, but the "
+      "device gives format %d at %d Hz with %d channels; capturing without it",
+      audio_stream->description_.c_str(), options.samplerate, options.channels,
+      static_cast<int>(sample_format_), audio_stream->samplerate_, audio_stream->channels_);
+    echo_canceller_.reset();
+    echo_reference_.reset();
+    return;
+  }
+  // The frames just read were recorded before those still waiting in the device
+  const long delay = std::max(0L, proxy_->delay_frames());
+  const double seconds_ago = static_cast<double>(delay + static_cast<long>(frames)) /
+    options.samplerate + echo_delay_ms_ / 1000.0;
+  const auto capture_time = std::chrono::steady_clock::now() -
+    std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+    std::chrono::duration<double>(seconds_ago));
+  const int64_t tolerance = static_cast<int64_t>(options.samplerate) *
+    audio2_stream::EchoReferenceTap::REANCHOR_MS / 1000;
+  bool reanchored = false;
+  const int64_t start = echo_cursor_.place(echo_reference_->index_at(capture_time), frames,
+      tolerance, reanchored);
+  if (reanchored) {
+    RCLCPP_DEBUG(alog::stream(), "Echo reference for <%s> realigned at sample %lld",
+      audio_stream->description_.c_str(), static_cast<long long>(start));
+  }
+  echo_reference_buffer_.resize(frames);
+  echo_reference_->read(start, echo_reference_buffer_.data(), frames);
+  echo_canceller_->process(data, echo_reference_buffer_.data(), frames);
 }
 
 std::optional<std::string> SndFileSource::open()

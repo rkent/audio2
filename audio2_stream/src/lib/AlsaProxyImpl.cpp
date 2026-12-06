@@ -143,3 +143,15 @@ int AlsaProxyImpl::read(
   }
   return result;
 }
+
+long AlsaProxyImpl::delay_frames() const
+{
+  if (!alsa_dev_ || format_ == SampleFormat::Unknown) {
+    return -1;
+  }
+  snd_pcm_sframes_t delay = 0;
+  if (snd_pcm_delay(alsa_dev_, &delay) < 0 || delay < 0) {
+    return -1;
+  }
+  return static_cast<long>(delay);
+}

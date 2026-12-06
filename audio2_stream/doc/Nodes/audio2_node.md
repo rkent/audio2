@@ -1,0 +1,58 @@
+# audio2_node
+
+## Description
+
+Runs [`audio2_play_node`](audio2_play_node.md) and [`audio2_capture_node`](audio2_capture_node.md) in one process, and removes the sound the play node makes from the captured audio (acoustic echo cancellation, with [SpeexDSP](https://www.speex.org/)). Use it when the microphone can hear the speakers, for example to listen for speech while the robot is talking.
+
+The two nodes keep their names, topics and parameters, with these differences:
+
+- The capture node publishes on `captured_audio_chunks` by default, not `audio_stream_chunks`, which the play node plays. Otherwise the node would play its own microphone.
+- The capture node's `echo_cancel` parameter is `true` by default.
+
+Only sound played by this node is cancelled. Sound from other programs on the computer is not.
+
+## How it works
+
+Each playback stream also adds the audio it writes to the device into a shared *echo reference*. The audio is converted to mono at the capture sample rate and stamped with the time it will be heard. On Linux that time comes from the ALSA device's reported delay. Several streams playing at once are summed, as the device mixes them.
+
+For each chunk read from the microphone, the capture node takes the reference for the time the chunk was recorded. It gives both to SpeexDSP's echo canceller, which adapts a filter modelling the path from speaker to microphone (`echo_tail_ms` long) and subtracts its estimate of the echo. A residual echo suppressor follows, with optional noise suppression (`noise_suppress`).
+
+Cancellation needs the reference no later than the echo. Reference audio stamped somewhat early only uses up some of the filter's length. Reference audio stamped late cannot be cancelled. So when a backend cannot report its delay (WASAPI and Core Audio, for now), audio is stamped when it is written, which is early.
+
+The canceller takes a few seconds to adapt after it starts, and again after the speaker or microphone moves.
+
+## Parameters
+
+The play node's parameters are listed in [audio2_play_node.md](audio2_play_node.md) and the capture node's in [audio2_capture_node.md](audio2_capture_node.md). Since both nodes have parameters named `device_name`, `sample_format`, `stream_queue_frames` and `log_frames`, set them per node: with a parameter file that has a section for each node, as [`launch/audio2.launch.py`](../../launch/audio2.launch.py) does, or as `-p` overrides only where both nodes should get the value.
+
+The capture node's echo cancellation parameters:
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `echo_cancel` | bool | `true` | Cancel the echo of the audio this node plays |
+| `echo_tail_ms` | integer | `200` | Length of the echo to cancel, in milliseconds: the room's reverberation plus any error in the reference's timing. Longer adapts more slowly and uses more CPU |
+| `echo_delay_ms` | double | `0.0` | How much later than its timestamp the reference is heard, beyond the device's reported delay. A positive value frees filter length when audio is stamped early. It must not exceed the real delay, or the echo cannot be cancelled. Use a negative value if the reference arrives late |
+| `noise_suppress` | bool | `false` | Also suppress stationary noise (fans, hum) |
+
+## Launch
+
+```bash
+ros2 launch audio2_stream audio2.launch.py
+# A particular microphone, without echo cancellation, for comparison
+ros2 launch audio2_stream audio2.launch.py capture_device:=plughw:CARD=PCH,DEV=0 echo_cancel:=false
+```
+
+| Launch argument | Default | Meaning |
+|---|---|---|
+| `device_name` | `default` | Playback device |
+| `capture_device` | `default` | Capture device |
+| `channels` | `1` | Channels to capture |
+| `samplerate` | `48000` | Capture sample rate, also the echo canceller's rate |
+| `audio_topic` | `captured_audio_chunks` | Topic for the captured audio |
+| `echo_cancel`, `echo_tail_ms`, `echo_delay_ms`, `noise_suppress` | see above | Echo cancellation |
+| `log_frames` | `false` | Log every audio chunk of both nodes |
+
+## Notes
+
+- Echo cancellation needs float playback and capture (the default `sample_format`, 14). With another format it is skipped, with a warning.
+- Each mic channel is cancelled separately against the same mono reference. A stereo capture costs twice the CPU of a mono one.

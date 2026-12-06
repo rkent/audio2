@@ -111,6 +111,16 @@ public:
   virtual std::string get_error() const = 0;
 
     /**
+     * Frames between the application and the speaker or microphone: for playback, frames
+     * written but not yet played; for capture, frames recorded but not yet read.
+     * \return Frames, or -1 if the backend cannot tell.
+     */
+  virtual long delay_frames() const
+  {
+    return -1;
+  }
+
+    /**
      * Get the current format being used.
      * \return Sample format.
      */

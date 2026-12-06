@@ -12,8 +12,13 @@ others).
 | [`audio2_play_node`](doc/Nodes/audio2_play_node.md) | Plays sound files, text-to-speech requests and streamed audio on an audio device |
 | [`audio2_capture_node`](doc/Nodes/audio2_capture_node.md) | Captures audio from a device and publishes it as a stream |
 | [`audio2_play_remote_node`](doc/Nodes/audio2_play_remote_node.md) | Streams a sound file over a topic, for another node to play |
+| [`audio2_node`](doc/Nodes/audio2_node.md) | The play and capture nodes in one process, with the sound it plays cancelled from the captured audio (echo cancellation) |
 
 ## Building
+
+Echo cancellation uses SpeexDSP, found with pkg-config. It has no rosdep key, so install it
+yourself: `sudo apt install libspeexdsp-dev` on Debian and Ubuntu, `brew install speexdsp` on
+macOS, or the conda-forge `speexdsp` package in a pixi or conda environment on Windows.
 
 From the root of your workspace:
 
@@ -83,6 +88,18 @@ See [doc/Nodes/audio2_play_node.md](doc/Nodes/audio2_play_node.md#stream-handlin
 
 Stop the node with Ctrl-C.
 
+## Echo cancellation
+
+If the microphone can hear the speakers, run `audio2_node` in place of the two nodes. It plays
+like `audio2_play_node` and publishes the microphone on `captured_audio_chunks`, without the
+sound it played:
+
+```bash
+ros2 launch audio2_stream audio2.launch.py capture_device:=default
+```
+
+See [doc/Nodes/audio2_node.md](doc/Nodes/audio2_node.md).
+
 ## Logging
 
 By default the nodes log at info level: startup, each request, and each time a stream opens the
@@ -96,7 +113,7 @@ audio device. The library's loggers are named under `audio2_stream`:
 | `audio2_stream.tts` | Text-to-speech engines, templates (`.registry`) and workers (`.worker.<name>`) |
 | `audio2_stream.frames` | Every audio chunk, at debug level |
 
-The nodes' own loggers are `audio2_play`, `audio2_capture` and `audio2_play_remote`.
+The nodes' own loggers are `audio2_play`, `audio2_capture`, `audio2_play_remote` and `audio2_node`.
 
 To see the library's debug detail, without the per-chunk lines:
 

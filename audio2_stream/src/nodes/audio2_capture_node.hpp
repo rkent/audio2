@@ -1,0 +1,255 @@
+// The audio2_capture_node node, shared by the audio2_capture_node and audio2_node executables
+#ifndef AUDIO2_STREAM__NODES__AUDIO2_CAPTURE_NODE_HPP_
+#define AUDIO2_STREAM__NODES__AUDIO2_CAPTURE_NODE_HPP_
+
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <sndfile.h>
+#include <string>
+#include <vector>
+#include <thread>
+#include <atomic>
+#include <fstream>
+#include <memory>
+#include <functional>
+
+#include "rclcpp/rclcpp.hpp"
+#include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/AudioStream.hpp"
+#include "audio2_stream/logging.hpp"
+#include "audio2_stream/EchoReference.hpp"
+#include "boost/lockfree/spsc_queue.hpp"
+
+#include "audio2_stream_msgs/msg/audio_chunk.hpp"
+
+class Audio2CaptureNode : public rclcpp::Node {
+public:
+  static inline const rclcpp::Logger rcl_logger = rclcpp::get_logger("audio2_capture");
+
+  // with_echo_reference: make an echo reference (see echo_reference()) for a play node in the
+  // same process, and cancel the echo of what it plays from the captured audio
+  explicit Audio2CaptureNode(
+    const rclcpp::NodeOptions & options = rclcpp::NodeOptions(),
+    bool with_echo_reference = false)
+  : Node("audio2_capture_node", options)
+  {
+        // Parameters
+
+    auto param_desc = rcl_interfaces::msg::ParameterDescriptor();
+    param_desc.description = "Audio device name for capture";
+    param_desc.additional_constraints =
+      "An ALSA device name on Linux; on Windows \"default\", or part of a device's name or its ID.";
+    param_desc.read_only = false;
+    this->declare_parameter<std::string>("device_name", DEFAULT_DEVICE_NAME, param_desc);
+
+    param_desc.description = "Audio sample format for capture";
+    param_desc.additional_constraints =
+      "A SampleFormat integer value (same numbering as ALSA snd_pcm_format_t; 14 = float).";
+    param_desc.read_only = false;
+    this->declare_parameter<int>("sample_format", static_cast<int>(DEFAULT_SAMPLE_FORMAT),
+      param_desc);
+
+    param_desc.description = "Number of audio channels for capture";
+    param_desc.additional_constraints = "Must be a positive integer (typically 1 or 2).";
+    param_desc.read_only = false;
+    this->declare_parameter<int>("channels", 2, param_desc);
+
+    param_desc.description = "Sample rate for audio capture";
+    param_desc.additional_constraints = "Must be a positive integer (e.g., 44100, 48000).";
+    param_desc.read_only = false;
+    this->declare_parameter<int>("samplerate", 48000, param_desc);
+
+    param_desc.description = "Number of frames per audio chunk in the stream";
+    param_desc.additional_constraints = "Must be a positive integer.";
+    param_desc.read_only = false;
+    this->declare_parameter<int>("stream_queue_frames", STREAM_QUEUE_FRAMES, param_desc);
+
+    param_desc.description = "Topic name for publishing captured audio chunks";
+    param_desc.additional_constraints =
+      "Must be a valid ROS topic name. In audio2_node the default differs from the play node's "
+      "audio_stream_chunks, so the node does not play its own microphone.";
+    param_desc.read_only = false;
+    this->declare_parameter<std::string>("audio_topic",
+      with_echo_reference ? "captured_audio_chunks" : "audio_stream_chunks", param_desc);
+
+    param_desc.description = "How players handle the captured stream relative to other streams";
+    param_desc.additional_constraints =
+      "A StreamHeader HANDLE_* value: 0 = mix, 1 = mute others, 2 = queue, 3 = cancel others, "
+      "4 = ignore if others are playing.";
+    param_desc.read_only = false;
+    this->declare_parameter<int>("handle", 0, param_desc);
+
+    param_desc.description = "Auto-start capturing on node initialization";
+    param_desc.additional_constraints = "Boolean value (true/false).";
+    param_desc.read_only = false;
+    this->declare_parameter<bool>("auto_start", true, param_desc);
+
+    param_desc.description = "Cancel the echo of audio played by this process";
+    param_desc.additional_constraints =
+      "Boolean value (true/false). Only audio2_node, which also plays audio, can cancel echo.";
+    param_desc.read_only = true;
+    this->declare_parameter<bool>("echo_cancel", with_echo_reference, param_desc);
+
+    param_desc.description = "Length of the echo that echo cancellation removes, in milliseconds";
+    param_desc.additional_constraints =
+      "Must be a positive integer. Longer handles more reverberant rooms and worse alignment, "
+      "but adapts more slowly and uses more CPU.";
+    param_desc.read_only = true;
+    this->declare_parameter<int>("echo_tail_ms", 200, param_desc);
+
+    param_desc.description =
+      "How much later than the device reports the played audio reaches the microphone, in ms";
+    param_desc.additional_constraints =
+      "Usually 0. Must not exceed the real extra delay; negative if the device reports too much.";
+    param_desc.read_only = true;
+    this->declare_parameter<double>("echo_delay_ms", 0.0, param_desc);
+
+    param_desc.description = "Suppress stationary noise in the captured audio";
+    param_desc.additional_constraints = "Boolean value (true/false). Needs echo_cancel.";
+    param_desc.read_only = true;
+    this->declare_parameter<bool>("noise_suppress", false, param_desc);
+
+    log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
+
+    if (get_parameter("echo_cancel").as_bool()) {
+      if (with_echo_reference) {
+        echo_reference_ = std::make_shared<audio2_stream::EchoReference>(
+          static_cast<int>(get_parameter("samplerate").as_int()));
+      } else {
+        RCLCPP_WARN(rcl_logger,
+          "echo_cancel needs the audio played in the same process: use audio2_node. "
+          "Capturing without echo cancellation.");
+      }
+    }
+
+        // Register shutdown callback, removed again when the node is destroyed
+    shutdown_callback_ = get_node_base_interface()->get_context()->add_pre_shutdown_callback(
+      [this]() {
+        this->stop_streams_callback();
+            });
+
+        // Timer to check and clean up finished streams
+    timer_ = this->create_wall_timer(
+            std::chrono::milliseconds(20),
+            std::bind(&Audio2CaptureNode::check_streams_callback, this));
+
+        // Auto-start if configured
+    if (get_parameter("auto_start").as_bool()) {
+      start_capture();
+    }
+
+    RCLCPP_INFO(rcl_logger, "Audio2CaptureNode initialized.");
+  }
+
+  ~Audio2CaptureNode()
+  {
+    get_node_base_interface()->get_context()->remove_pre_shutdown_callback(shutdown_callback_);
+    stop_streams_callback();
+  }
+
+  // The reference that a play node in the same process adds its audio to, or nullptr if echo
+  // cancellation is off
+  std::shared_ptr<audio2_stream::EchoReference> echo_reference() const
+  {
+    return echo_reference_;
+  }
+
+  void check_streams_callback()
+  {
+    std::erase_if(audio_streams_, [](const std::unique_ptr<AudioStream> & stream) {
+        return stream->shutdown_complete_.load();
+        });
+  }
+
+  void stop_streams_callback()
+  {
+    RCLCPP_DEBUG(rcl_logger, "Stopping %zu audio streams", audio_streams_.size());
+    for (auto & stream : audio_streams_) {
+      stream->shutdown();
+    }
+    audio_streams_.clear();
+  }
+
+  void start_capture()
+  {
+    int channels = get_parameter("channels").as_int();
+    int samplerate = get_parameter("samplerate").as_int();
+    std::string audio_topic = get_parameter("audio_topic").as_string();
+
+    RCLCPP_INFO(rcl_logger, "Starting audio capture: channels=%d, samplerate=%d, topic=%s",
+            channels, samplerate, audio_topic.c_str());
+
+        // Create the DeviceSource for capturing audio, using the platform's default backend
+    std::unique_ptr<DeviceSource> device_source = std::make_unique<DeviceSource>(
+            get_parameter("device_name").as_string(),
+            nullptr
+    );
+        // Capture with the requested parameters
+    device_source->config_ranges_->samplerate_values = {samplerate};
+    device_source->config_ranges_->channel_values = {channels};
+    DeviceSource * device_source_raw = device_source.get();  // still used after the move below
+    if (echo_reference_) {
+      audio2_stream::EchoCanceller::Options options;
+      options.samplerate = samplerate;
+      options.channels = channels;
+      options.tail_ms = static_cast<int>(get_parameter("echo_tail_ms").as_int());
+      options.noise_suppress = get_parameter("noise_suppress").as_bool();
+      auto echo_result = device_source->set_echo_canceller(echo_reference_, options,
+          get_parameter("echo_delay_ms").as_double());
+      if (echo_result.has_value()) {
+        RCLCPP_ERROR(rcl_logger, "Cannot cancel echo, capturing without it: %s",
+          echo_result->c_str());
+      } else {
+        RCLCPP_INFO(rcl_logger, "Echo cancellation on: tail %d ms, noise suppression %s",
+          options.tail_ms, options.noise_suppress ? "on" : "off");
+      }
+    }
+
+        // Create the message publisher
+    auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(audio_topic,
+      AUDIO_CHUNK_QOS);
+
+        // Create the MessageSink for publishing captured audio chunks
+    std::unique_ptr<MessageSink> message_sink = std::make_unique<MessageSink>(
+            audio_topic,
+            SF_FORMAT_DEFAULT,
+            publisher,
+            std::string("Audio capture from ") + get_parameter("device_name").as_string(),
+            static_cast<uint8_t>(get_parameter("handle").as_int())
+    );
+
+        // Create the AudioStream to connect source and sink
+    auto audio_stream = std::make_unique<AudioStream>(
+            std::move(device_source),
+            std::move(message_sink),
+            std::string("Audio capture stream on ") + audio_topic,
+            get_parameter("stream_queue_frames").as_int()
+    );
+
+    auto open_result = device_source_raw->open(AudioDirection::Capture, audio_stream.get());
+    if (open_result.has_value()) {
+      RCLCPP_ERROR(rcl_logger, "Cannot open audio device for capture: %s",
+        open_result->c_str());
+      return;
+    }
+
+    auto start_result = audio_stream->start();
+    if (start_result.has_value()) {
+      RCLCPP_ERROR(rcl_logger, "Cannot start audio stream: %s", start_result->c_str());
+      return;
+    }
+    audio_streams_.push_back(std::move(audio_stream));
+
+    RCLCPP_INFO(rcl_logger, "Audio capture started on topic '%s'", audio_topic.c_str());
+  }
+
+private:
+  std::vector<std::unique_ptr<AudioStream>> audio_streams_;
+  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
+  rclcpp::PreShutdownCallbackHandle shutdown_callback_;
+};
+
+#endif  // AUDIO2_STREAM__NODES__AUDIO2_CAPTURE_NODE_HPP_

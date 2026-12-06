@@ -35,6 +35,9 @@ find_package(CURL REQUIRED)
 find_package(nlohmann_json REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(pluginlib REQUIRED)
+# SpeexDSP: echo cancellation, noise suppression and resampling of the echo reference
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SPEEXDSP REQUIRED IMPORTED_TARGET speexdsp)
 
 # Add all exported headers to include/<package_name> otherwise other packages cannot see it
 # This makes headers available to other packages that depend on yours.
@@ -66,6 +69,8 @@ add_library(
     src/lib/TtsEngineRegistry.cpp
     src/lib/WorkerEngine.cpp
     src/lib/HttpTemplateEngine.cpp
+    src/lib/EchoReference.cpp
+    src/lib/EchoCanceller.cpp
 )
 # Selects dllexport in visibility_control.hpp while building the library; users get dllimport
 target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
@@ -89,6 +94,12 @@ endif()
 add_executable(audio2_play_remote_node src/audio2_play_remote_node.cpp)
 add_executable(audio2_play_node src/audio2_play_node.cpp)
 add_executable(audio2_capture_node src/audio2_capture_node.cpp)
+# Play and capture in one process, with echo cancellation
+add_executable(audio2_node src/audio2_node.cpp)
+foreach(node audio2_play_node audio2_capture_node audio2_node)
+  # The node classes, in src/nodes
+  target_include_directories(${node} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+endforeach()
 
 target_link_libraries(audio2_stream
   PRIVATE
@@ -98,6 +109,7 @@ target_link_libraries(audio2_stream
     nlohmann_json::nlohmann_json
     CURL::libcurl
     pluginlib::pluginlib
+    PkgConfig::SPEEXDSP
     ${audio2_stream_msgs_TARGETS}
 )
 
@@ -127,6 +139,15 @@ target_link_libraries(audio2_capture_node
   PRIVATE
     ${PROJECT_NAME}
     ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
+)
+
+target_link_libraries(audio2_node
+  PRIVATE
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    CURL::libcurl
     rclcpp::rclcpp
     ${audio2_stream_msgs_TARGETS}
 )
@@ -201,6 +222,18 @@ if(BUILD_TESTING)
   target_include_directories(test_audio_stream PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
+  )
+
+  # Echo cancellation: the echo reference and the SpeexDSP canceller
+  ament_add_gtest(test_echo_cancel
+    test/test_echo_reference.cpp
+    test/test_echo_canceller.cpp
+  )
+  target_link_libraries(test_echo_cancel
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
   )
 
   # Text-to-speech engine registry, and TtsSource with engines
@@ -380,6 +413,7 @@ install(TARGETS
   audio2_play_remote_node
   audio2_play_node
   audio2_capture_node
+  audio2_node
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

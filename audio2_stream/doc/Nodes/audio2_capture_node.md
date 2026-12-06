@@ -19,9 +19,13 @@ ROS2 node for capturing audio from an audio device (ALSA on Linux, WASAPI on Win
 | `channels` | integer | `2` | Number of audio channels for capture |
 | `samplerate` | integer | `48000` | Sample rate for audio capture (Hz) |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
-| `audio_topic` | string | `"audio_stream_chunks"` | Topic name for publishing captured audio chunks |
+| `audio_topic` | string | `"audio_stream_chunks"` (`"captured_audio_chunks"` in `audio2_node`) | Topic name for publishing captured audio chunks |
 | `auto_start` | bool | `true` | Auto-start capturing on node initialization |
 | `handle` | integer | `0` | `StreamHeader.HANDLE_*` value sent in each chunk, telling players how to handle the captured stream relative to other streams (0 = mix, 1 = mute others, 2 = queue, 3 = cancel others, 4 = ignore if others are playing) |
+| `echo_cancel` | bool | `false` (`true` in `audio2_node`) | Cancel the echo of audio played in the same process. Works only in [`audio2_node`](audio2_node.md); the standalone node warns and captures without it |
+| `echo_tail_ms` | integer | `200` | Length of the echo to cancel, in milliseconds. See [audio2_node.md](audio2_node.md#parameters) |
+| `echo_delay_ms` | double | `0.0` | Extra delay between playing audio and hearing it, in milliseconds. See [audio2_node.md](audio2_node.md#parameters) |
+| `noise_suppress` | bool | `false` | Also suppress stationary noise; needs echo cancellation |
 | `log_frames` | bool | `false` | Log every audio chunk (debug output of the `audio2_stream.frames` logger), about 100 lines a second for each stream. For debugging; can be changed while the node runs. See [Logging](../../README.md#logging) |
 
 ## Example Usage
