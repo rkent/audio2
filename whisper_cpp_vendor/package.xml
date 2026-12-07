@@ -10,7 +10,9 @@
     activity detection model from pinned Hugging Face revisions.
   </description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
-  <!-- This package's own files; whisper.cpp and the models are MIT (share/LICENSE.whisper.cpp) -->
+  <!-- Apache-2.0: this package's own files. MIT: whisper.cpp, the Whisper models and the Silero
+       VAD model, whose licenses are installed in share/whisper_cpp_vendor (LICENSE.whisper.cpp,
+       LICENSE.whisper-models, LICENSE.silero-vad) -->
   <license>Apache-2.0</license>
   <license>MIT</license>
   <url type="website">https://github.com/ggml-org/whisper.cpp</url>

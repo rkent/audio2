@@ -15,6 +15,8 @@ published as one final `SttResult`, typically a phrase or sentence. It runs on t
 whisper.cpp and its models come from [`whisper_cpp_vendor`](../whisper_cpp_vendor/package.xml).
 It builds a pinned release of whisper.cpp, and downloads the `base.en` model (148 MB) and the
 Silero VAD model at build time, from pinned Hugging Face revisions with checked hashes.
+whisper.cpp, OpenAI's Whisper models and the Silero model are all under the MIT license; their
+license texts are installed in `share/whisper_cpp_vendor`.
 
 ```bash
 colcon build --packages-up-to audio2_whisper_stt

@@ -126,6 +126,13 @@ install(
   RENAME "LICENSE.whisper.cpp"
 )
 
+# The licenses of the models installed: OpenAI's Whisper weights, which the ggml models convert,
+# and the Silero voice activity detector. Both MIT
+install(
+  FILES licenses/LICENSE.whisper-models licenses/LICENSE.silero-vad
+  DESTINATION "share/${PROJECT_NAME}"
+)
+
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   # This package has no source files of its own to check for copyright notices
