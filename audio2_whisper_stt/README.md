@@ -12,7 +12,7 @@ published as one final `SttResult`, typically a phrase or sentence. It runs on t
 
 ## Installing
 
-whisper.cpp and its models come from [`whisper_cpp_vendor`](../whisper_cpp_vendor/package.xml).
+whisper.cpp and its models come from [`whisper_cpp_vendor`](../whisper_cpp_vendor/README.md).
 It builds a pinned release of whisper.cpp, and downloads the `base.en` model (148 MB) and the
 Silero VAD model at build time, from pinned Hugging Face revisions with checked hashes. Other
 models are downloaded when they are first used (see [Models](#smaller-and-larger-models)).
