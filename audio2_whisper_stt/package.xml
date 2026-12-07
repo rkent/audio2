@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>audio2_whisper_stt</name>
+  <version>0.0.0</version>
+  <description>Speech-to-text with whisper.cpp for audio2_stt_node: an engine plugin, provider whisper</description>
+  <maintainer email="kent@caspia.com">R. Kent James</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>audio2_stream</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>whisper_cpp_vendor</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <!-- To read the sample recording -->
+  <test_depend>libsndfile1-dev</test_depend>
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -1,0 +1,8 @@
+<library path="audio2_whisper_stt">
+  <class name="whisper" type="audio2_whisper_stt::WhisperSttEngine" base_class_type="audio2_stream::SttEngine">
+    <description>
+      Speech recognition with whisper.cpp: finds speech with the Silero voice activity detector as
+      audio arrives, and transcribes each piece of speech with a Whisper model when it ends.
+    </description>
+  </class>
+</library>

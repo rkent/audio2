@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>whisper_cpp_vendor</name>
+  <version>0.1.0</version>
+  <description>
+    Vendor package for whisper.cpp (https://github.com/ggml-org/whisper.cpp), speech recognition
+    with OpenAI's Whisper models on the CPU. Builds a pinned release as shared libraries
+    (find_package(whisper)), and installs Whisper models (base.en by default) and the Silero voice
+    activity detection model from pinned Hugging Face revisions.
+  </description>
+  <maintainer email="kent@caspia.com">R. Kent James</maintainer>
+  <!-- This package's own files; whisper.cpp and the models are MIT (share/LICENSE.whisper.cpp) -->
+  <license>Apache-2.0</license>
+  <license>MIT</license>
+  <url type="website">https://github.com/ggml-org/whisper.cpp</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>cmake</buildtool_depend>
+  <buildtool_depend>git</buildtool_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

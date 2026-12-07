@@ -1,0 +1,262 @@
+// The audio2_stt_node node: transcribes audio streamed as AudioChunk messages with a
+// speech-to-text engine, and publishes what it recognizes as SttResult messages
+#ifndef AUDIO2_STREAM__NODES__AUDIO2_STT_NODE_HPP_
+#define AUDIO2_STREAM__NODES__AUDIO2_STT_NODE_HPP_
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+
+#include "rclcpp/rclcpp.hpp"
+#include "audio2_stream/SttEngineRegistry.hpp"
+#include "audio2_stream/SttStream.hpp"
+#include "audio2_stream/config.hpp"
+#include "audio2_stream/logging.hpp"
+#include "audio2_stream_msgs/msg/audio_chunk.hpp"
+#include "audio2_stream_msgs/msg/stt_result.hpp"
+
+class Audio2SttNode : public rclcpp::Node
+{
+public:
+  static inline const rclcpp::Logger rcl_logger = rclcpp::get_logger("audio2_stt");
+  using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
+  using SttResult = audio2_stream_msgs::msg::SttResult;
+  using Clock = std::chrono::steady_clock;
+  // How long a stream that is stopping at shutdown has to finish transcribing
+  static constexpr std::chrono::milliseconds SHUTDOWN_TIMEOUT{2000};
+
+  explicit Audio2SttNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
+  : Node("audio2_stt_node", options)
+  {
+    auto param_desc = rcl_interfaces::msg::ParameterDescriptor();
+    param_desc.description = "Topic of AudioChunk messages to transcribe";
+    param_desc.read_only = true;
+    const auto audio_topic = this->declare_parameter<std::string>("audio_topic",
+        "captured_audio_chunks", param_desc);
+
+    param_desc.description = "Speech-to-text provider (engine) to use";
+    param_desc.additional_constraints =
+      "If it is empty or not installed, the first installed engine other than level is used.";
+    param_desc.read_only = true;
+    this->declare_parameter<std::string>(
+      audio2_stream::SttEngineRegistry::DEFAULT_PROVIDER_PARAMETER,
+      audio2_stream::SttEngineRegistry::DEFAULT_PROVIDER, param_desc);
+
+    param_desc.description = "Model for the engine to use";
+    param_desc.additional_constraints = "Its meaning is up to the engine; empty for its default.";
+    param_desc.read_only = true;
+    this->declare_parameter<std::string>("stt_model", "", param_desc);
+
+    param_desc.description = "Language of the speech, such as en";
+    param_desc.additional_constraints =
+      "Empty for the engine's default; some engines can detect the language.";
+    param_desc.read_only = true;
+    this->declare_parameter<std::string>("stt_language", "", param_desc);
+
+    param_desc.description = "Initialize the engine at startup, rather than for the first stream";
+    param_desc.additional_constraints = "Loading a model can take a while.";
+    param_desc.read_only = true;
+    const bool preload = this->declare_parameter<bool>("stt_preload", true, param_desc);
+
+    param_desc.description = "A stream with no chunk for this long has ended, in seconds";
+    param_desc.additional_constraints = "Its remaining speech is then transcribed.";
+    param_desc.read_only = true;
+    idle_timeout_ = std::chrono::duration<double>(
+      this->declare_parameter<double>("idle_timeout", 2.0, param_desc));
+
+    log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
+
+    engines_ = std::make_unique<audio2_stream::SttEngineRegistry>(*this);
+    slot_ = engines_->find("");
+    if (!slot_) {
+      RCLCPP_ERROR(rcl_logger, "No speech-to-text engine to use: nothing will be transcribed");
+    } else if (preload) {
+      // In a thread of its own, since loading a model can take a while
+      preload_thread_ = std::make_unique<std::thread>([this, slot = slot_]() {
+            slot->ensure_ready(preload_stop_);  // Logs the result
+          });
+    }
+
+    result_publisher_ = this->create_publisher<SttResult>("stt_result", 10);
+    audio_subscriber_ = this->create_subscription<AudioChunk>(audio_topic, AUDIO_CHUNK_QOS,
+        [this](const AudioChunk::SharedPtr msg) {audio_callback(*msg);});
+    timer_ = this->create_wall_timer(std::chrono::milliseconds(200),
+        [this]() {idle_callback();});
+    shutdown_callback_ = get_node_base_interface()->get_context()->add_pre_shutdown_callback(
+      [this]() {finish_all();});
+
+    RCLCPP_INFO(rcl_logger, "Audio2SttNode initialized: transcribing topic %s with %s",
+      audio_topic.c_str(), slot_ ? slot_->name().c_str() : "nothing");
+  }
+
+  ~Audio2SttNode()
+  {
+    get_node_base_interface()->get_context()->remove_pre_shutdown_callback(shutdown_callback_);
+    audio_subscriber_.reset();
+    streams_.clear();
+    if (preload_thread_) {
+      // An engine's initialize() cannot be interrupted, but a wait for it can
+      preload_stop_.store(true);
+      slot_->wake();
+      preload_thread_->join();
+    }
+  }
+
+  // Streams being transcribed, including failed ones waiting to be retried
+  std::size_t stream_count()
+  {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    return streams_.size();
+  }
+
+private:
+  using UuidKey = std::array<uint8_t, 16>;
+
+  struct Stream
+  {
+    std::unique_ptr<audio2_stream::SttStream> stt;
+    // When the stream was first seen to have failed
+    std::optional<Clock::time_point> failed_at;
+  };
+
+  void audio_callback(const AudioChunk & chunk)
+  {
+    if (!slot_ || stopping_) {
+      return;
+    }
+    const UuidKey & key = chunk.header.uuid.uuid;
+    const auto now = Clock::now();
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto found = streams_.find(key);
+    if (found == streams_.end()) {
+      if (chunk.header.sequence == chunk.header.SEQUENCE_EOS) {
+        return;
+      }
+      found = streams_.emplace(key, Stream{make_stream(chunk.header), {}}).first;
+    }
+    if (auto problem = found->second.stt->feed(chunk, now)) {
+      static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
+      RCLCPP_WARN_THROTTLE(rcl_logger, throttle_clock, 1000, "%s", problem->c_str());
+    }
+  }
+
+  std::unique_ptr<audio2_stream::SttStream> make_stream(
+    const audio2_stream_msgs::msg::StreamHeader & header)
+  {
+    const std::string description = header.description;
+    const unique_identifier_msgs::msg::UUID uuid = header.uuid;
+    audio2_stream::SttParams params;
+    params.model = get_parameter("stt_model").as_string();
+    params.language = get_parameter("stt_language").as_string();
+    params.description = description;
+    const std::string provider = slot_->name();
+    auto on_result = [this, provider, description, uuid](
+      const audio2_stream::SttTranscript & transcript, const rclcpp::Time & start,
+      const rclcpp::Time & end) {
+        publish(transcript, start, end, provider, description, uuid);
+      };
+    return std::make_unique<audio2_stream::SttStream>(slot_, params, on_result,
+        audio2_stream::SttStream::Options{});
+  }
+
+  // Called from a stream's thread
+  void publish(
+    const audio2_stream::SttTranscript & transcript, const rclcpp::Time & start,
+    const rclcpp::Time & end, const std::string & provider, const std::string & description,
+    const unique_identifier_msgs::msg::UUID & uuid)
+  {
+    if (transcript.is_final) {
+      RCLCPP_INFO(rcl_logger, "Heard <%s>: %s", description.c_str(), transcript.text.c_str());
+    } else {
+      RCLCPP_DEBUG(rcl_logger, "Hearing <%s>: %s", description.c_str(), transcript.text.c_str());
+    }
+    SttResult msg;
+    msg.stream_uuid = uuid;
+    msg.description = description;
+    msg.provider = provider;
+    msg.text = transcript.text;
+    msg.is_final = transcript.is_final;
+    msg.start_time = start;
+    msg.end_time = end;
+    msg.language = transcript.language;
+    msg.confidence = transcript.confidence;
+    result_publisher_->publish(msg);
+  }
+
+  // End streams that have gone quiet, and remove streams that have ended. A failed stream is
+  // kept for a while, ignoring its chunks, so a stream that keeps going is not restarted (and
+  // the engine not retried) with every chunk.
+  void idle_callback()
+  {
+    const auto now = Clock::now();
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    for (auto it = streams_.begin(); it != streams_.end(); ) {
+      auto & stream = it->second;
+      if (!stream.stt->done()) {
+        if (now - stream.stt->last_chunk() > idle_timeout_) {
+          stream.stt->finish();
+        }
+        ++it;
+        continue;
+      }
+      if (!stream.stt->error()) {
+        it = streams_.erase(it);
+        continue;
+      }
+      if (!stream.failed_at) {
+        stream.failed_at = now;
+      }
+      if (now - *stream.failed_at > audio2_stream::SttEngineRegistry::DEFAULT_RETRY_INTERVAL) {
+        it = streams_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+
+  // At shutdown: transcribe the speech each stream has so far, waiting a little for it
+  void finish_all()
+  {
+    stopping_ = true;
+    // Called from the thread shutting down the context, while the executor may still be
+    // delivering chunks
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    for (auto & entry : streams_) {
+      entry.second.stt->finish();
+    }
+    const auto deadline = Clock::now() + SHUTDOWN_TIMEOUT;
+    for (auto & entry : streams_) {
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+        deadline - Clock::now());
+      if (!entry.second.stt->wait_done(std::max(left, std::chrono::milliseconds(0)))) {
+        RCLCPP_WARN(rcl_logger, "Speech-to-text of <%s> did not finish in time; abandoned",
+          entry.second.stt->description().c_str());
+      }
+      entry.second.stt->stop();
+    }
+  }
+
+  std::unique_ptr<audio2_stream::SttEngineRegistry> engines_;
+  // The engine used, or nullptr if there is none
+  std::shared_ptr<audio2_stream::SttEngineSlot> slot_;
+  std::chrono::duration<double> idle_timeout_{2.0};
+  std::atomic<bool> preload_stop_{false};
+  std::unique_ptr<std::thread> preload_thread_;
+  std::atomic<bool> stopping_{false};
+  // Declared after what their callbacks use, so they are destroyed first
+  rclcpp::Publisher<SttResult>::SharedPtr result_publisher_;
+  std::mutex streams_mutex_;
+  std::map<UuidKey, Stream> streams_;
+  rclcpp::Subscription<AudioChunk>::SharedPtr audio_subscriber_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
+  rclcpp::PreShutdownCallbackHandle shutdown_callback_;
+};
+
+#endif  // AUDIO2_STREAM__NODES__AUDIO2_STT_NODE_HPP_

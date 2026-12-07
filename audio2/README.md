@@ -12,7 +12,8 @@ colcon build --packages-up-to audio2
 source install/setup.bash
 ```
 
-This builds every package, including all text-to-speech engines. Some of them need separately installed pip
+This builds every package, including all text-to-speech engines and whisper.cpp for
+speech-to-text (whose `base.en` model, 148 MB, is downloaded during the build). Some of them need separately installed pip
 packages (each package's `pip_requirements.txt`) and downloaded voices or models. Downloaded voices
 are typically automatically downloaded the first time they are needed, and cached for future use in a .cache
 directory in the workspace.
@@ -40,6 +41,7 @@ the playback device (`default` for the system default).
 | `tts.launch.py` | Speaking text. Arguments: `text`, `provider` (empty for the default, `piper`), `voice` | The provider's package, and its voice or model |
 | `tts_compare.launch.py` | The same sentence spoken by each provider in turn. Arguments: `providers` (comma-separated, default `espeak,piper,voca`; add `tone` for its test beeps), `text` | Providers not installed are skipped, with an error from `audio2_play_node` |
 | `tts_server.launch.py` | Text-to-speech from an HTTP server, through `audio2_stream`'s `<engine>-http` template. Arguments: `engine` (`piper`, `espeak` or `voca`), `text`, `voice`, `request_delay` | The engine's package, and its voice or model |
+| `stt.launch.py` | Speech-to-text of the microphone: `audio2_node` captures it with echo cancellation, and `audio2_stt_node` transcribes it, logging what it hears and publishing it on `stt_result`. Arguments: `provider` (default `whisper`; `level` reports bursts of sound), `model`, `language`, `capture_device`, `device_name`, `echo_cancel` | A microphone, and `audio2_whisper_stt` |
 | `alsa_gain.launch.py` | Reporting an ALSA mixer control's gain once with `alsa_gain_node`, after optionally setting it, then exiting. Arguments: `control` (default `auto`, the main volume control), `device`, `percent` (empty to only report), `muted`, `publish_rate` | Linux |
 
 The demos with no needs listed use only `audio2_stream` and the sounds in `audio2_samples`.

@@ -68,6 +68,15 @@ ros2 launch audio2_stream audio2.launch.py record:=true
 
 Play or speak something, then press Ctrl-C. `audio2_recordings/` (in the directory you launched from) then has three files of the same length: the cancelled audio, the raw audio (its name includes `before_echo_cancellation`), and the echo reference (`Echo_reference`).
 
+## Listening for speech
+
+To transcribe what the microphone hears, run [`audio2_stt_node`](audio2_stt_node.md) on the captured audio. Echo cancellation keeps the robot from transcribing its own speech. Start both together with:
+
+```bash
+ros2 launch audio2 stt.launch.py
+ros2 topic echo /stt_result
+```
+
 ## Checking echo cancellation
 
 Echo cancellation removes little if either of these is wrong:

@@ -6,14 +6,16 @@ Audio transport and processing for ROS2
 | Package | Description |
 |---|---|
 | [`audio2`](audio2/README.md) | Metapackage that depends on all of the packages below, with launch files that demonstrate them |
-| [`audio2_stream`](audio2_stream/README.md) | Nodes that play and capture audio on Linux (ALSA) and Windows (WASAPI): sound files, text-to-speech, and audio streamed between nodes over topics |
-| `audio2_stream_msgs` | Messages for `audio2_stream`: audio chunks, play-file requests and text-to-speech requests |
+| [`audio2_stream`](audio2_stream/README.md) | Nodes that play and capture audio on Linux (ALSA), Windows (WASAPI) and macOS (Core Audio): sound files, text-to-speech, speech-to-text, and audio streamed between nodes over topics |
+| `audio2_stream_msgs` | Messages for `audio2_stream`: audio chunks, play-file requests, text-to-speech requests and speech-to-text results |
 | [`audio2_samples`](audio2_samples/README.md) | Short public domain (CC0) audio files in many formats and sample rates, for tests and demos |
 | `alsa_gain` | Node that sets the gain of audio sources and sinks through ALSA mixer controls (Linux) |
 | `alsa_gain_msgs` | Messages for `alsa_gain` |
 | [`audio2_espeak_tts`](audio2_espeak_tts/README.md) | espeak-ng (or espeak) text-to-speech: a worker that `audio2_play_node` runs itself (provider `espeak`), and an HTTP server that `audio2_stream` reaches through its `espeak-http` template |
 | [`audio2_piper_tts`](audio2_piper_tts/README.md) | [Piper](https://github.com/OHF-Voice/piper1-gpl) text-to-speech: a worker that `audio2_play_node` runs itself (provider `piper`, by default also used when a request names no provider), and an HTTP server that `audio2_stream` reaches through its `piper-http` template |
 | [`audio2_voca_tts`](audio2_voca_tts/README.md) | [tiny-voca](https://huggingface.co/n4ze3m/tiny-voca) text-to-speech, run with ONNX Runtime (no torch): a worker that `audio2_play_node` runs itself (provider `voca`), and an HTTP server that `audio2_stream` reaches through its `voca-http` template |
+| [`audio2_whisper_stt`](audio2_whisper_stt/README.md) | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) speech-to-text: an engine plugin of `audio2_stt_node` (provider `whisper`, its default), which finds speech with a voice activity detector and transcribes each utterance |
+| `whisper_cpp_vendor` | Vendor package that builds a pinned release of whisper.cpp, and installs Whisper models (`base.en` by default) and the Silero voice activity detection model from pinned Hugging Face revisions, for `audio2_whisper_stt` |
 | `tiny_voca_vendor` | Vendor package that installs tiny-voca's ONNX model and phonemizer data from a pinned Hugging Face revision, and its phonemizer, [dizione](https://github.com/n4ze3m/dizione), from a pinned upstream commit, for `audio2_voca_tts` |
 
 To get started, see [audio2_stream](audio2_stream/README.md), which covers building and running

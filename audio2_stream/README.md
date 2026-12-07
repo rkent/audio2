@@ -13,6 +13,7 @@ others).
 | [`audio2_capture_node`](doc/Nodes/audio2_capture_node.md) | Captures audio from a device and publishes it as a stream |
 | [`audio2_play_remote_node`](doc/Nodes/audio2_play_remote_node.md) | Streams a sound file over a topic, for another node to play |
 | [`audio2_record_node`](doc/Nodes/audio2_record_node.md) | Records streamed audio, such as a microphone, to sound files |
+| [`audio2_stt_node`](doc/Nodes/audio2_stt_node.md) | Transcribes streamed audio, such as a microphone, with a speech-to-text engine plugin |
 | [`audio2_node`](doc/Nodes/audio2_node.md) | The play and capture nodes in one process, with the sound it plays cancelled from the captured audio (echo cancellation) |
 
 ## Building
@@ -114,6 +115,21 @@ ros2 launch audio2_stream audio2_record.launch.py audio_topics:=audio_stream_chu
 ```
 
 See [doc/Nodes/audio2_record_node.md](doc/Nodes/audio2_record_node.md).
+
+## Speech-to-text
+
+`audio2_stt_node` transcribes streamed audio, by default `captured_audio_chunks` (the microphone of
+`audio2_node`), and publishes what it hears as `SttResult` messages on `stt_result`. Its engines
+are plugins: `whisper`, from `audio2_whisper_stt`, is the default, and the built-in `level`
+reports bursts of sound, for testing.
+
+```bash
+ros2 run audio2_stream audio2_stt_node
+ros2 topic echo /stt_result
+```
+
+See [doc/Nodes/audio2_stt_node.md](doc/Nodes/audio2_stt_node.md), and
+[doc/stt_engine.md](doc/stt_engine.md) for writing an engine.
 
 ## Logging
 

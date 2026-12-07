@@ -72,6 +72,8 @@ add_library(
     src/lib/EchoReference.cpp
     src/lib/EchoCanceller.cpp
     src/lib/ChunkRecorder.cpp
+    src/lib/SttEngineRegistry.cpp
+    src/lib/SttStream.cpp
 )
 # Selects dllexport in visibility_control.hpp while building the library; users get dllimport
 target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
@@ -99,7 +101,9 @@ add_executable(audio2_capture_node src/audio2_capture_node.cpp)
 add_executable(audio2_node src/audio2_node.cpp)
 # Records streams from topics to sound files
 add_executable(audio2_record_node src/audio2_record_node.cpp)
-foreach(node audio2_play_node audio2_capture_node audio2_node audio2_record_node)
+# Transcribes streams from a topic with a speech-to-text engine
+add_executable(audio2_stt_node src/audio2_stt_node.cpp)
+foreach(node audio2_play_node audio2_capture_node audio2_node audio2_record_node audio2_stt_node)
   # The node classes, in src/nodes
   target_include_directories(${node} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 endforeach()
@@ -154,6 +158,13 @@ target_link_libraries(audio2_record_node
     ${audio2_stream_msgs_TARGETS}
 )
 
+target_link_libraries(audio2_stt_node
+  PRIVATE
+    ${PROJECT_NAME}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
+)
+
 target_link_libraries(audio2_node
   PRIVATE
     ${PROJECT_NAME}
@@ -171,7 +182,14 @@ target_include_directories(tts_engine INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(tts_engine INTERFACE rclcpp::rclcpp)
-install(TARGETS tts_engine EXPORT export_${PROJECT_NAME})
+# Interface for speech-to-text engine plugins (SttEngine.hpp), exported for plugin packages as
+# audio2_stream::stt_engine
+add_library(stt_engine INTERFACE)
+target_include_directories(stt_engine INTERFACE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_link_libraries(stt_engine INTERFACE rclcpp::rclcpp)
+install(TARGETS tts_engine stt_engine EXPORT export_${PROJECT_NAME})
 ament_export_targets(export_${PROJECT_NAME})
 ament_export_dependencies(rclcpp)
 
@@ -183,6 +201,9 @@ ament_python_install_package(audio2_stream_tts)
 # Built-in engine plugin "tone", which beeps in place of speech
 add_library(${PROJECT_NAME}_tone_engine SHARED src/plugins/ToneEngine.cpp)
 target_link_libraries(${PROJECT_NAME}_tone_engine PRIVATE tts_engine pluginlib::pluginlib)
+# Built-in speech-to-text engine plugin "level", which reports bursts of sound in place of words
+add_library(${PROJECT_NAME}_level_engine SHARED src/plugins/LevelSttEngine.cpp)
+target_link_libraries(${PROJECT_NAME}_level_engine PRIVATE stt_engine pluginlib::pluginlib)
 pluginlib_export_plugin_description_file(${PROJECT_NAME} plugins.xml)
 
 # Attach sndfile headers to the library (SYSTEM, propagated to everything linking it) rather
@@ -294,6 +315,18 @@ if(BUILD_TESTING)
     ament_index_cpp::ament_index_cpp
     nlohmann_json::nlohmann_json
     Boost::boost
+    ${audio2_stream_msgs_TARGETS}
+  )
+
+  # Speech-to-text: the engine registry, SttStream, and the level plugin
+  ament_add_gtest(test_stt_engine
+    test/test_stt_engine.cpp
+    TIMEOUT 60
+  )
+  target_link_libraries(test_stt_engine
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
     ${audio2_stream_msgs_TARGETS}
   )
 
@@ -410,6 +443,13 @@ if(BUILD_TESTING)
     TIMEOUT 60
   )
 
+  # Integration test for audio2_stt_node, with the level engine
+  add_launch_test(
+    test/integration/launch/test_audio2_stt_node.launch.py
+    TARGET test_audio2_stt_node_integration
+    TIMEOUT 60
+  )
+
   # Integration test for audio2_record_node
   add_launch_test(
     test/integration/launch/test_audio2_record_node.launch.py
@@ -434,6 +474,7 @@ endif()
 install(TARGETS
   ${PROJECT_NAME}
   ${PROJECT_NAME}_tone_engine
+  ${PROJECT_NAME}_level_engine
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION bin)
@@ -444,6 +485,7 @@ install(TARGETS
   audio2_capture_node
   audio2_node
   audio2_record_node
+  audio2_stt_node
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()
