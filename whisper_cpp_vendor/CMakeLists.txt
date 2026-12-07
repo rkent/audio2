@@ -16,7 +16,12 @@ option(WHISPER_VENDOR_CUDA "Build whisper.cpp with CUDA (GGML_CUDA); needs the C
 # Off, audio2_whisper_stt downloads every model, the default ones included, when it is first
 # used, so this package carries no model.
 option(WHISPER_VENDOR_INSTALL_MODELS
-  "Download the default models (base.en and Silero VAD) at build time, and install them" OFF)
+  "Download a Whisper model (WHISPER_VENDOR_MODEL) and the Silero VAD model at build time, and install them"
+  OFF)
+# The Whisper model WHISPER_VENDOR_INSTALL_MODELS installs, which audio2_whisper_stt then uses by
+# default
+set(WHISPER_VENDOR_MODEL "base.en" CACHE STRING
+  "Whisper model to install with WHISPER_VENDOR_INSTALL_MODELS, such as small.en (ggml-NAME.bin)")
 
 set(WHISPER_STAGING_DIR "${CMAKE_CURRENT_BINARY_DIR}/staging")
 
@@ -57,16 +62,14 @@ externalproject_get_property(whisper_upstream SOURCE_DIR)
 # Where models come from: pinned revisions of Hugging Face repositories. audio2_whisper_stt
 # reads them from model_sources.txt, installed below, and downloads ggml-NAME.bin from them,
 # checking each file against the SHA256 and size Hugging Face reports for it at that revision.
-# To update, change a revision; the hashes of the default models below must change with it.
+# To update, change a revision; the hashes below of the models of that revision change with it.
 set(WHISPER_MODELS_REPO "https://huggingface.co/ggerganov/whisper.cpp")
 set(WHISPER_MODELS_REVISION "5359861c739e955e79d9a303bcbc70fb988958b1")
 set(WHISPER_VAD_REPO "https://huggingface.co/ggml-org/whisper-vad")
 set(WHISPER_VAD_REVISION "9ffd54a1e1ee413ddf265af9913beaf518d1639b")
-configure_file(model_sources.txt.in model_sources.txt @ONLY)
 
-# The default models, installed with WHISPER_VENDOR_INSTALL_MODELS
-set(WHISPER_DEFAULT_MODEL "base.en")
-set(WHISPER_DEFAULT_MODEL_HASH "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002")
+# Hashes known without asking Hugging Face: of base.en, the usual model, and of the VAD model
+set(WHISPER_BASE_EN_HASH "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002")
 set(WHISPER_VAD_MODEL "silero-v6.2.0")
 set(WHISPER_VAD_MODEL_HASH "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987")
 
@@ -93,14 +96,69 @@ function(download_model url path expected)
   endif()
 endfunction()
 
+# Set var to the SHA256 of model ggml-NAME.bin at the pinned revision, from Hugging Face's list
+# of the revision's files (each with its lfs.oid, the SHA256, and lfs.size). The list is kept in
+# the build folder: the revision is fixed, so it does not change.
+function(look_up_model_hash name var)
+  set(listing "${CMAKE_CURRENT_BINARY_DIR}/whisper_models_${WHISPER_MODELS_REVISION}.json")
+  if(NOT EXISTS "${listing}")
+    set(api "https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/${WHISPER_MODELS_REVISION}")
+    file(DOWNLOAD "${api}" "${listing}.part" TLS_VERIFY ON STATUS status)
+    list(GET status 0 code)
+    if(NOT code EQUAL 0)
+      list(GET status 1 message)
+      file(REMOVE "${listing}.part")
+      message(FATAL_ERROR "Cannot read the list of whisper models from ${api}: ${message}")
+    endif()
+    file(RENAME "${listing}.part" "${listing}")
+  endif()
+  file(READ "${listing}" json)
+  string(JSON count LENGTH "${json}")
+  math(EXPR last "${count} - 1")
+  foreach(i RANGE ${last})
+    string(JSON path GET "${json}" ${i} path)
+    if(path STREQUAL "ggml-${name}.bin")
+      string(JSON hash ERROR_VARIABLE no_lfs GET "${json}" ${i} lfs oid)
+      if(no_lfs OR NOT hash MATCHES "^[0-9a-f]+$")
+        message(FATAL_ERROR "Hugging Face gives no SHA256 for whisper model ${name}")
+      endif()
+      set(${var} "${hash}" PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+  message(FATAL_ERROR "There is no whisper model ${name} (WHISPER_VENDOR_MODEL). The models are "
+    "listed at ${WHISPER_MODELS_REPO}/tree/${WHISPER_MODELS_REVISION}")
+endfunction()
+
+set(WHISPER_DEFAULT_LINE "")
 if(WHISPER_VENDOR_INSTALL_MODELS)
+  if(NOT WHISPER_VENDOR_MODEL MATCHES "^[A-Za-z0-9._-]+$")
+    message(FATAL_ERROR "WHISPER_VENDOR_MODEL must be one model name, such as small.en")
+  endif()
+  if(WHISPER_VENDOR_MODEL STREQUAL "base.en")
+    set(model_hash "${WHISPER_BASE_EN_HASH}")
+  else()
+    look_up_model_hash("${WHISPER_VENDOR_MODEL}" model_hash)
+  endif()
+  # Only the chosen model is installed: forget one chosen before
+  file(GLOB previous "${WHISPER_MODEL_DIR}/ggml-*.bin")
+  foreach(file ${previous})
+    get_filename_component(name "${file}" NAME)
+    if(NOT name STREQUAL "ggml-${WHISPER_VENDOR_MODEL}.bin" AND
+      NOT name STREQUAL "ggml-${WHISPER_VAD_MODEL}.bin")
+      file(REMOVE "${file}")
+    endif()
+  endforeach()
   download_model(
-    "${WHISPER_MODELS_REPO}/resolve/${WHISPER_MODELS_REVISION}/ggml-${WHISPER_DEFAULT_MODEL}.bin"
-    "${WHISPER_MODEL_DIR}/ggml-${WHISPER_DEFAULT_MODEL}.bin" "${WHISPER_DEFAULT_MODEL_HASH}")
+    "${WHISPER_MODELS_REPO}/resolve/${WHISPER_MODELS_REVISION}/ggml-${WHISPER_VENDOR_MODEL}.bin"
+    "${WHISPER_MODEL_DIR}/ggml-${WHISPER_VENDOR_MODEL}.bin" "${model_hash}")
   download_model(
     "${WHISPER_VAD_REPO}/resolve/${WHISPER_VAD_REVISION}/ggml-${WHISPER_VAD_MODEL}.bin"
     "${WHISPER_MODEL_DIR}/ggml-${WHISPER_VAD_MODEL}.bin" "${WHISPER_VAD_MODEL_HASH}")
+  # The engine's default model is the one installed
+  set(WHISPER_DEFAULT_LINE "default ${WHISPER_VENDOR_MODEL}")
 endif()
+configure_file(model_sources.txt.in model_sources.txt @ONLY)
 
 # The library, its headers, and its CMake package configuration (find_package(whisper)), less
 # the pkg-config files and any programs

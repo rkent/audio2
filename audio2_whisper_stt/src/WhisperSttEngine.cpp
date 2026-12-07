@@ -295,12 +295,13 @@ std::optional<std::string> WhisperSttEngine::initialize(
 
   std::string model = declare("model", std::string(),
       "Whisper model: a name such as base.en, or the path of a ggml model file",
-      "Empty for the node's stt_model parameter, or base.en if that is empty too.").as_string();
+      "Empty for the node's stt_model parameter, or if that is empty too, the model installed "
+      "with whisper_cpp_vendor, or base.en.").as_string();
   if (model.empty() && node.has_parameter("stt_model")) {
     model = node.get_parameter("stt_model").as_string();
   }
   if (model.empty()) {
-    model = DEFAULT_MODEL;
+    model = default_model();
   }
   const std::string vad_model = declare("vad_model", std::string(),
       "Voice activity detection model: a name or the path of a ggml Silero model file",

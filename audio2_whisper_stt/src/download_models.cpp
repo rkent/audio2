@@ -3,8 +3,8 @@
 //
 //   ros2 run audio2_whisper_stt download_models [--cache-dir DIR] [NAME ...]
 //
-// With no NAME, the models the engine uses by default: base.en and the Silero voice activity
-// detector. Models that are installed or already downloaded are left alone.
+// With no NAME, the models the engine uses by default: base.en (or the model whisper_cpp_vendor
+// installed) and the Silero voice activity detector. Models that are installed or already downloaded are left alone.
 
 #include <cstdio>
 #include <cstring>
@@ -14,7 +14,6 @@
 #include "ModelStore.hpp"
 
 using audio2_whisper_stt::DEFAULT_CACHE_DIR;
-using audio2_whisper_stt::DEFAULT_MODEL;
 using audio2_whisper_stt::DEFAULT_VAD_MODEL;
 
 namespace
@@ -28,7 +27,7 @@ void usage(std::FILE * out)
     "With no NAME, the default models: %s and %s.\n"
     "  --cache-dir DIR  folder to download into, as the whisper.cache_dir parameter of the\n"
     "                   node (default: %s, in the working directory)\n",
-    DEFAULT_MODEL, DEFAULT_VAD_MODEL, DEFAULT_CACHE_DIR);
+    audio2_whisper_stt::default_model().c_str(), DEFAULT_VAD_MODEL, DEFAULT_CACHE_DIR);
 }
 
 }  // namespace
@@ -53,7 +52,7 @@ int main(int argc, char ** argv)
     }
   }
   if (names.empty()) {
-    names = {DEFAULT_MODEL, DEFAULT_VAD_MODEL};
+    names = {audio2_whisper_stt::default_model(), DEFAULT_VAD_MODEL};
   }
 
   int failures = 0;

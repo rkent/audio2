@@ -28,7 +28,8 @@ Options of `whisper_cpp_vendor`, given with `--cmake-args`:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `WHISPER_VENDOR_INSTALL_MODELS` | `OFF` | Download `base.en` and the Silero model at build time, with pinned hashes, and install them. Needed for the transcription tests, which download nothing |
+| `WHISPER_VENDOR_INSTALL_MODELS` | `OFF` | Download a Whisper model and the Silero model at build time, check their hashes, and install them. Needed for the transcription tests, which download nothing |
+| `WHISPER_VENDOR_MODEL` | `base.en` | The Whisper model `WHISPER_VENDOR_INSTALL_MODELS` installs, such as `small.en`. It is then the default model |
 | `WHISPER_VENDOR_NATIVE` | `ON` | Optimize for this computer's CPU. Turn off to build for other computers |
 | `WHISPER_VENDOR_CUDA` | `OFF` | Build with CUDA, for `whisper.use_gpu`. Needs the CUDA toolkit |
 
@@ -95,8 +96,9 @@ host), and the image needs the CUDA toolkit to build.
 Options are kept in the package's CMake cache (`build/whisper_cpp_vendor/CMakeCache.txt`): a
 later plain `colcon build` keeps them. Change one by giving it again, or add
 `--cmake-clean-cache` to go back to the defaults. Changing them reconfigures whisper.cpp in a
-few seconds; turning CUDA on recompiles it. Turning `WHISPER_VENDOR_INSTALL_MODELS` off does not
-remove models already installed: delete `install/whisper_cpp_vendor` and build again.
+few seconds; turning CUDA on recompiles it. Turning `WHISPER_VENDOR_INSTALL_MODELS` off, or
+changing `WHISPER_VENDOR_MODEL`, does not remove models already installed, though the default
+follows the change: to remove them, delete `install/whisper_cpp_vendor` and build again.
 
 `--cmake-args` goes to every package being built, so give it with `--packages-select
 whisper_cpp_vendor`, or other packages warn that they do not use it. To give the options on
@@ -106,7 +108,8 @@ every build, put them in a `colcon.meta` file where you run `colcon build`:
 {
   "names": {
     "whisper_cpp_vendor": {
-      "cmake-args": ["-DWHISPER_VENDOR_CUDA=ON", "-DWHISPER_VENDOR_INSTALL_MODELS=ON"]
+      "cmake-args": ["-DWHISPER_VENDOR_CUDA=ON", "-DWHISPER_VENDOR_INSTALL_MODELS=ON",
+                     "-DWHISPER_VENDOR_MODEL=small.en"]
     }
   }
 }
@@ -136,7 +139,7 @@ For a robot that must not download while it runs, download the models ahead of t
 folder the node will run in, and turn downloads off:
 
 ```bash
-ros2 run audio2_whisper_stt download_models            # base.en and the Silero model
+ros2 run audio2_whisper_stt download_models            # the default model and Silero
 ros2 run audio2_whisper_stt download_models small.en   # others, by name
 ros2 run audio2_stream audio2_stt_node --ros-args -p stt_model:=small.en -p whisper.download:=false
 ```
@@ -162,7 +165,9 @@ The model is chosen when the engine starts:
 
 1. the `whisper.model` parameter, if it is set;
 2. otherwise the node's `stt_model` parameter, if it is set;
-3. otherwise `base.en`.
+3. otherwise the model installed with `whisper_cpp_vendor` (`WHISPER_VENDOR_MODEL`), if it
+   installed one;
+4. otherwise `base.en`.
 
 The value is either a model name (see [Models](#smaller-and-larger-models)), or the path of a
 ggml model file: one with a `/` in it, or ending in `.bin`.
@@ -204,8 +209,8 @@ ros2 run audio2_stream audio2_stt_node --ros-args --log-level audio2_whisper_stt
 ## Tests
 
 `test_whisper_engine` transcribes whisper.cpp's sample recording (`jfk.wav`, installed by
-`whisper_cpp_vendor`) with `base.en`. It runs only if `whisper_cpp_vendor` was built with
-`WHISPER_VENDOR_INSTALL_MODELS`, and otherwise is skipped, saying so: tests download nothing.
+`whisper_cpp_vendor`) with the model `whisper_cpp_vendor` installed. It runs only if it was built
+with `WHISPER_VENDOR_INSTALL_MODELS`, and otherwise is skipped, saying so: tests download nothing.
 `test_speech_segmenter` tests the segmentation without any model. `test_model_store` tests
 finding models and downloading them, from a local HTTP server that answers as Hugging Face
 does, rather than the network.

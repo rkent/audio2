@@ -82,7 +82,7 @@ if(BUILD_TESTING)
   # was built with WHISPER_VENDOR_INSTALL_MODELS
   ament_add_gtest(test_whisper_engine test/test_whisper_engine.cpp TIMEOUT 300)
   target_link_libraries(test_whisper_engine
-    ${PROJECT_NAME}_engine ament_index_cpp::ament_index_cpp)
+    ${PROJECT_NAME}_engine ${PROJECT_NAME}_models ament_index_cpp::ament_index_cpp)
   find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
   target_link_libraries(test_whisper_engine ${SNDFILE_LIBRARIES})
 endif()

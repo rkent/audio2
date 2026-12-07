@@ -8,7 +8,8 @@
     with OpenAI's Whisper models on the CPU. Builds a pinned release as shared libraries
     (find_package(whisper)), and installs the pinned Hugging Face revisions that
     audio2_whisper_stt downloads models from (model_sources.txt). With
-    WHISPER_VENDOR_INSTALL_MODELS, also installs the default models (base.en and Silero VAD).
+    WHISPER_VENDOR_INSTALL_MODELS, also installs a Whisper model (WHISPER_VENDOR_MODEL, base.en
+    by default) and the Silero VAD model.
   </description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <!-- Apache-2.0: this package's own files. MIT: whisper.cpp, the Whisper models and the Silero

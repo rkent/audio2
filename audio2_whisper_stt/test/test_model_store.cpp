@@ -229,9 +229,11 @@ TEST(ModelSources, Parses)
     "\n"
     "models https://example.com/models\n"
     "  vad\thttps://example.com/vad  \n"
-    "list https://example.com/list\n", error);
+    "list https://example.com/list\n"
+    "default small.en\n", error);
   ASSERT_TRUE(sources.has_value()) << error;
   EXPECT_EQ(sources->list, "https://example.com/list");
+  EXPECT_EQ(sources->default_model, "small.en");
   EXPECT_EQ(sources->url_of("small.en"), "https://example.com/models/ggml-small.en.bin");
   EXPECT_EQ(sources->url_of("silero-v6.2.0"), "https://example.com/vad/ggml-silero-v6.2.0.bin");
 

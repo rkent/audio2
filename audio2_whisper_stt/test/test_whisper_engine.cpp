@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ament_index_cpp/get_package_share_directory.hpp"
+#include "ModelStore.hpp"
 #include "WhisperSttEngine.hpp"
 
 using audio2_stream::SttParams;
@@ -63,7 +64,9 @@ protected:
   {
     WhisperSettings settings;
     std::string error;
-    auto model = WhisperSttEngine::find_model("base.en", error);
+    // The model whisper_cpp_vendor installed: base.en unless WHISPER_VENDOR_MODEL says otherwise
+    model_name_ = audio2_whisper_stt::default_model();
+    auto model = WhisperSttEngine::find_model(model_name_, error);
     auto vad = WhisperSttEngine::find_model("silero-v6.2.0", error);
     if (!model || !vad) {
       // whisper_cpp_vendor installs them only if asked to; the tests download nothing
@@ -73,7 +76,7 @@ protected:
     }
     engine_ = std::make_unique<WhisperSttEngine>();
     settings.model_path = *model;
-    settings.model_name = "base.en";
+    settings.model_name = model_name_;
     settings.vad_model_path = *vad;
     settings.segmenter.window = WhisperSttEngine::VAD_WINDOW;
     settings.segmenter.min_silence = 8000;
@@ -120,11 +123,13 @@ protected:
 
   static std::unique_ptr<WhisperSttEngine> engine_;
   static std::string skip_reason_;
+  static std::string model_name_;
   std::atomic<bool> stop_{false};
 };
 
 std::unique_ptr<WhisperSttEngine> WhisperEngineTest::engine_;
 std::string WhisperEngineTest::skip_reason_;
+std::string WhisperEngineTest::model_name_;
 
 }  // namespace
 
@@ -166,8 +171,13 @@ TEST_F(WhisperEngineTest, Languages)
   std::string error;
   SttParams params;
   params.language = "de";
-  EXPECT_EQ(engine_->start(params, [](const SttTranscript &) {}, stop_, error), nullptr);
-  EXPECT_NE(error.find("English only"), std::string::npos) << error;
+  if (model_name_.find(".en") != std::string::npos) {
+    EXPECT_EQ(engine_->start(params, [](const SttTranscript &) {}, stop_, error), nullptr);
+    EXPECT_NE(error.find("English only"), std::string::npos) << error;
+  } else {
+    EXPECT_NE(engine_->start(params, [](const SttTranscript &) {}, stop_, error), nullptr)
+      << error;
+  }
   params.language = "xx";
   EXPECT_EQ(engine_->start(params, [](const SttTranscript &) {}, stop_, error), nullptr);
   EXPECT_NE(error.find("does not know"), std::string::npos) << error;

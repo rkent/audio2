@@ -11,14 +11,16 @@
 namespace audio2_whisper_stt
 {
 
-// The models the engine uses unless told otherwise
+// The models the engine uses unless told otherwise. whisper_cpp_vendor may install another
+// Whisper model, which is then the default (see default_model()).
 constexpr const char * DEFAULT_MODEL = "base.en";
 constexpr const char * DEFAULT_VAD_MODEL = "silero-v6.2.0";
 // Folder of downloaded models, relative to the working directory, as for the piper voices
 constexpr const char * DEFAULT_CACHE_DIR = ".cache/whisper_cpp";
 
 // Where models are downloaded from, as in whisper_cpp_vendor's model_sources.txt: lines of
-// "models URL", "vad URL" and "list URL". Blank lines and lines starting with # are ignored.
+// "models URL", "vad URL", "list URL" and, if whisper_cpp_vendor installed a model,
+// "default NAME". Blank lines and lines starting with # are ignored.
 struct ModelSources
 {
   // Folder URL of the Whisper models, and of the Silero voice activity detectors (silero-*)
@@ -26,6 +28,8 @@ struct ModelSources
   std::string vad;
   // Web page that lists the models
   std::string list;
+  // The Whisper model whisper_cpp_vendor installed, if any
+  std::string default_model;
 
   // Parse the text of a file; nullopt, with the reason in error, if it is malformed
   static std::optional<ModelSources> parse(const std::string & text, std::string & error);
@@ -35,6 +39,10 @@ struct ModelSources
   // The URL of a model's file, ggml-NAME.bin
   std::string url_of(const std::string & name) const;
 };
+
+// The Whisper model to use when none is named: the one whisper_cpp_vendor installed, if it
+// installed one, else DEFAULT_MODEL
+std::string default_model();
 
 // A model to download: the file ggml-NAME.bin at url, which must have this SHA256 and size
 struct ModelEntry

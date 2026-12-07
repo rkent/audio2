@@ -210,12 +210,13 @@ std::optional<ModelSources> ModelSources::parse(const std::string & text, std::s
       continue;
     }
     if (!(fields >> value) || (fields >> extra) ||
-      (key != "models" && key != "vad" && key != "list"))
+      (key != "models" && key != "vad" && key != "list" && key != "default"))
     {
       error = "malformed line in the model sources: " + line;
       return std::nullopt;
     }
-    (key == "models" ? sources.models : key == "vad" ? sources.vad : sources.list) = value;
+    (key == "models" ? sources.models : key == "vad" ? sources.vad :
+    key == "list" ? sources.list : sources.default_model) = value;
   }
   if (sources.models.empty() || sources.vad.empty()) {
     error = "the model sources give no models or no vad URL";
@@ -243,6 +244,13 @@ std::optional<ModelSources> ModelSources::installed(std::string & error)
     error += " (" + path.string() + ")";
   }
   return sources;
+}
+
+std::string default_model()
+{
+  std::string error;
+  auto sources = ModelSources::installed(error);
+  return sources && !sources->default_model.empty() ? sources->default_model : DEFAULT_MODEL;
 }
 
 std::string ModelSources::url_of(const std::string & name) const

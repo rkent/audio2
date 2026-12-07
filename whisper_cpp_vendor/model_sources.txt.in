@@ -5,3 +5,5 @@
 models @WHISPER_MODELS_REPO@/resolve/@WHISPER_MODELS_REVISION@
 vad @WHISPER_VAD_REPO@/resolve/@WHISPER_VAD_REVISION@
 list @WHISPER_MODELS_REPO@/tree/@WHISPER_MODELS_REVISION@
+# The model installed with whisper_cpp_vendor (WHISPER_VENDOR_MODEL), the engine's default
+@WHISPER_DEFAULT_LINE@
