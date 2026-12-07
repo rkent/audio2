@@ -641,7 +641,7 @@ private:
   // Arrival time of the latest chunk of each chunk stream still awaiting its end-of-stream
   std::map<UuidKey, rclcpp::Time> last_chunk_times_;
   std::unique_ptr<MessageSource> message_source_;
-  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
+  audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<std::jthread> check_thread_;
   std::unique_ptr<IAudioDeviceProxy> preopened_proxy_;

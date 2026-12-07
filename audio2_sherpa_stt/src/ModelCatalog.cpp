@@ -15,7 +15,7 @@
 #include <set>
 #include <sstream>
 
-#include "ament_index_cpp/get_package_share_directory.hpp"
+#include "audio2_stream/ament_index.hpp"
 #include "rclcpp/logging.hpp"
 
 namespace audio2_sherpa_stt
@@ -42,7 +42,7 @@ std::string megabytes(std::uint64_t bytes)
 std::optional<fs::path> vendor_share(std::string & error)
 {
   try {
-    return fs::path(ament_index_cpp::get_package_share_directory("sherpa_onnx_vendor"));
+    return audio2_stream::ament_index::package_share_path("sherpa_onnx_vendor");
   } catch (const std::exception & e) {
     error = std::string("cannot find sherpa_onnx_vendor: ") + e.what();
     return std::nullopt;

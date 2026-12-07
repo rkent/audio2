@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "ament_index_cpp/get_package_share_directory.hpp"
+#include "audio2_stream/ament_index.hpp"
 #include "sherpa-onnx/c-api/cxx-api.h"
 
 namespace audio2_sherpa_stt
@@ -74,9 +74,8 @@ std::string provider_with_options(const std::string & provider)
   }
   static const std::string options = [] {
       try {
-        const auto path = std::filesystem::path(
-          ament_index_cpp::get_package_share_directory("audio2_sherpa_stt")) / "config" /
-          "onnxruntime.config";
+        const auto path = audio2_stream::ament_index::package_share_path("audio2_sherpa_stt") /
+          "config" / "onnxruntime.config";
         if (std::filesystem::is_regular_file(path)) {
           return path.string();
         }

@@ -257,7 +257,7 @@ private:
   std::map<UuidKey, Stream> streams_;
   rclcpp::Subscription<AudioChunk>::SharedPtr audio_subscriber_;
   rclcpp::TimerBase::SharedPtr timer_;
-  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
+  audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
 };
 

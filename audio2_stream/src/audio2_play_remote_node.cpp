@@ -176,7 +176,7 @@ private:
   // The topic each stream in audio_streams_ publishes to, at the same index
   std::vector<std::string> topics_;
   std::unique_ptr<MessageSource> message_source_;
-  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
+  audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<std::jthread> check_thread_;
 };

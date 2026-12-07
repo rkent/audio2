@@ -18,10 +18,11 @@ set(DIZIONE_GIT_TAG "8cd889e4de7be6bd1dd2e6891344a0729fa14dd4")
 set(DIZIONE_STAGING_DIR "${CMAKE_CURRENT_BINARY_DIR}/staging")
 
 # Upstream is a pure Python project, so ament_vendor() (which builds with CMake) does not
-# apply. Fetch the pinned commit and install it with pip into a staging directory; the
-# install() rules below copy it into the install space.
-# --no-deps: its one dependency, NumPy, is installed separately (see package.xml).
-# --no-build-isolation: build with the system setuptools rather than downloading one.
+# apply. Fetch the pinned commit and copy its package (src/dizione, with its data) into a
+# staging directory; the install() rules below copy that into the install space. It is copied
+# rather than installed with pip, as the setuptools of older distributions (59, on Ubuntu
+# 22.04) cannot read its pyproject.toml and install an empty package. Its one dependency,
+# NumPy, is installed separately (see package.xml).
 externalproject_add(dizione_upstream
   GIT_REPOSITORY "${DIZIONE_GIT_URL}"
   GIT_TAG "${DIZIONE_GIT_TAG}"
@@ -31,11 +32,7 @@ externalproject_add(dizione_upstream
   BUILD_COMMAND
     ${CMAKE_COMMAND} -E rm -rf "${DIZIONE_STAGING_DIR}"
     COMMAND
-    ${Python3_EXECUTABLE} -m pip install
-      --no-deps --no-build-isolation --no-compile
-      --disable-pip-version-check --no-warn-script-location
-      --target "${DIZIONE_STAGING_DIR}"
-      <SOURCE_DIR>
+    ${CMAKE_COMMAND} -E copy_directory <SOURCE_DIR>/src/dizione "${DIZIONE_STAGING_DIR}/dizione"
   INSTALL_COMMAND ""
 )
 externalproject_get_property(dizione_upstream SOURCE_DIR)
@@ -86,12 +83,11 @@ foreach(_index RANGE 0 ${_last} 2)
   endif()
 endforeach()
 
-# The dizione package and its metadata. pip's bin/ (the dizione command line script) is left
-# out.
+# The dizione package
 install(
   DIRECTORY "${DIZIONE_STAGING_DIR}/"
   DESTINATION "${PYTHON_INSTALL_DIR}"
-  PATTERN "bin" EXCLUDE
+  PATTERN "__pycache__" EXCLUDE
 )
 
 # The model, so that it need not be downloaded at run time

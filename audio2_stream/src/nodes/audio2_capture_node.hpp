@@ -333,7 +333,7 @@ public:
 private:
   std::vector<std::unique_ptr<AudioStream>> audio_streams_;
   std::vector<rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr> copy_publishers_;
-  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
+  audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;

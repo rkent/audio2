@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "ament_index_cpp/get_package_share_directory.hpp"
+#include "audio2_stream/ament_index.hpp"
 #include "ModelCatalog.hpp"
 #include "SherpaSttEngine.hpp"
 
@@ -50,7 +50,7 @@ std::string normalize(const std::string & text)
 
 fs::path vendor_share()
 {
-  return ament_index_cpp::get_package_share_directory("sherpa_onnx_vendor");
+  return audio2_stream::ament_index::package_share_path("sherpa_onnx_vendor");
 }
 
 std::vector<float> read_mono_16k(const std::string & path)

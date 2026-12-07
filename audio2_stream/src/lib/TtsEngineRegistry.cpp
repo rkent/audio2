@@ -10,10 +10,8 @@
 #include "HttpTemplateEngine.hpp"
 #include "WorkerEngine.hpp"
 #include "engine_plugins.hpp"
+#include "audio2_stream/ament_index.hpp"
 
-#include <ament_index_cpp/get_package_share_directory.hpp>
-#include <ament_index_cpp/get_resource.hpp>
-#include <ament_index_cpp/get_resources.hpp>
 #include <nlohmann/json.hpp>
 
 namespace audio2_stream
@@ -67,13 +65,12 @@ namespace
 // The worker command registered under name in the ament index, or an error message
 std::variant<std::vector<std::string>, std::string> worker_command(const std::string & name)
 {
-  std::string content, prefix;
-  if (!ament_index_cpp::get_resource(TtsEngineRegistry::WORKER_RESOURCE_TYPE, name, content,
-    &prefix))
-  {
+  auto resource = ament_index::get_resource(TtsEngineRegistry::WORKER_RESOURCE_TYPE, name);
+  if (!resource) {
     return std::string("worker resource not found");
   }
-  auto json = nlohmann::json::parse(content, nullptr, false);
+  const std::string prefix = resource->prefix.string();
+  auto json = nlohmann::json::parse(resource->contents, nullptr, false);
   if (!json.is_object() || !json.contains("executable") || !json["executable"].is_string()) {
     return std::string("worker resource in ") + prefix +
            " is not a JSON object with an \"executable\" string";
@@ -167,8 +164,7 @@ void TtsEngineRegistry::load_templates(
 {
   std::filesystem::path template_dir;
   try {
-    template_dir = std::filesystem::path(
-      ament_index_cpp::get_package_share_directory("audio2_stream")) / "templates" / "tts";
+    template_dir = ament_index::package_share_path("audio2_stream") / "templates" / "tts";
   } catch (const std::exception & e) {
     RCLCPP_ERROR(registry_logger, "Cannot find text-to-speech templates: %s", e.what());
     return;
@@ -214,9 +210,9 @@ void TtsEngineRegistry::load_workers(
   rclcpp::Node & node,
   std::chrono::steady_clock::duration retry_interval)
 {
-  std::map<std::string, std::string> resources;
+  std::map<std::string, std::filesystem::path> resources;
   try {
-    resources = ament_index_cpp::get_resources(WORKER_RESOURCE_TYPE);
+    resources = ament_index::get_resources(WORKER_RESOURCE_TYPE);
   } catch (const std::exception & e) {
     RCLCPP_ERROR(registry_logger, "Cannot look for text-to-speech workers: %s", e.what());
     return;
@@ -229,7 +225,7 @@ void TtsEngineRegistry::load_workers(
     if (slots_.contains(name)) {
       RCLCPP_WARN(registry_logger,
         "Ignoring text-to-speech worker %s from %s: an engine plugin of that name takes "
-        "precedence", name.c_str(), prefix.c_str());
+        "precedence", name.c_str(), prefix.string().c_str());
       continue;
     }
     auto command = worker_command(name);

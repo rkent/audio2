@@ -24,7 +24,7 @@ set_target_properties(${PROJECT_NAME}_models PROPERTIES POSITION_INDEPENDENT_COD
 target_include_directories(${PROJECT_NAME}_models PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(${PROJECT_NAME}_models
   PUBLIC rclcpp::rclcpp
-  PRIVATE ament_index_cpp::ament_index_cpp CURL::libcurl OpenSSL::Crypto
+  PRIVATE audio2_stream::stt_engine ament_index_cpp::ament_index_cpp CURL::libcurl OpenSSL::Crypto
 )
 
 # The engine, without its plugin export, so the tests can use it directly

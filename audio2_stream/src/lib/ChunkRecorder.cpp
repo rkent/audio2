@@ -129,7 +129,7 @@ std::optional<int> record_format_for_path(const std::string & path)
     return SF_FORMAT_OGG | SF_FORMAT_OPUS;
   }
   if (ext == ".mp3") {
-    return SF_FORMAT_MPEG | SF_FORMAT_MPEG_LAYER_III;
+    return SNDFILE_FORMAT_MPEG | SNDFILE_FORMAT_MPEG_LAYER_III;
   }
   return std::nullopt;
 }

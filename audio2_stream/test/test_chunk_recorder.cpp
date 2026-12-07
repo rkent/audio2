@@ -5,11 +5,13 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <iostream>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "audio2_stream/ChunkRecorder.hpp"
+#include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/config.hpp"
 
 namespace fs = std::filesystem;
@@ -161,7 +163,7 @@ TEST(RecordPattern, FormatFromExtension)
   EXPECT_EQ(audio2_stream::record_format_for_path("a.ogg"), SF_FORMAT_OGG | SF_FORMAT_VORBIS);
   EXPECT_EQ(audio2_stream::record_format_for_path("a.opus"), SF_FORMAT_OGG | SF_FORMAT_OPUS);
   EXPECT_EQ(audio2_stream::record_format_for_path("a.mp3"),
-    SF_FORMAT_MPEG | SF_FORMAT_MPEG_LAYER_III);
+    SNDFILE_FORMAT_MPEG | SNDFILE_FORMAT_MPEG_LAYER_III);
   EXPECT_FALSE(audio2_stream::record_format_for_path("a.aac").has_value());
   EXPECT_THROW(ChunkRecorder(ChunkRecorder::Options{"a.aac", 0.0, 2.0}), std::invalid_argument);
 }
@@ -316,6 +318,15 @@ TEST(ChunkRecorder, WritesCompressedFormats)
   TempDir dir;
   const auto now = Clock::now();
   for (const std::string name : {"a.flac", "a.ogg", "a.opus", "a.mp3"}) {
+    SF_INFO info{};
+    info.samplerate = 48000;
+    info.channels = 1;
+    info.format = *audio2_stream::record_format_for_path(name);
+    if (!sf_format_check(&info)) {
+      // MP3 needs libsndfile 1.1.0 or later (Ubuntu 22.04 has 1.0.31)
+      std::cout << "libsndfile cannot write " << name << ", skipped\n";
+      continue;
+    }
     ChunkRecorder recorder(options_for(dir, name));
     for (uint32_t seq = 1; seq <= 10; ++seq) {
       recorder.feed(make_chunk(1, seq, 48000, 1, (seq - 1) * FRAMES), now);

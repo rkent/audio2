@@ -18,6 +18,7 @@
   <depend>armadillo</depend>
   <depend>curl</depend>
   <depend>nlohmann-json-dev</depend>
+  <depend>ament_index_cpp</depend>
   <depend>pluginlib</depend>
   <!-- libspeexdsp-dev has no rosdep key; apt_requirements.txt installs it -->
   <buildtool_depend>pkg-config</buildtool_depend>

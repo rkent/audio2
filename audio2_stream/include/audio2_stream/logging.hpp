@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "rclcpp/rclcpp.hpp"
+#include "rclcpp/version.h"
 #include "rcutils/error_handling.h"
 #include "rcutils/logging.h"
 
@@ -22,6 +23,14 @@ namespace audio2_stream::logging
 
 inline constexpr const char * FRAMES_LOGGER = "audio2_stream.frames";
 inline constexpr const char * LOG_FRAMES_PARAMETER = "log_frames";
+
+// The handle of the callback that applies the log_frames parameter. Humble's rclcpp (16) has no
+// callbacks run after parameters are set, so there it is one run before, which accepts them all.
+#if RCLCPP_VERSION_MAJOR >= 17
+using LogFramesCallbackHandle = rclcpp::node_interfaces::PostSetParametersCallbackHandle;
+#else
+using LogFramesCallbackHandle = rclcpp::node_interfaces::OnSetParametersCallbackHandle;
+#endif
 
 // Audio streams: their sources and sinks, and the formats they choose
 inline const rclcpp::Logger & stream()
@@ -67,7 +76,7 @@ inline void set_log_frames(bool enable)
 // is false, per-chunk logging stays off even with --log-level audio2_stream:=debug; a level given
 // for audio2_stream.frames itself on the command line is kept. Hold the returned handle for as
 // long as the node lives.
-inline rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr
+inline LogFramesCallbackHandle::SharedPtr
 declare_log_frames_parameter(rclcpp::Node & node)
 {
   auto desc = rcl_interfaces::msg::ParameterDescriptor();
@@ -78,14 +87,24 @@ declare_log_frames_parameter(rclcpp::Node & node)
   if (enable || rcutils_logging_get_logger_level(FRAMES_LOGGER) == RCUTILS_LOG_SEVERITY_UNSET) {
     set_log_frames(enable);
   }
-  return node.add_post_set_parameters_callback(
-    [](const std::vector<rclcpp::Parameter> & parameters) {
+  auto apply = [](const std::vector<rclcpp::Parameter> & parameters) {
       for (const auto & parameter : parameters) {
         if (parameter.get_name() == LOG_FRAMES_PARAMETER) {
           set_log_frames(parameter.as_bool());
         }
       }
+    };
+#if RCLCPP_VERSION_MAJOR >= 17
+  return node.add_post_set_parameters_callback(apply);
+#else
+  return node.add_on_set_parameters_callback(
+    [apply](const std::vector<rclcpp::Parameter> & parameters) {
+      apply(parameters);
+      rcl_interfaces::msg::SetParametersResult result;
+      result.successful = true;
+      return result;
     });
+#endif
 }
 
 }  // namespace audio2_stream::logging

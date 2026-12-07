@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "ament_index_cpp/get_package_share_directory.hpp"
+#include "audio2_stream/ament_index.hpp"
 #include "ModelStore.hpp"
 #include "WhisperSttEngine.hpp"
 
@@ -135,8 +135,8 @@ std::string WhisperEngineTest::model_name_;
 
 TEST_F(WhisperEngineTest, TranscribesJfk)
 {
-  const auto path = std::filesystem::path(
-    ament_index_cpp::get_package_share_directory("whisper_cpp_vendor")) / "samples" / "jfk.wav";
+  const auto path = audio2_stream::ament_index::package_share_path("whisper_cpp_vendor") /
+    "samples" / "jfk.wav";
   auto samples = read_mono_16k(path.string());
   ASSERT_FALSE(samples.empty());
   // Silence before and after, as from a microphone that is always on

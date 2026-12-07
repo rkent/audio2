@@ -207,7 +207,7 @@ private:
   std::map<std::string, Recording> recordings_;
   rclcpp::Subscription<RecordFile>::SharedPtr record_file_subscriber_;
   rclcpp::TimerBase::SharedPtr timer_;
-  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr log_frames_callback_;
+  audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
 };
 
