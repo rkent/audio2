@@ -20,6 +20,16 @@ set(WHISPER_VENDOR_MODELS "base.en" CACHE STRING
 
 set(WHISPER_STAGING_DIR "${CMAKE_CURRENT_BINARY_DIR}/staging")
 
+# Where the installed libraries look for the libraries they need: next to themselves, and with
+# CUDA, in the toolkit's library directory too. libggml-cuda needs the CUDA runtime and cuBLAS,
+# which are not always where the loader looks (a toolkit not listed in /etc/ld.so.conf.d, as in
+# a tarball install or a container). Entries are separated by |, the LIST_SEPARATOR below.
+set(WHISPER_RPATH "$ORIGIN")
+if(WHISPER_VENDOR_CUDA)
+  find_package(CUDAToolkit REQUIRED)
+  string(APPEND WHISPER_RPATH "|${CUDAToolkit_LIBRARY_DIR}")
+endif()
+
 # Upstream builds with CMake. It is built and installed into a staging directory; the install()
 # rules below copy that into the install space. ament_vendor() would do the same, but is not
 # available on every distribution this repository supports.
@@ -29,12 +39,12 @@ externalproject_add(whisper_upstream
   GIT_SHALLOW FALSE
   # Do not contact the remote again once the pinned commit has been fetched
   UPDATE_DISCONNECTED TRUE
+  LIST_SEPARATOR |
   CMAKE_ARGS
     -DCMAKE_BUILD_TYPE=Release
     -DCMAKE_INSTALL_PREFIX=${WHISPER_STAGING_DIR}
     -DCMAKE_INSTALL_LIBDIR=lib
-    # Find libggml next to libwhisper wherever the install space is
-    -DCMAKE_INSTALL_RPATH=$ORIGIN
+    -DCMAKE_INSTALL_RPATH=${WHISPER_RPATH}
     -DBUILD_SHARED_LIBS=ON
     -DWHISPER_BUILD_EXAMPLES=OFF
     -DWHISPER_BUILD_TESTS=OFF

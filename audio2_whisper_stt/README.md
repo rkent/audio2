@@ -31,11 +31,86 @@ Options of `whisper_cpp_vendor`, given with `--cmake-args`:
 | `WHISPER_VENDOR_NATIVE` | `ON` | Optimize for this computer's CPU. Turn off to build for other computers |
 | `WHISPER_VENDOR_CUDA` | `OFF` | Build with CUDA, for `whisper.use_gpu`. Needs the CUDA toolkit |
 
-For example:
+### Smaller and larger models
+
+`base.en` is a middle size. A smaller model is faster and less accurate; a larger one, slower
+and more accurate. To install the next size down and up as well:
 
 ```bash
-colcon build --packages-select whisper_cpp_vendor --cmake-args -DWHISPER_VENDOR_MODELS="base.en;small.en"
+colcon build --packages-select whisper_cpp_vendor \
+  --cmake-args "-DWHISPER_VENDOR_MODELS=tiny.en;base.en;small.en"
 ```
+
+Quote the list: the shell would take each `;` as the end of a command. Keep `base.en` in it:
+it is the engine's default and the model the tests use. Then choose one when the node starts:
+
+```bash
+ros2 launch audio2 stt.launch.py model:=tiny.en
+ros2 launch audio2 stt.launch.py model:=small.en
+```
+
+How quickly each transcribes, streaming the 11-second sample recording (`jfk.wav`) in real
+time on a laptop. "Behind" is how long after the end of the recording its last words were
+published; all four were correct:
+
+| Model | File | Device | Behind |
+|---|---|---|---|
+| `tiny.en` | 78 MB | CPU | 0.4 s |
+| `base.en` | 148 MB | CPU | 0.7 s |
+| `small.en` | 488 MB | CPU | 3 s |
+| `small.en` | 488 MB | GPU (RTX 3070 Ti Laptop) | 0.1 s |
+
+Larger models (`medium`, `large-v3`, `large-v3-turbo`, and quantized versions) are not among
+the options; download a ggml model file and give its path as the model.
+
+### CUDA
+
+whisper.cpp can transcribe on an NVIDIA GPU. That needs the CUDA toolkit (with `nvcc` on the `PATH`)
+when `whisper_cpp_vendor` is built, and an NVIDIA driver when it runs:
+
+```bash
+colcon build --packages-select whisper_cpp_vendor --cmake-args -DWHISPER_VENDOR_CUDA=ON
+ros2 run audio2_stream audio2_stt_node --ros-args -p stt_model:=small.en -p whisper.use_gpu:=true
+```
+
+`whisper.use_gpu` is false by default, so a CUDA build still transcribes on the CPU until it is
+set. With `--log-level audio2_whisper_stt.whisper_cpp:=debug`, whisper.cpp logs `using CUDA0
+backend` when it uses the GPU. The build takes several minutes longer, compiling whisper.cpp's
+CUDA kernels. The installed libraries look for the CUDA libraries where the toolkit was, so the
+toolkit need not be on the loader's path.
+
+In a docker container, the GPU needs `--gpus all` (and the NVIDIA container toolkit on the
+host), and the image needs the CUDA toolkit to build.
+
+### Changing the options
+
+Options are kept in the package's CMake cache (`build/whisper_cpp_vendor/CMakeCache.txt`): a
+later plain `colcon build` keeps them. Change one by giving it again, or add
+`--cmake-clean-cache` to go back to the defaults. Changing them reconfigures whisper.cpp in a
+few seconds; turning CUDA on recompiles it.
+
+`--cmake-args` goes to every package being built, so give it with `--packages-select
+whisper_cpp_vendor`, or other packages warn that they do not use it. To give the options on
+every build, put them in a `colcon.meta` file where you run `colcon build`:
+
+```json
+{
+  "names": {
+    "whisper_cpp_vendor": {
+      "cmake-args": ["-DWHISPER_VENDOR_CUDA=ON", "-DWHISPER_VENDOR_MODELS=tiny.en;base.en;small.en"]
+    }
+  }
+}
+```
+
+### Where the models are
+
+Models are downloaded only when `whisper_cpp_vendor` is built, never at run time: into
+`build/whisper_cpp_vendor/models`, and installed to
+`install/whisper_cpp_vendor/share/whisper_cpp_vendor/models`, where the engine finds them by
+name. A later build checks their hashes rather than downloading them again. Taking a model out
+of `WHISPER_VENDOR_MODELS` does not remove it: delete `build/whisper_cpp_vendor` and
+`install/whisper_cpp_vendor`, and build again.
 
 ## Running
 

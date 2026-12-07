@@ -306,14 +306,19 @@ std::optional<std::string> WhisperSttEngine::find_model(
   }
   error = "model file " + path.string() + " does not exist";
   if (!is_path) {
-    std::string installed;
+    std::vector<std::string> names;
     for (const auto & entry : fs::directory_iterator(models, ec)) {
       std::string file = entry.path().filename().string();
       if (file.rfind("ggml-", 0) == 0 && entry.path().extension() == ".bin" &&
         file.find("silero") == std::string::npos)
       {
-        installed += (installed.empty() ? "" : ", ") + file.substr(5, file.size() - 9);
+        names.push_back(file.substr(5, file.size() - 9));
       }
+    }
+    std::sort(names.begin(), names.end());
+    std::string installed;
+    for (const auto & model_name : names) {
+      installed += (installed.empty() ? "" : ", ") + model_name;
     }
     error += ". Installed models: " + (installed.empty() ? std::string("none") : installed) +
       ". Install others by building whisper_cpp_vendor with -DWHISPER_VENDOR_MODELS, or give "

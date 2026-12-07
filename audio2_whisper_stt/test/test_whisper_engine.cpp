@@ -164,7 +164,8 @@ TEST(WhisperModels, FindModel)
 {
   std::string error;
   EXPECT_FALSE(WhisperSttEngine::find_model("no-such-model", error).has_value());
-  EXPECT_NE(error.find("Installed models: base.en"), std::string::npos) << error;
+  EXPECT_NE(error.find("Installed models: "), std::string::npos) << error;
+  EXPECT_NE(error.find("base.en"), std::string::npos) << error;
   EXPECT_FALSE(WhisperSttEngine::find_model("/no/such/file.bin", error).has_value());
   EXPECT_EQ(error, "model file /no/such/file.bin does not exist");
 }
