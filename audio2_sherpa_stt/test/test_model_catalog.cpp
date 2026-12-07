@@ -1,0 +1,408 @@
+// The model catalog, and finding and downloading models. Downloads come from a local HTTP
+// server, as Hugging Face would serve them (a redirect to the file), so the tests need no
+// network.
+
+#include <arpa/inet.h>
+#include <gtest/gtest.h>
+#include <netinet/in.h>
+#include <openssl/evp.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "ModelCatalog.hpp"
+
+using audio2_sherpa_stt::check_model;
+using audio2_sherpa_stt::find_model;
+using audio2_sherpa_stt::ModelCatalog;
+using audio2_sherpa_stt::ModelInfo;
+using audio2_sherpa_stt::ModelSearch;
+namespace fs = std::filesystem;
+
+namespace
+{
+
+std::string sha256(const std::string & data)
+{
+  unsigned char hash[EVP_MAX_MD_SIZE];
+  unsigned int length = 0;
+  EVP_Digest(data.data(), data.size(), hash, &length, EVP_sha256(), nullptr);
+  static const char digits[] = "0123456789abcdef";
+  std::string text;
+  for (unsigned int i = 0; i < length; ++i) {
+    text += digits[hash[i] >> 4];
+    text += digits[hash[i] & 0xf];
+  }
+  return text;
+}
+
+void write_file(const fs::path & path, const std::string & data)
+{
+  fs::create_directories(path.parent_path());
+  std::ofstream(path, std::ios::binary) << data;
+}
+
+// An HTTP server on 127.0.0.1, answering one request per connection. The handler is given the
+// method and path, and returns the whole reply.
+class HttpServer
+{
+public:
+  using Handler = std::function<std::string(const std::string & method, const std::string & path)>;
+
+  explicit HttpServer(Handler handler)
+  : handler_(std::move(handler))
+  {
+    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    socklen_t length = sizeof(address);
+    if (fd_ < 0 || ::bind(fd_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0 ||
+      ::listen(fd_, 8) != 0 ||
+      ::getsockname(fd_, reinterpret_cast<sockaddr *>(&address), &length) != 0)
+    {
+      throw std::runtime_error("cannot start the test HTTP server");
+    }
+    port_ = ntohs(address.sin_port);
+    thread_ = std::thread([this] {serve();});
+  }
+
+  ~HttpServer()
+  {
+    ::shutdown(fd_, SHUT_RDWR);  // Ends the accept() of serve()
+    thread_.join();
+    ::close(fd_);
+  }
+
+  std::string url() const {return "http://127.0.0.1:" + std::to_string(port_);}
+
+  // The requests so far, as "METHOD PATH"
+  std::vector<std::string> requests()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return requests_;
+  }
+
+private:
+  void serve()
+  {
+    while (true) {
+      const int client = ::accept(fd_, nullptr, nullptr);
+      if (client < 0) {
+        return;
+      }
+      std::string request;
+      char buffer[4096];
+      while (request.find("\r\n\r\n") == std::string::npos) {
+        const ssize_t got = ::recv(client, buffer, sizeof(buffer), 0);
+        if (got <= 0) {
+          break;
+        }
+        request.append(buffer, static_cast<size_t>(got));
+      }
+      const auto space = request.find(' ');
+      const auto end = request.find(' ', space + 1);
+      const std::string method = request.substr(0, space);
+      const std::string path = request.substr(space + 1, end - space - 1);
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        requests_.push_back(method + " " + path);
+      }
+      const std::string reply = handler_(method, path);
+      for (size_t sent = 0; sent < reply.size(); ) {
+        const ssize_t n = ::send(client, reply.data() + sent, reply.size() - sent, MSG_NOSIGNAL);
+        if (n <= 0) {
+          break;
+        }
+        sent += static_cast<size_t>(n);
+      }
+      ::close(client);
+    }
+  }
+
+  Handler handler_;
+  int fd_ = -1;
+  int port_ = 0;
+  std::thread thread_;
+  std::mutex mutex_;
+  std::vector<std::string> requests_;
+};
+
+std::string reply(
+  const std::string & method, const std::string & status, const std::string & headers,
+  const std::string & body = "")
+{
+  return "HTTP/1.1 " + status + "\r\n" + headers + "Content-Length: " +
+         std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" +
+         (method == "HEAD" ? "" : body);
+}
+
+// The text of a catalog with one model of two files at url, with these hashes and sizes
+std::string catalog_text(
+  const std::string & url, const std::string & encoder_sha, std::size_t encoder_size,
+  const std::string & tokens_sha, std::size_t tokens_size)
+{
+  return "# A test catalog\n"
+         "model test-model offline-sense-voice\n"
+         "  about A test model\n"
+         "  url " + url + "\n"
+         "  file model model.onnx " + encoder_sha + " " + std::to_string(encoder_size) + "\n"
+         "  file tokens tokens.txt " + tokens_sha + " " + std::to_string(tokens_size) + "\n"
+         "  language en de\n"
+         "  license MIT\n";
+}
+
+// A server with a model's files, and folders to install and download them into
+class ModelCatalogTest : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    std::string pattern = (fs::temp_directory_path() / "test_model_catalog_XXXXXX").string();
+    ASSERT_NE(mkdtemp(pattern.data()), nullptr);
+    root_ = pattern;
+    // Large enough to arrive in several pieces
+    model_.assign(300000, 'w');
+    for (std::size_t i = 0; i < model_.size(); i += 97) {
+      model_[i] = static_cast<char>('a' + i % 26);
+    }
+    tokens_ = "a 0\nb 1\n";
+    server_ = std::make_unique<HttpServer>(
+      [this](const std::string & method, const std::string & path) {
+        if (path == "/repo/resolve/rev/model.onnx") {
+          return reply(method, "302 Found", "Location: /cdn/model\r\n");
+        } else if (path == "/cdn/model") {
+          return reply(method, "200 OK", "", model_);
+        } else if (path == "/repo/resolve/rev/tokens.txt") {
+          return reply(method, "200 OK", "", tokens_);
+        }
+        return reply(method, "404 Not Found", "");
+      });
+    std::string error;
+    auto catalog = ModelCatalog::parse(
+      catalog_text(server_->url() + "/repo/resolve/rev", sha256(model_), model_.size(),
+      sha256(tokens_), tokens_.size()), "", error);
+    ASSERT_TRUE(catalog.has_value()) << error;
+    model_info_ = catalog->models.at(0);
+    search_.cache_dir = (root_ / "cache").string();
+    search_.installed_dir = (root_ / "installed").string();
+    search_.download = true;
+  }
+
+  void TearDown() override
+  {
+    server_.reset();
+    std::error_code ec;
+    fs::remove_all(root_, ec);
+  }
+
+  fs::path root_;
+  std::string model_;
+  std::string tokens_;
+  std::unique_ptr<HttpServer> server_;
+  ModelInfo model_info_;
+  ModelSearch search_;
+};
+
+}  // namespace
+
+TEST(ModelCatalogParse, Installed)
+{
+  std::string error;
+  auto catalog = ModelCatalog::installed(error);
+  ASSERT_TRUE(catalog.has_value()) << error;
+  for (const char * name : {"moonshine-tiny-en", "moonshine-base-en", "moonshine-v1-tiny-en",
+      "zipformer-en", "zipformer-en-20m", "parakeet-tdt-v2-en", "parakeet-tdt-v3", "silero-vad"})
+  {
+    const auto * model = catalog->find(name);
+    ASSERT_NE(model, nullptr) << name;
+    EXPECT_FALSE(model->url.empty()) << name;
+    EXPECT_GT(model->size(), 0u) << name;
+    EXPECT_FALSE(model->license.empty()) << name;
+  }
+  EXPECT_TRUE(catalog->find("zipformer-en")->streaming());
+  EXPECT_FALSE(catalog->find("moonshine-tiny-en")->streaming());
+  EXPECT_TRUE(catalog->find("silero-vad")->is_vad());
+  EXPECT_EQ(catalog->find("moonshine-tiny-en")->languages, std::vector<std::string>{"en"});
+  EXPECT_EQ(catalog->names().find("silero-vad"), std::string::npos) << catalog->names();
+  // The default is the first model sherpa_onnx_vendor installed, if it installed any
+  const std::string default_model = audio2_sherpa_stt::default_model();
+  EXPECT_NE(catalog->find(default_model), nullptr) << default_model;
+}
+
+TEST(ModelCatalogParse, Errors)
+{
+  const std::string sha(64, 'a');
+  std::string error;
+  auto parse = [&](const std::string & text) {
+      error.clear();
+      return ModelCatalog::parse(text, "/base", error);
+    };
+  EXPECT_FALSE(parse("url https://x\n").has_value());
+  EXPECT_NE(error.find("expected a model line first"), std::string::npos) << error;
+  EXPECT_FALSE(parse("model a\n").has_value());
+  EXPECT_NE(error.find("expected model NAME KIND"), std::string::npos) << error;
+  EXPECT_FALSE(parse("model a offline-unknown\n dir x\n file model m.onnx\n").has_value());
+  EXPECT_NE(error.find("unknown kind offline-unknown"), std::string::npos) << error;
+  EXPECT_FALSE(parse("model a online-transducer\n dir x\n file encoder e.onnx\n"
+    " file tokens t.txt\n").has_value());
+  EXPECT_NE(error.find("needs the files decoder encoder joiner tokens, not encoder tokens"),
+    std::string::npos) << error;
+  EXPECT_FALSE(parse("model a vad-silero\n url https://x\n file model m.onnx\n").has_value());
+  EXPECT_NE(error.find("needs its SHA256 and size"), std::string::npos) << error;
+  EXPECT_FALSE(parse("model a vad-silero\n file model m.onnx\n").has_value());
+  EXPECT_NE(error.find("give either a url or a dir"), std::string::npos) << error;
+  EXPECT_FALSE(parse("model a vad-silero\n dir x\n file model m.onnx\n"
+    "model a vad-silero\n dir y\n file model m.onnx\n").has_value());
+  EXPECT_NE(error.find("is given twice"), std::string::npos) << error;
+  EXPECT_FALSE(parse("model a vad-silero\n dir x\n file model ../m.onnx\n").has_value());
+  EXPECT_NE(error.find("in the model's folder"), std::string::npos) << error;
+  EXPECT_FALSE(parse("model a vad-silero\n dir x\n file model m.onnx 1234 5\n").has_value());
+  EXPECT_NE(error.find("expected file ROLE FILE SHA256 SIZE"), std::string::npos) << error;
+  EXPECT_FALSE(parse("model a vad-silero\n dir x\n file model m.onnx\n colour red\n")
+    .has_value());
+  EXPECT_NE(error.find("line 4 of the model catalog: not understood"), std::string::npos)
+    << error;
+
+  // Both versions of Moonshine
+  auto v1 = parse("model m1 offline-moonshine\n url https://x\n"
+      " file preprocessor p.onnx " + sha + " 1\n file encoder e.onnx " + sha + " 1\n"
+      " file uncached_decoder u.onnx " + sha + " 1\n file cached_decoder c.onnx " + sha +
+      " 1\n file tokens t.txt " + sha + " 1\n");
+  EXPECT_TRUE(v1.has_value()) << error;
+  auto v2 = parse("model m2 offline-moonshine\n dir m2\n file encoder e.ort\n"
+      " file merged_decoder d.ort\n file tokens t.txt\ndefault m2\n");
+  ASSERT_TRUE(v2.has_value()) << error;
+  EXPECT_EQ(v2->models.at(0).dir, "/base/m2");
+  EXPECT_EQ(v2->default_model, "m2");
+  EXPECT_FALSE(parse("model m3 offline-moonshine\n dir m3\n file encoder e.ort\n"
+    " file tokens t.txt\n").has_value());
+  EXPECT_NE(error.find("needs the files"), std::string::npos) << error;
+}
+
+TEST(ModelCatalogParse, Merge)
+{
+  std::string error;
+  auto first = ModelCatalog::parse("model a vad-silero\n dir x\n file model m.onnx\n"
+      "model b vad-silero\n dir x\n file model m.onnx\n", "", error);
+  auto second = ModelCatalog::parse("model b vad-silero\n dir y\n file model m.onnx\n"
+      "model c vad-silero\n dir y\n file model m.onnx\ndefault c\n", "", error);
+  ASSERT_TRUE(first && second) << error;
+  first->merge(*second);
+  ASSERT_EQ(first->models.size(), 3u);
+  EXPECT_EQ(first->find("b")->dir, "y");
+  EXPECT_EQ(first->default_model, "c");
+}
+
+TEST_F(ModelCatalogTest, DownloadsOnceAndChecks)
+{
+  std::string error;
+  auto paths = find_model(model_info_, search_, error);
+  ASSERT_TRUE(paths.has_value()) << error;
+  const fs::path folder = root_ / "cache" / "test-model";
+  EXPECT_EQ(paths->at("model"), (folder / "model.onnx").string());
+  EXPECT_EQ(paths->at("tokens"), (folder / "tokens.txt").string());
+  EXPECT_EQ(fs::file_size(folder / "model.onnx"), model_.size());
+  const auto requests = server_->requests().size();
+
+  // Found in the cache, without asking the server again
+  paths = find_model(model_info_, search_, error);
+  ASSERT_TRUE(paths.has_value()) << error;
+  EXPECT_EQ(server_->requests().size(), requests);
+
+  // A file of the wrong size is downloaded again
+  write_file(folder / "tokens.txt", "x");
+  paths = find_model(model_info_, search_, error);
+  ASSERT_TRUE(paths.has_value()) << error;
+  EXPECT_EQ(fs::file_size(folder / "tokens.txt"), tokens_.size());
+  EXPECT_EQ(server_->requests().size(), requests + 1);
+}
+
+TEST_F(ModelCatalogTest, InstalledFirst)
+{
+  write_file(root_ / "installed" / "test-model" / "model.onnx", model_);
+  write_file(root_ / "installed" / "test-model" / "tokens.txt", tokens_);
+  std::string error;
+  auto paths = find_model(model_info_, search_, error);
+  ASSERT_TRUE(paths.has_value()) << error;
+  EXPECT_EQ(paths->at("model"), (root_ / "installed" / "test-model" / "model.onnx").string());
+  EXPECT_TRUE(server_->requests().empty());
+}
+
+TEST_F(ModelCatalogTest, WrongHashLeavesNothing)
+{
+  model_info_.files.at(0).sha256 = std::string(64, '0');
+  std::string error;
+  EXPECT_FALSE(find_model(model_info_, search_, error).has_value());
+  EXPECT_NE(error.find("its SHA256 is " + sha256(model_)), std::string::npos) << error;
+  EXPECT_FALSE(fs::exists(root_ / "cache" / "test-model" / "model.onnx"));
+  for (const auto & entry : fs::directory_iterator(root_ / "cache" / "test-model")) {
+    EXPECT_EQ(entry.path().string().find(".part"), std::string::npos) << entry.path();
+  }
+}
+
+TEST_F(ModelCatalogTest, WrongSizeOrMissing)
+{
+  std::string error;
+  model_info_.files.at(1).size = tokens_.size() + 1;
+  EXPECT_FALSE(find_model(model_info_, search_, error).has_value());
+  EXPECT_NE(error.find("received"), std::string::npos) << error;
+
+  model_info_.files.at(1).size = tokens_.size();
+  model_info_.url = server_->url() + "/elsewhere";
+  EXPECT_FALSE(find_model(model_info_, search_, error).has_value());
+  EXPECT_NE(error.find("404"), std::string::npos) << error;
+}
+
+TEST_F(ModelCatalogTest, DownloadsOff)
+{
+  search_.download = false;
+  std::string error;
+  EXPECT_FALSE(find_model(model_info_, search_, error).has_value());
+  EXPECT_NE(error.find("download_models test-model"), std::string::npos) << error;
+  EXPECT_TRUE(server_->requests().empty());
+}
+
+TEST_F(ModelCatalogTest, Abort)
+{
+  search_.abort = [](std::uint64_t) {return true;};
+  std::string error;
+  EXPECT_FALSE(find_model(model_info_, search_, error).has_value());
+  EXPECT_NE(error.find("interrupted"), std::string::npos) << error;
+}
+
+TEST_F(ModelCatalogTest, ModelInDir)
+{
+  std::string error;
+  write_file(root_ / "mine" / "model.onnx", "m");
+  const std::string text = "model mine offline-sense-voice\n dir mine\n file model model.onnx\n"
+    " file tokens tokens.txt\n";
+  auto catalog = ModelCatalog::parse(text, root_.string(), error);
+  ASSERT_TRUE(catalog.has_value()) << error;
+  EXPECT_FALSE(find_model(catalog->models.at(0), search_, error).has_value());
+  EXPECT_NE(error.find("tokens.txt does not exist"), std::string::npos) << error;
+  write_file(root_ / "mine" / "tokens.txt", "t");
+  auto paths = find_model(catalog->models.at(0), search_, error);
+  ASSERT_TRUE(paths.has_value()) << error;
+  EXPECT_EQ(paths->at("tokens"), (root_ / "mine" / "tokens.txt").string());
+  EXPECT_TRUE(server_->requests().empty());
+}
+
+int main(int argc, char ** argv)
+{
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

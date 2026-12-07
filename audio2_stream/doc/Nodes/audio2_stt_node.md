@@ -6,11 +6,12 @@ Transcribes audio streamed as `AudioChunk` messages, such as the microphone from
 
 Each stream (each UUID) on the topic is transcribed on its own. The node converts the audio to the format the engine takes (16 kHz mono for whisper), and sends it to the engine as it arrives. The engine finds the speech in it and transcribes it. Whisper transcribes each piece of speech once it ends, after a pause. A stream ends when its end-of-stream chunk arrives or after `idle_timeout` with no chunks. Its remaining speech is then transcribed.
 
-Engines are plugins (see [stt_engine.md](../stt_engine.md)). Two are available:
+Engines are plugins (see [stt_engine.md](../stt_engine.md)). Three are available:
 
 | Provider | Package | Engine |
 |---|---|---|
 | `whisper` | [`audio2_whisper_stt`](../../../audio2_whisper_stt/README.md) | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), with its Silero voice activity detector. The default |
+| `sherpa` | [`audio2_sherpa_stt`](../../../audio2_sherpa_stt/README.md) | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), with a choice of models: Moonshine (its default), streaming Zipformer, which transcribes as speech goes on, and Parakeet |
 | `level` | `audio2_stream` | Reports each burst of sound as `[sound 1.23 s]`, in place of words. For testing without a speech recognizer |
 
 An engine that is not thread-safe, such as whisper, transcribes one stream at a time. Audio of other streams waits, up to 60 seconds of it.
@@ -36,7 +37,7 @@ An `SttResult` has:
 | `stream_uuid`, `description` | The audio stream, from its `StreamHeader` |
 | `provider` | The engine |
 | `text` | The text |
-| `is_final` | False for a partial result: speech still going on, which a later result replaces. Whisper gives partial results only with `whisper.partial_interval_s` |
+| `is_final` | False for a partial result: speech still going on, which a later result replaces. Whisper and sherpa give partial results only with `whisper.partial_interval_s` or `sherpa.partial_interval_s` |
 | `start_time`, `end_time` | When the speech started and ended: the `chunk_start_time` of the stream's first chunk, plus the speech's place in the stream |
 | `language` | Language of the text, such as `en`, if the engine reports it |
 | `confidence` | From 0 to 1, or negative if the engine does not report it. Whisper's is the mean probability of its tokens |
@@ -53,7 +54,7 @@ An `SttResult` has:
 | `idle_timeout` | double | `2.0` | A stream with no chunk for this many seconds has ended |
 | `log_frames` | bool | `false` | Log every audio chunk (see [Logging](../../README.md#logging)) |
 
-Engines declare their own parameters, named after the provider: `whisper.*` (see [audio2_whisper_stt](../../../audio2_whisper_stt/README.md#parameters)) and `level.*`:
+Engines declare their own parameters, named after the provider: `whisper.*` (see [audio2_whisper_stt](../../../audio2_whisper_stt/README.md#parameters)), `sherpa.*` (see [audio2_sherpa_stt](../../../audio2_sherpa_stt/README.md#parameters)) and `level.*`:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -93,4 +94,7 @@ ros2 topic pub --once /play_file_remote audio2_stream_msgs/msg/PlayFile \
 # A multilingual model, transcribing German. Models are downloaded into .cache/whisper_cpp
 # the first time they are used
 ros2 run audio2_stream audio2_stt_node --ros-args -p stt_model:=base -p stt_language:=de
+
+# sherpa-onnx, with the streaming Zipformer model
+ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=sherpa -p stt_model:=zipformer-en
 ```

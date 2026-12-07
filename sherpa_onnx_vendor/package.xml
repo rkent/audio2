@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>sherpa_onnx_vendor</name>
+  <version>0.1.0</version>
+  <description>
+    Vendor package for sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), speech recognition
+    with ONNX Runtime. Builds a pinned release's C and C++ APIs as shared libraries, with the
+    ONNX Runtime it downloads (targets sherpa_onnx::cxx_api and sherpa_onnx::c_api), and
+    installs the catalog of models that audio2_sherpa_stt downloads, each file pinned by its
+    SHA256 (models.txt). With SHERPA_ONNX_VENDOR_MODELS, also installs models.
+  </description>
+  <maintainer email="kent@caspia.com">R. Kent James</maintainer>
+  <!-- Apache-2.0: this package's own files, and sherpa-onnx (LICENSE.sherpa-onnx). ONNX Runtime
+       is MIT. The models' licenses, which vary, are installed in share/sherpa_onnx_vendor
+       (LICENSE.*) and named in models.txt -->
+  <license>Apache-2.0</license>
+  <license>MIT</license>
+  <url type="website">https://github.com/k2-fsa/sherpa-onnx</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>cmake</buildtool_depend>
+  <buildtool_depend>git</buildtool_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

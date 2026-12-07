@@ -1,0 +1,193 @@
+cmake_minimum_required(VERSION 3.20)
+project(sherpa_onnx_vendor NONE)
+
+find_package(ament_cmake REQUIRED)
+
+include(ExternalProject)
+
+# sherpa-onnx, pinned to a release
+set(SHERPA_ONNX_GIT_URL "https://github.com/k2-fsa/sherpa-onnx.git")
+set(SHERPA_ONNX_GIT_TAG "38016c6e0622e90bf417c35e8b47e0eb805af417")  # v2.0.3
+
+option(SHERPA_ONNX_VENDOR_GPU
+  "Build sherpa-onnx with ONNX Runtime for CUDA (SHERPA_ONNX_ENABLE_GPU); needs CUDA and cuDNN to run"
+  OFF)
+# Models to download at build time, check and install, such as "moonshine-tiny-en;zipformer-en"
+# (names from models.txt.in). Empty, audio2_sherpa_stt downloads every model, the default ones
+# included, when it is first used, so this package carries no model. With any, the Silero
+# voice activity detector and a sample recording are installed too, and the first model named
+# is then the engine's default.
+set(SHERPA_ONNX_VENDOR_MODELS "" CACHE STRING
+  "Models to install, separated by ';', such as moonshine-tiny-en;zipformer-en")
+
+set(SHERPA_ONNX_STAGING_DIR "${CMAKE_CURRENT_BINARY_DIR}/staging")
+
+# Upstream builds with CMake. It is built and installed into a staging directory; the install()
+# rules below copy that into the install space. ament_vendor() would do the same, but is not
+# available on every distribution this repository supports.
+#
+# Only the C and C++ APIs of speech recognition are built, as shared libraries. sherpa-onnx's
+# configuration downloads its dependencies, among them a prebuilt ONNX Runtime, which is
+# installed next to its libraries; an ONNX Runtime already on the computer is not used, so that
+# the version is the one sherpa-onnx was tested with. The libraries find each other through
+# their RPATH ($ORIGIN).
+externalproject_add(sherpa_onnx_upstream
+  GIT_REPOSITORY "${SHERPA_ONNX_GIT_URL}"
+  GIT_TAG "${SHERPA_ONNX_GIT_TAG}"
+  GIT_SHALLOW FALSE
+  # Do not contact the remote again once the pinned commit has been fetched
+  UPDATE_DISCONNECTED TRUE
+  CMAKE_ARGS
+    -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_INSTALL_PREFIX=${SHERPA_ONNX_STAGING_DIR}
+    -DBUILD_SHARED_LIBS=ON
+    -DSHERPA_ONNX_ENABLE_C_API=ON
+    -DSHERPA_ONNX_ENABLE_PYTHON=OFF
+    -DSHERPA_ONNX_ENABLE_TESTS=OFF
+    -DSHERPA_ONNX_ENABLE_CHECK=OFF
+    -DSHERPA_ONNX_ENABLE_PORTAUDIO=OFF
+    -DSHERPA_ONNX_ENABLE_WEBSOCKET=OFF
+    -DSHERPA_ONNX_ENABLE_BINARY=OFF
+    -DSHERPA_ONNX_BUILD_C_API_EXAMPLES=OFF
+    -DSHERPA_ONNX_ENABLE_TTS=OFF
+    -DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=OFF
+    -DSHERPA_ONNX_ENABLE_JNI=OFF
+    -DSHERPA_ONNX_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE=OFF
+    -DSHERPA_ONNX_ENABLE_GPU=${SHERPA_ONNX_VENDOR_GPU}
+)
+externalproject_get_property(sherpa_onnx_upstream SOURCE_DIR)
+
+# The catalog of models audio2_sherpa_stt knows by name, with where each comes from
+set(SHERPA_ONNX_MODEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/models")
+
+# Download url to path unless it is already there, with the right hash
+function(download_file url path expected)
+  set(hash "")
+  if(EXISTS "${path}")
+    file(SHA256 "${path}" hash)
+  endif()
+  if(NOT hash STREQUAL expected)
+    message(STATUS "Downloading ${url}")
+    file(DOWNLOAD "${url}" "${path}"
+      EXPECTED_HASH "SHA256=${expected}"
+      TLS_VERIFY ON
+      STATUS status)
+    list(GET status 0 code)
+    if(NOT code EQUAL 0)
+      list(GET status 1 message)
+      message(FATAL_ERROR "Cannot download ${url}: ${message}")
+    endif()
+  endif()
+endfunction()
+
+# Download the files of model name, as models.txt.in lists them, into
+# ${SHERPA_ONNX_MODEL_DIR}/name
+function(download_model name)
+  file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/models.txt.in" lines)
+  set(current "")
+  set(url "")
+  set(found FALSE)
+  foreach(line IN LISTS lines)
+    string(STRIP "${line}" line)
+    if(line MATCHES "^model[ \t]+([^ \t]+)")
+      set(current "${CMAKE_MATCH_1}")
+      if(current STREQUAL name)
+        set(found TRUE)
+      endif()
+    elseif(current STREQUAL name AND line MATCHES "^url[ \t]+([^ \t]+)$")
+      set(url "${CMAKE_MATCH_1}")
+    elseif(current STREQUAL name AND
+      line MATCHES "^file[ \t]+[^ \t]+[ \t]+([^ \t]+)[ \t]+([0-9a-f]+)[ \t]+[0-9]+$")
+      if(url STREQUAL "")
+        message(FATAL_ERROR "Model ${name} in models.txt.in gives a file before its url")
+      endif()
+      download_file("${url}/${CMAKE_MATCH_1}" "${SHERPA_ONNX_MODEL_DIR}/${name}/${CMAKE_MATCH_1}"
+        "${CMAKE_MATCH_2}")
+    endif()
+  endforeach()
+  if(NOT found)
+    message(FATAL_ERROR "There is no model ${name} (SHERPA_ONNX_VENDOR_MODELS) in models.txt.in")
+  endif()
+endfunction()
+
+set(SHERPA_ONNX_DEFAULT_LINE "")
+set(installed_models "")
+if(NOT SHERPA_ONNX_VENDOR_MODELS STREQUAL "")
+  set(installed_models ${SHERPA_ONNX_VENDOR_MODELS})
+  list(GET installed_models 0 default_model)
+  set(SHERPA_ONNX_DEFAULT_LINE "default ${default_model}")
+  if(NOT "silero-vad" IN_LIST installed_models)
+    list(APPEND installed_models silero-vad)
+  endif()
+  # Only the chosen models are installed: forget those chosen before
+  file(GLOB previous LIST_DIRECTORIES TRUE "${SHERPA_ONNX_MODEL_DIR}/*")
+  foreach(folder ${previous})
+    get_filename_component(name "${folder}" NAME)
+    if(NOT name IN_LIST installed_models)
+      file(REMOVE_RECURSE "${folder}")
+    endif()
+  endforeach()
+  foreach(name ${installed_models})
+    if(NOT name MATCHES "^[A-Za-z0-9._-]+$")
+      message(FATAL_ERROR "SHERPA_ONNX_VENDOR_MODELS must be model names, such as zipformer-en")
+    endif()
+    download_model("${name}")
+  endforeach()
+  # A recording of speech, for tests: LibriSpeech 1089-134686-0000, from the sherpa-onnx
+  # Moonshine repository: "After early nightfall the yellow lamps would light up here and there
+  # the squalid quarter of the brothels"
+  download_file(
+    "https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8/resolve/bf2b762c076d8ea61e2af0b3851c9564fb77552e/test_wavs/0.wav"
+    "${CMAKE_CURRENT_BINARY_DIR}/samples/librispeech-1089-134686-0000.wav"
+    "6bc58a4efdf20daac252b6b1502632601a71efe0308f6757dc1eda34891a7e4f")
+endif()
+configure_file(models.txt.in models.txt @ONLY)
+
+# The libraries and their headers (include/sherpa-onnx/c-api), less the pkg-config file.
+# sherpa_onnx_vendor-extras.cmake gives targets for them downstream.
+install(
+  DIRECTORY "${SHERPA_ONNX_STAGING_DIR}/"
+  DESTINATION "."
+  USE_SOURCE_PERMISSIONS
+  PATTERN "bin" EXCLUDE
+  PATTERN "*.pc" EXCLUDE
+)
+
+if(installed_models)
+  # The models, so that they need not be downloaded at run time, each in a folder of its name
+  install(
+    DIRECTORY "${SHERPA_ONNX_MODEL_DIR}/"
+    DESTINATION "share/${PROJECT_NAME}/models"
+  )
+  install(
+    DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/samples/"
+    DESTINATION "share/${PROJECT_NAME}/samples"
+  )
+endif()
+
+# The catalog of models, for audio2_sherpa_stt
+install(
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/models.txt"
+  DESTINATION "share/${PROJECT_NAME}"
+)
+
+install(
+  FILES "${SOURCE_DIR}/LICENSE"
+  DESTINATION "share/${PROJECT_NAME}"
+  RENAME "LICENSE.sherpa-onnx"
+)
+
+# The licenses of the models in the catalog, and of the sample recording
+install(
+  DIRECTORY licenses/
+  DESTINATION "share/${PROJECT_NAME}"
+)
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  # This package has no source files of its own to check for copyright notices
+  set(ament_cmake_copyright_FOUND TRUE)
+  ament_lint_auto_find_test_dependencies()
+endif()
+
+ament_package(CONFIG_EXTRAS sherpa_onnx_vendor-extras.cmake)

@@ -1,0 +1,82 @@
+cmake_minimum_required(VERSION 3.20)
+project(audio2_sherpa_stt)
+
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(ament_cmake REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+find_package(CURL REQUIRED)
+find_package(OpenSSL REQUIRED)
+find_package(audio2_stream REQUIRED)
+find_package(pluginlib REQUIRED)
+find_package(rclcpp REQUIRED)
+# sherpa_onnx_vendor gives the targets sherpa_onnx::cxx_api and sherpa_onnx::c_api
+find_package(sherpa_onnx_vendor REQUIRED)
+
+# The model catalog, and finding and downloading models
+add_library(${PROJECT_NAME}_models STATIC src/ModelCatalog.cpp)
+set_target_properties(${PROJECT_NAME}_models PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(${PROJECT_NAME}_models PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(${PROJECT_NAME}_models
+  PUBLIC rclcpp::rclcpp
+  PRIVATE ament_index_cpp::ament_index_cpp CURL::libcurl OpenSSL::Crypto
+)
+
+# The engine, without its plugin export, so the tests can use it directly
+add_library(${PROJECT_NAME}_engine STATIC src/SherpaSttEngine.cpp)
+set_target_properties(${PROJECT_NAME}_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(${PROJECT_NAME}_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(${PROJECT_NAME}_engine
+  PUBLIC audio2_stream::stt_engine rclcpp::rclcpp ${PROJECT_NAME}_models
+  PRIVATE sherpa_onnx::cxx_api ament_index_cpp::ament_index_cpp
+)
+
+# The engine plugin "sherpa"
+add_library(${PROJECT_NAME} SHARED src/plugin.cpp)
+target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_engine pluginlib::pluginlib)
+pluginlib_export_plugin_description_file(audio2_stream plugins.xml)
+
+# ONNX Runtime options the engine gives sherpa-onnx
+install(FILES config/onnxruntime.config DESTINATION share/${PROJECT_NAME}/config)
+
+install(TARGETS ${PROJECT_NAME}
+  LIBRARY DESTINATION lib
+  ARCHIVE DESTINATION lib
+  RUNTIME DESTINATION bin)
+
+# Downloads models ahead of time: ros2 run audio2_sherpa_stt download_models
+add_executable(download_models src/download_models.cpp)
+target_link_libraries(download_models ${PROJECT_NAME}_models)
+install(TARGETS download_models DESTINATION lib/${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  # the following line skips the linter which checks for copyrights
+  set(ament_cmake_copyright_FOUND TRUE)
+  # the following line skips cpplint (only works in a git repo)
+  set(ament_cmake_cpplint_FOUND TRUE)
+  # The code is formatted for the uncrustify of newer distros, as in audio2_stream
+  if("$ENV{ROS_DISTRO}" STREQUAL "humble")
+    set(ament_cmake_uncrustify_FOUND TRUE)
+  endif()
+  ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+  # The catalog, and downloading from a local HTTP server, without the network
+  ament_add_gtest(test_model_catalog test/test_model_catalog.cpp)
+  target_link_libraries(test_model_catalog ${PROJECT_NAME}_models OpenSSL::Crypto)
+
+  # Transcription of a recording with the models sherpa_onnx_vendor installs; each model's
+  # tests are skipped unless it was built with it in SHERPA_ONNX_VENDOR_MODELS
+  ament_add_gtest(test_sherpa_engine test/test_sherpa_engine.cpp TIMEOUT 300)
+  target_link_libraries(test_sherpa_engine
+    ${PROJECT_NAME}_engine ${PROJECT_NAME}_models ament_index_cpp::ament_index_cpp)
+  find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
+  target_link_libraries(test_sherpa_engine ${SNDFILE_LIBRARIES})
+endif()
+
+ament_package()

@@ -56,10 +56,12 @@ def generate_launch_description():
             description='Topic the microphone is published, and transcribed, on'),
         DeclareLaunchArgument(
             'provider', default_value='whisper',
-            description='Speech-to-text provider; level reports bursts of sound, for testing'),
+            description='Speech-to-text provider: whisper, sherpa, or level, which reports bursts '
+                        'of sound, for testing'),
         DeclareLaunchArgument(
             'model', default_value='',
-            description='Model for the provider, empty for its default (whisper: base.en)'),
+            description='Model for the provider, empty for its default (whisper: base.en; '
+                        'sherpa: moonshine-tiny-en)'),
         DeclareLaunchArgument(
             'language', default_value='',
             description='Language of the speech, such as en; empty for the provider default'),

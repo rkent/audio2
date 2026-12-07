@@ -1,0 +1,59 @@
+# sherpa_onnx_vendor
+
+Vendor package for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), used by
+[`audio2_sherpa_stt`](../audio2_sherpa_stt/README.md) for speech-to-text. It:
+
+- builds a pinned release of sherpa-onnx (v2.0.3): its C and C++ APIs, as shared libraries,
+  without text-to-speech, speaker diarization, programs or Python. sherpa-onnx downloads its
+  dependencies when it is configured, among them a prebuilt
+  [ONNX Runtime](https://github.com/microsoft/onnxruntime), which is installed with it
+  (`lib/libonnxruntime.so`). An ONNX Runtime already on the computer is not used;
+- gives CMake targets for them: `find_package(sherpa_onnx_vendor)` then link to
+  `sherpa_onnx::cxx_api` (header `sherpa-onnx/c-api/cxx-api.h`, namespace `sherpa_onnx::cxx`)
+  or `sherpa_onnx::c_api` (`sherpa-onnx/c-api/c-api.h`);
+- installs `share/sherpa_onnx_vendor/models.txt`: the catalog of the models `audio2_sherpa_stt`
+  knows by name. For each it gives where its files come from, a pinned revision, and each file's
+  SHA256 and size, which a download must match;
+- carries no model by default. With `SHERPA_ONNX_VENDOR_MODELS`, it downloads models at build
+  time, checks their hashes, and installs them in `share/sherpa_onnx_vendor/models/NAME`, along
+  with the Silero voice activity detector and a sample recording,
+  `share/sherpa_onnx_vendor/samples/librispeech-1089-134686-0000.wav`, for tests.
+
+## Options
+
+Given with `--cmake-args`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `SHERPA_ONNX_VENDOR_MODELS` | empty | Models to download and install at build time, separated by `;`, such as `moonshine-tiny-en;zipformer-en`. The first is then `audio2_sherpa_stt`'s default. Needed for the transcription tests, which download nothing |
+| `SHERPA_ONNX_VENDOR_GPU` | `OFF` | Build with sherpa-onnx's ONNX Runtime for CUDA, for `sherpa.provider:=cuda`. Needs CUDA and cuDNN at run time, of the versions that ONNX Runtime wants. Not tested here |
+
+```bash
+colcon build --packages-select sherpa_onnx_vendor \
+  --cmake-args "-DSHERPA_ONNX_VENDOR_MODELS=moonshine-tiny-en;zipformer-en"
+```
+
+Quote the list, or the shell takes `;` as the end of the command. Options are kept in the
+package's CMake cache (`build/sherpa_onnx_vendor/CMakeCache.txt`), so a later plain `colcon
+build` keeps them; `--cmake-clean-cache` goes back to the defaults. Changing the list does not
+remove models already in the install folder: delete `install/sherpa_onnx_vendor` and build
+again for that.
+
+## Updating
+
+- **sherpa-onnx:** change `SHERPA_ONNX_GIT_TAG` in `CMakeLists.txt` to the commit of a release.
+  Check that `audio2_sherpa_stt` still builds: the C++ API sometimes gains fields, rarely loses
+  them.
+- **Models:** edit `models.txt.in`. Each file needs its SHA256 and size at the pinned revision:
+  for a file stored with Git LFS, Hugging Face shows them on the file's page, or in
+  `https://huggingface.co/api/models/OWNER/REPO?blobs=true`; for a small file kept in Git
+  itself (such as `tokens.txt`), download it and run `sha256sum`. `test_model_catalog` in
+  `audio2_sherpa_stt` checks that every model in the catalog has the files its kind needs.
+
+## License
+
+This package's own files and sherpa-onnx are Apache-2.0 (`LICENSE.sherpa-onnx`); ONNX Runtime
+is MIT. The models' licenses vary: each is named in `models.txt`, and
+`share/sherpa_onnx_vendor/LICENSE.models` says where each model comes from, with its license.
+All are open: MIT (Moonshine's English models, Silero), Apache-2.0 (Zipformer) and CC-BY-4.0
+(Parakeet, and the LibriSpeech sample recording), which asks that you credit the authors.

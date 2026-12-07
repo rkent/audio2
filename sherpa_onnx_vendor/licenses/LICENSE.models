@@ -1,0 +1,30 @@
+Licenses of the models in models.txt, which audio2_sherpa_stt downloads when they are first used,
+and sherpa_onnx_vendor installs with SHERPA_ONNX_VENDOR_MODELS.
+
+moonshine-tiny-en, moonshine-base-en, moonshine-v1-tiny-en
+  Moonshine, by Useful Sensors, Inc. (dba Moonshine AI): https://github.com/moonshine-ai/moonshine
+  The English models are under the MIT License; see LICENSE.moonshine, section 1. (Moonshine's
+  models for other languages are under a non-commercial license, section 2 of that file, and
+  are not in the catalog.) Converted for sherpa-onnx by its authors.
+
+zipformer-en, zipformer-en-20m
+  Streaming Zipformer transducers trained with icefall (https://github.com/k2-fsa/icefall) on
+  LibriSpeech, exported for sherpa-onnx by its authors. Apache License 2.0, as their Hugging
+  Face repositories state:
+    https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26
+    https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17
+
+parakeet-tdt-v2-en, parakeet-tdt-v3
+  NVIDIA Parakeet TDT 0.6B v2 and v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2,
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), by NVIDIA, exported to ONNX and quantized
+  for sherpa-onnx by its authors. Creative Commons Attribution 4.0 International (CC-BY-4.0):
+  https://creativecommons.org/licenses/by/4.0/
+
+silero-vad
+  Silero VAD v6.2 (https://github.com/snakers4/silero-vad), by the Silero Team. MIT License;
+  see LICENSE.silero-vad.
+
+samples/librispeech-1089-134686-0000.wav (installed with any of SHERPA_ONNX_VENDOR_MODELS)
+  From LibriSpeech (https://www.openslr.org/12), by Vassil Panayotov, Guoguo Chen, Daniel Povey
+  and Sanjeev Khudanpur, from LibriVox recordings. Creative Commons Attribution 4.0
+  International (CC-BY-4.0): https://creativecommons.org/licenses/by/4.0/

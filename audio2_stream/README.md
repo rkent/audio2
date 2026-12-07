@@ -120,8 +120,9 @@ See [doc/Nodes/audio2_record_node.md](doc/Nodes/audio2_record_node.md).
 
 `audio2_stt_node` transcribes streamed audio, by default `captured_audio_chunks` (the microphone of
 `audio2_node`), and publishes what it hears as `SttResult` messages on `stt_result`. Its engines
-are plugins: `whisper`, from `audio2_whisper_stt`, is the default, and the built-in `level`
-reports bursts of sound, for testing.
+are plugins: `whisper`, from `audio2_whisper_stt`, is the default; `sherpa`, from
+`audio2_sherpa_stt`, runs Moonshine, streaming Zipformer and other models with sherpa-onnx; and
+the built-in `level` reports bursts of sound, for testing.
 
 ```bash
 ros2 run audio2_stream audio2_stt_node

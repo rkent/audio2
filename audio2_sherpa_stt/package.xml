@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>audio2_sherpa_stt</name>
+  <version>0.0.0</version>
+  <description>Speech-to-text with sherpa-onnx for audio2_stt_node: an engine plugin, provider sherpa, with a choice of models such as Moonshine, streaming Zipformer and Parakeet</description>
+  <maintainer email="kent@caspia.com">R. Kent James</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>audio2_stream</depend>
+  <depend>ament_index_cpp</depend>
+  <!-- To download models, and check their hashes -->
+  <depend>libcurl-dev</depend>
+  <depend>libssl-dev</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>sherpa_onnx_vendor</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <!-- To read the sample recording -->
+  <test_depend>libsndfile1-dev</test_depend>
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

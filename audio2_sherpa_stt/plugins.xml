@@ -1,0 +1,9 @@
+<library path="audio2_sherpa_stt">
+  <class name="sherpa" type="audio2_sherpa_stt::SherpaSttEngine" base_class_type="audio2_stream::SttEngine">
+    <description>
+      Speech recognition with sherpa-onnx, with a choice of models: streaming ones, such as
+      Zipformer, which transcribe as speech goes on, and offline ones, such as Moonshine and
+      Parakeet, which transcribe each piece of speech the Silero voice activity detector finds.
+    </description>
+  </class>
+</library>

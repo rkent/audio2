@@ -2,9 +2,10 @@
 
 `audio2_stt_node` transcribes audio with an engine: a pluginlib plugin derived from `audio2_stream::SttEngine` ([`SttEngine.hpp`](../include/audio2_stream/SttEngine.hpp)). This page is for writing one. It follows the pattern of the text-to-speech engines of `audio2_play_node`, and shares their machinery (`EngineSlot.hpp`): one instance of each engine, initialized on first use, and retried after a failure.
 
-Two engines exist:
+Three engines exist:
 
 - `whisper` ([`audio2_whisper_stt`](../../audio2_whisper_stt/README.md)), with whisper.cpp
+- `sherpa` ([`audio2_sherpa_stt`](../../audio2_sherpa_stt/README.md)), with sherpa-onnx: both streaming models and models that transcribe whole utterances
 - `level` ([`src/plugins/LevelSttEngine.cpp`](../src/plugins/LevelSttEngine.cpp)), which reports bursts of sound. It is a short, complete example
 
 ## What the node does, and what the engine does

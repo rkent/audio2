@@ -1,0 +1,106 @@
+# The speech recognition models audio2_sherpa_stt knows by name. Each is downloaded, file by
+# file, from a pinned revision when it is first used, and each file is checked against the
+# SHA256 and size given here. Generated from sherpa_onnx_vendor's models.txt.in.
+#
+# A model starts with "model NAME KIND" and goes on until the next one:
+#   url URL                    folder the files are downloaded from
+#   dir PATH                   or instead, a folder the files already are in (a model of your own;
+#                              relative to this file unless absolute)
+#   file ROLE FILE SHA256 SIZE one file of the model; SHA256 and SIZE may be left out with dir
+#   language CODE...           languages the model knows, such as en
+#   license NAME               license of the model
+#   about TEXT                 a description
+# KIND says how sherpa-onnx runs it, and which files (ROLE) it needs:
+#   online-transducer      streaming: encoder decoder joiner tokens
+#   online-zipformer2-ctc  streaming: model tokens
+#   online-paraformer      streaming: encoder decoder tokens
+#   offline-moonshine      preprocessor encoder uncached_decoder cached_decoder tokens (v1), or
+#                          encoder merged_decoder tokens (v2)
+#   offline-transducer     encoder decoder joiner tokens (icefall zipformer)
+#   offline-nemo-transducer  encoder decoder joiner tokens (NeMo, such as Parakeet TDT)
+#   offline-nemo-ctc       model tokens
+#   offline-whisper        encoder decoder tokens
+#   offline-sense-voice    model tokens
+#   offline-paraformer     model tokens
+#   vad-silero             model: the Silero voice activity detector
+# Offline models transcribe whole utterances, which the voice activity detector finds.
+# The same format, in a file of your own (the sherpa.models_file parameter), adds models.
+
+model moonshine-tiny-en offline-moonshine
+  about Moonshine v2 tiny, English, quantized (44 MB): fast and accurate for its size
+  url https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27/resolve/d1e6c30921780b8508d04b492dfb3ce8a51605d4
+  file encoder encoder_model.ort 94e90a4654fc45cdfedb77c4c08e1739f48862998e58fada384b25118134f221 13281600
+  file merged_decoder decoder_model_merged.ort cf524c4862d36e9e5ab032eddc73637efd822d70e868ac575cf1a46e1e4708a0 30412256
+  file tokens tokens.txt 2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049 549350
+  language en
+  license MIT
+
+model moonshine-base-en offline-moonshine
+  about Moonshine v2 base, English, quantized (141 MB): more accurate than tiny, and slower
+  url https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27/resolve/8f4d6c58c03d40bcea40043bb7120a878f2bbef6
+  file encoder encoder_model.ort 7c66495948d0d08ec1af454cd4b5514862ae6511e94712a60e6d83eaec8dc8cf 31326816
+  file merged_decoder decoder_model_merged.ort d9d7b333af34bc552580576ddcf248a1c6c839e0d3b43b09afb9376ed009899d 109424400
+  file tokens tokens.txt 2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049 549350
+  language en
+  license MIT
+
+model moonshine-v1-tiny-en offline-moonshine
+  about Moonshine v1 tiny, English, int8 (124 MB)
+  url https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8/resolve/bf2b762c076d8ea61e2af0b3851c9564fb77552e
+  file preprocessor preprocess.onnx f33addce61a143460fe753b5ee5b7db255e5140b5b779c065b94f6c83ff0bf4e 6800738
+  file encoder encode.int8.onnx 8774dfba578de027ec6595c2c654a0836434489bc963a0db124a7f181f571acb 18249187
+  file uncached_decoder uncached_decode.int8.onnx 216737000dd5881a17aa043f6bbd286add33e4c3b0ae257153e2ec15438bdc41 53216096
+  file cached_decoder cached_decode.int8.onnx 2aff28bba6a03d8dcf5c9feac45462629bae37317442299f28115ad09da773f6 45264830
+  file tokens tokens.txt 1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea 436688
+  language en
+  license MIT
+
+model zipformer-en online-transducer
+  about Streaming Zipformer, English, trained on LibriSpeech, int8 (73 MB): transcribes as speech goes on
+  url https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/672fbf1b30579d6585301139bb363f42a0ad4a24
+  file encoder encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx 563fde436d16cf7607cf408cd6b30909819d03162652ef389c2450ced3f45ac1 71083163
+  file decoder decoder-epoch-99-avg-1-chunk-16-left-128.onnx 7bf787f90b194b307e5a4ad6a34fadb4e748304c35f78a8d66358a05b13ee6ef 2092621
+  file joiner joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx d944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297 259335
+  file tokens tokens.txt 49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb 5048
+  language en
+  license Apache-2.0
+
+model zipformer-en-20m online-transducer
+  about Streaming Zipformer, English, small (20M parameters), int8 (46 MB): for slower computers
+  url https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16
+  file encoder encoder-epoch-99-avg-1.int8.onnx 3810755ce7c3ab26b42a8bcf39d191308fa27fb0f53358823ba46141d03b7eb3 42845182
+  file decoder decoder-epoch-99-avg-1.onnx 45a7f940ecfb53d89fa270ad11b88b961e53a317203eb24b1c8e95ed208b0f30 2092272
+  file joiner joiner-epoch-99-avg-1.int8.onnx e085d73b593cf9b0707f370dbd656d58327d3fe36d80d849202ef81df02cb01e 259572
+  file tokens tokens.txt 49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb 5048
+  language en
+  license Apache-2.0
+
+model parakeet-tdt-v2-en offline-nemo-transducer
+  about NVIDIA Parakeet TDT 0.6B v2, English, int8 (661 MB): very accurate, with punctuation
+  url https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114
+  file encoder encoder.int8.onnx 92a10bd9c23936ea0566c29f963bc57c2a5df4261b6a8921c39abea66557ca8b 652282309
+  file decoder decoder.int8.onnx 4d097bae3bac5c96018d5293ba39f1b657296102b142affda40378f38b020f41 7257753
+  file joiner joiner.int8.onnx 77a29f3e5ac7d37074e0af465391b80f314015d5b97f0f90c6c7767f1d56f428 1739080
+  file tokens tokens.txt ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d 9384
+  language en
+  license CC-BY-4.0
+
+model parakeet-tdt-v3 offline-nemo-transducer
+  about NVIDIA Parakeet TDT 0.6B v3, 25 European languages, int8 (670 MB): finds the language itself
+  url https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8
+  file encoder encoder.int8.onnx 1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479 652282294
+  file decoder decoder.int8.onnx 0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5 11845274
+  file joiner joiner.int8.onnx cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98 6355277
+  file tokens tokens.txt d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d 93939
+  language bg cs da de el en es et fi fr hr hu it lt lv mt nl pl pt ro ru sk sl sv uk
+  license CC-BY-4.0
+
+model silero-vad vad-silero
+  about Silero voice activity detector v6.2 (2.3 MB): finds the speech for offline models
+  url https://github.com/snakers4/silero-vad/raw/be95df9152c0d7618fa1edfeb296fc3dae32376f/src/silero_vad/data
+  file model silero_vad.onnx 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3 2327524
+  license MIT
+
+# The engine's default model: the first that sherpa_onnx_vendor installed
+# (SHERPA_ONNX_VENDOR_MODELS), if it installed any; otherwise moonshine-tiny-en
+@SHERPA_ONNX_DEFAULT_LINE@
