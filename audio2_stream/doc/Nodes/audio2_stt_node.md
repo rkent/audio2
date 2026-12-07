@@ -42,6 +42,9 @@ An `SttResult` has:
 | `language` | Language of the text, such as `en`, if the engine reports it |
 | `confidence` | From 0 to 1, or negative if the engine does not report it. Whisper's is the mean probability of its tokens |
 
+Each result is also logged at info level: a final result as `Heard <description>: text`, a
+partial result as `Hearing <description>: text`.
+
 ## Parameters
 
 | Parameter | Type | Default | Description |

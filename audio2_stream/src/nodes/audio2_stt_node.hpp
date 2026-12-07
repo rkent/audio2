@@ -171,10 +171,12 @@ private:
     const rclcpp::Time & end, const std::string & provider, const std::string & description,
     const unique_identifier_msgs::msg::UUID & uuid)
   {
+    // Partial results come only when an engine is asked for them (such as with
+    // whisper.partial_interval_s or sherpa.partial_interval_s), so they are logged as finals are
     if (transcript.is_final) {
       RCLCPP_INFO(rcl_logger, "Heard <%s>: %s", description.c_str(), transcript.text.c_str());
     } else {
-      RCLCPP_DEBUG(rcl_logger, "Hearing <%s>: %s", description.c_str(), transcript.text.c_str());
+      RCLCPP_INFO(rcl_logger, "Hearing <%s>: %s", description.c_str(), transcript.text.c_str());
     }
     SttResult msg;
     msg.stream_uuid = uuid;
