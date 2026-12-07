@@ -4,14 +4,12 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
-#include <filesystem>
 #include <mutex>
 #include <thread>
 #include <utility>
 #include <vector>
 
-#include "ament_index_cpp/get_package_share_directory.hpp"
+#include "ModelStore.hpp"
 
 namespace audio2_whisper_stt
 {
@@ -58,6 +56,8 @@ void route_whisper_log()
 // The voice activity detection model whisper_cpp_vendor installs
 constexpr const char * DEFAULT_VAD_MODEL = "silero-v6.2.0";
 constexpr const char * DEFAULT_MODEL = "base.en";
+// Folder of downloaded models, relative to the working directory, as for the piper voices
+constexpr const char * DEFAULT_CACHE_DIR = ".cache/whisper_cpp";
 
 std::string trim(const std::string & text)
 {
@@ -278,53 +278,7 @@ WhisperSttEngine::~WhisperSttEngine()
 std::optional<std::string> WhisperSttEngine::find_model(
   const std::string & name, std::string & error)
 {
-  namespace fs = std::filesystem;
-  fs::path path;
-  const bool is_path = name.find('/') != std::string::npos ||
-    (name.size() > 4 && name.compare(name.size() - 4, 4, ".bin") == 0);
-  fs::path models;
-  if (is_path) {
-    path = name;
-    if (name.rfind("~/", 0) == 0) {
-      if (const char * home = std::getenv("HOME")) {
-        path = fs::path(home) / name.substr(2);
-      }
-    }
-  } else {
-    try {
-      models = fs::path(ament_index_cpp::get_package_share_directory("whisper_cpp_vendor")) /
-        "models";
-    } catch (const std::exception & e) {
-      error = std::string("cannot find the models of whisper_cpp_vendor: ") + e.what();
-      return std::nullopt;
-    }
-    path = models / ("ggml-" + name + ".bin");
-  }
-  std::error_code ec;
-  if (fs::is_regular_file(path, ec)) {
-    return path.string();
-  }
-  error = "model file " + path.string() + " does not exist";
-  if (!is_path) {
-    std::vector<std::string> names;
-    for (const auto & entry : fs::directory_iterator(models, ec)) {
-      std::string file = entry.path().filename().string();
-      if (file.rfind("ggml-", 0) == 0 && entry.path().extension() == ".bin" &&
-        file.find("silero") == std::string::npos)
-      {
-        names.push_back(file.substr(5, file.size() - 9));
-      }
-    }
-    std::sort(names.begin(), names.end());
-    std::string installed;
-    for (const auto & model_name : names) {
-      installed += (installed.empty() ? "" : ", ") + model_name;
-    }
-    error += ". Installed models: " + (installed.empty() ? std::string("none") : installed) +
-      ". Install others by building whisper_cpp_vendor with -DWHISPER_VENDOR_MODELS, or give "
-      "the path of a model file";
-  }
-  return std::nullopt;
+  return audio2_whisper_stt::find_model(name, ModelSearch{}, error);
 }
 
 std::optional<std::string> WhisperSttEngine::initialize(
@@ -356,6 +310,13 @@ std::optional<std::string> WhisperSttEngine::initialize(
   const std::string vad_model = declare("vad_model", std::string(),
       "Voice activity detection model: a name or the path of a ggml Silero model file",
       "Empty for the one whisper_cpp_vendor installs.").as_string();
+  const bool download = declare("download", true,
+      "Download models that are not installed when they are first used",
+      "Into cache_dir. Models that can be downloaded are listed in whisper_cpp_vendor's "
+      "models.txt.").as_bool();
+  const std::string cache_dir = declare("cache_dir", std::string(DEFAULT_CACHE_DIR),
+      "Folder of downloaded models, also searched for models",
+      "Relative to the node's working directory, unless absolute.").as_string();
   const auto default_threads = static_cast<int64_t>(
     std::clamp(std::thread::hardware_concurrency(), 1u, 4u));
   const int64_t threads = declare("threads", default_threads,
@@ -392,11 +353,19 @@ std::optional<std::string> WhisperSttEngine::initialize(
 
   WhisperSettings settings;
   std::string error;
-  auto model_path = find_model(model, error);
+  ModelSearch search;
+  search.cache_dir = cache_dir;
+  search.download = download;
+  // Stop a download when the node shuts down
+  search.abort = [context = node.get_node_base_interface()->get_context()](std::uint64_t) {
+      return !context->is_valid();
+    };
+  auto model_path = audio2_whisper_stt::find_model(model, search, error);
   if (!model_path) {
     return error;
   }
-  auto vad_path = find_model(vad_model.empty() ? DEFAULT_VAD_MODEL : vad_model, error);
+  auto vad_path = audio2_whisper_stt::find_model(
+    vad_model.empty() ? DEFAULT_VAD_MODEL : vad_model, search, error);
   if (!vad_path) {
     return error;
   }

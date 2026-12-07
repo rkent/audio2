@@ -11,6 +11,9 @@
 
   <depend>audio2_stream</depend>
   <depend>ament_index_cpp</depend>
+  <!-- To download models, and check their hashes -->
+  <depend>libcurl-dev</depend>
+  <depend>libssl-dev</depend>
   <depend>pluginlib</depend>
   <depend>rclcpp</depend>
   <depend>whisper_cpp_vendor</depend>

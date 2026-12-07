@@ -59,8 +59,9 @@ public:
   std::optional<std::string> load(const WhisperSettings & settings);
 
   // The file of a model: name as is if it is a path (has a '/' or ends in .bin), else
-  // ggml-NAME.bin among the models whisper_cpp_vendor installs. Returns nullopt, with the
-  // reason in error, if there is no such file.
+  // ggml-NAME.bin among the models whisper_cpp_vendor installs, without downloading it (see
+  // audio2_whisper_stt::find_model in ModelStore.hpp). Returns nullopt, with the reason in
+  // error, if there is no such file.
   static std::optional<std::string> find_model(const std::string & name, std::string & error);
 
 private:

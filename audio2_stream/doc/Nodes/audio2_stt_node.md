@@ -90,7 +90,7 @@ ros2 run audio2_stream audio2_play_remote_node
 ros2 topic pub --once /play_file_remote audio2_stream_msgs/msg/PlayFile \
   "{path: '$(ros2 pkg prefix whisper_cpp_vendor)/share/whisper_cpp_vendor/samples/jfk.wav', topic: captured_audio_chunks}"
 
-# A multilingual model, transcribing German. Only base.en is installed by default: build
-# whisper_cpp_vendor with --cmake-args -DWHISPER_VENDOR_MODELS="base.en;base" for base
+# A multilingual model, transcribing German. Models that are not installed (only base.en is,
+# by default) are downloaded into .cache/whisper_cpp the first time they are used
 ros2 run audio2_stream audio2_stt_node --ros-args -p stt_model:=base -p stt_language:=de
 ```

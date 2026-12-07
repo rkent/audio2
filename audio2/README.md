@@ -13,7 +13,8 @@ source install/setup.bash
 ```
 
 This builds every package, including all text-to-speech engines and whisper.cpp for
-speech-to-text (whose `base.en` model, 148 MB, is downloaded during the build). Some of them need separately installed pip
+speech-to-text (whose `base.en` model, 148 MB, is downloaded during the build; other Whisper
+models are downloaded when first used). Some of them need separately installed pip
 packages (each package's `pip_requirements.txt`) and downloaded voices or models. Downloaded voices
 are typically automatically downloaded the first time they are needed, and cached for future use in a .cache
 directory in the workspace.

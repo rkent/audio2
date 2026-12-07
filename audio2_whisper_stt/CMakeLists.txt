@@ -9,6 +9,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_index_cpp REQUIRED)
+find_package(CURL REQUIRED)
+find_package(OpenSSL REQUIRED)
 find_package(audio2_stream REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -18,6 +20,7 @@ find_package(whisper REQUIRED)
 
 # The engine, without its plugin export, so the tests can use it directly
 add_library(${PROJECT_NAME}_engine STATIC
+  src/ModelStore.cpp
   src/SpeechSegmenter.cpp
   src/WhisperSttEngine.cpp
 )
@@ -28,6 +31,9 @@ target_link_libraries(${PROJECT_NAME}_engine PUBLIC
   ament_index_cpp::ament_index_cpp
   rclcpp::rclcpp
   whisper
+  PRIVATE
+  CURL::libcurl
+  OpenSSL::Crypto
 )
 
 # The engine plugin "whisper"
@@ -56,6 +62,10 @@ if(BUILD_TESTING)
   # Speech segmentation, without models
   ament_add_gtest(test_speech_segmenter test/test_speech_segmenter.cpp)
   target_link_libraries(test_speech_segmenter ${PROJECT_NAME}_engine)
+
+  # The list of models, finding them, and downloading them (from files, without the network)
+  ament_add_gtest(test_model_store test/test_model_store.cpp)
+  target_link_libraries(test_model_store ${PROJECT_NAME}_engine OpenSSL::Crypto)
 
   # Transcription of a recording with the models whisper_cpp_vendor installs
   ament_add_gtest(test_whisper_engine test/test_whisper_engine.cpp TIMEOUT 300)
