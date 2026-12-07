@@ -1,5 +1,21 @@
 # Use LF line endings in the repository and in working copies on all platforms
 * text=auto eol=lf
 
-# Binary files, never converted
+# Binary files, never converted. Listed rather than left to text=auto, which takes a file with
+# no NUL byte in its first 8000 bytes as text, and would then change its line endings.
+# Audio
 *.wav binary
+*.ogg binary
+*.opus binary
+*.mp3 binary
+*.flac binary
+*.aiff binary
+*.caf binary
+*.m4a binary
+# Models
+*.onnx binary
+*.ort binary
+*.bin binary
+# Images
+*.png binary
+*.jpg binary
