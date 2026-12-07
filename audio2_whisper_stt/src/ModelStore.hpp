@@ -7,12 +7,36 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace audio2_whisper_stt
 {
 
-// A model that can be downloaded: the file ggml-NAME.bin at url
+// The models the engine uses unless told otherwise
+constexpr const char * DEFAULT_MODEL = "base.en";
+constexpr const char * DEFAULT_VAD_MODEL = "silero-v6.2.0";
+// Folder of downloaded models, relative to the working directory, as for the piper voices
+constexpr const char * DEFAULT_CACHE_DIR = ".cache/whisper_cpp";
+
+// Where models are downloaded from, as in whisper_cpp_vendor's model_sources.txt: lines of
+// "models URL", "vad URL" and "list URL". Blank lines and lines starting with # are ignored.
+struct ModelSources
+{
+  // Folder URL of the Whisper models, and of the Silero voice activity detectors (silero-*)
+  std::string models;
+  std::string vad;
+  // Web page that lists the models
+  std::string list;
+
+  // Parse the text of a file; nullopt, with the reason in error, if it is malformed
+  static std::optional<ModelSources> parse(const std::string & text, std::string & error);
+  // The sources whisper_cpp_vendor installs
+  static std::optional<ModelSources> installed(std::string & error);
+
+  // The URL of a model's file, ggml-NAME.bin
+  std::string url_of(const std::string & name) const;
+};
+
+// A model to download: the file ggml-NAME.bin at url, which must have this SHA256 and size
 struct ModelEntry
 {
   std::string name;
@@ -21,25 +45,11 @@ struct ModelEntry
   std::uint64_t size = 0;
 };
 
-// The models of a list in the format of whisper_cpp_vendor's models.txt: lines of "url URL",
-// for the models after it, and "NAME SHA256 SIZE". Blank lines and lines starting with # are
-// ignored.
-class ModelCatalog
-{
-public:
-  // Parse the text of a list; nullopt, with the reason in error, if it is malformed
-  static std::optional<ModelCatalog> parse(const std::string & text, std::string & error);
-  // Read and parse a file
-  static std::optional<ModelCatalog> read(const std::string & path, std::string & error);
-  // The list whisper_cpp_vendor installs
-  static std::optional<ModelCatalog> installed(std::string & error);
-
-  const ModelEntry * find(const std::string & name) const;
-  const std::vector<ModelEntry> & entries() const {return entries_;}
-
-private:
-  std::vector<ModelEntry> entries_;
-};
+// Ask the server for a model's SHA256 and size. Hugging Face reports them, for a file at a
+// revision, in the X-Linked-Etag and X-Linked-Size headers of the reply to a HEAD request. Returns
+// nullopt, with the reason in error, if there is no such model or the server does not say.
+std::optional<ModelEntry> look_up_model(
+  const std::string & name, const ModelSources & sources, std::string & error);
 
 // Called while downloading, with the bytes received so far; returns true to stop
 using DownloadAbort = std::function<bool (std::uint64_t received)>;
@@ -56,10 +66,10 @@ struct ModelSearch
 {
   // Folder of downloaded models; empty for none
   std::string cache_dir;
-  // Download models in the catalog that are not in the installed models or cache_dir
+  // Download models that are neither installed nor in cache_dir, into cache_dir
   bool download = false;
-  // The models that can be downloaded; nullptr for the installed list
-  const ModelCatalog * catalog = nullptr;
+  // Where to download them from; nullptr for the installed sources
+  const ModelSources * sources = nullptr;
   // Passed to download_model()
   DownloadAbort abort;
 };

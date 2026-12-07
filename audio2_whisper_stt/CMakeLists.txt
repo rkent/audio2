@@ -18,9 +18,17 @@ find_package(rclcpp REQUIRED)
 find_package(whisper_cpp_vendor REQUIRED)
 find_package(whisper REQUIRED)
 
+# Finding and downloading models
+add_library(${PROJECT_NAME}_models STATIC src/ModelStore.cpp)
+set_target_properties(${PROJECT_NAME}_models PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(${PROJECT_NAME}_models PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(${PROJECT_NAME}_models
+  PUBLIC rclcpp::rclcpp
+  PRIVATE ament_index_cpp::ament_index_cpp CURL::libcurl OpenSSL::Crypto
+)
+
 # The engine, without its plugin export, so the tests can use it directly
 add_library(${PROJECT_NAME}_engine STATIC
-  src/ModelStore.cpp
   src/SpeechSegmenter.cpp
   src/WhisperSttEngine.cpp
 )
@@ -28,12 +36,10 @@ set_target_properties(${PROJECT_NAME}_engine PROPERTIES POSITION_INDEPENDENT_COD
 target_include_directories(${PROJECT_NAME}_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(${PROJECT_NAME}_engine PUBLIC
   audio2_stream::stt_engine
-  ament_index_cpp::ament_index_cpp
   rclcpp::rclcpp
   whisper
   PRIVATE
-  CURL::libcurl
-  OpenSSL::Crypto
+  ${PROJECT_NAME}_models
 )
 
 # The engine plugin "whisper"
@@ -45,6 +51,11 @@ install(TARGETS ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION bin)
+
+# Downloads models ahead of time: ros2 run audio2_whisper_stt download_models
+add_executable(download_models src/download_models.cpp)
+target_link_libraries(download_models ${PROJECT_NAME}_models)
+install(TARGETS download_models DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
@@ -63,13 +74,15 @@ if(BUILD_TESTING)
   ament_add_gtest(test_speech_segmenter test/test_speech_segmenter.cpp)
   target_link_libraries(test_speech_segmenter ${PROJECT_NAME}_engine)
 
-  # The list of models, finding them, and downloading them (from files, without the network)
+  # Finding models, and downloading them from a local HTTP server, without the network
   ament_add_gtest(test_model_store test/test_model_store.cpp)
-  target_link_libraries(test_model_store ${PROJECT_NAME}_engine OpenSSL::Crypto)
+  target_link_libraries(test_model_store ${PROJECT_NAME}_models OpenSSL::Crypto)
 
-  # Transcription of a recording with the models whisper_cpp_vendor installs
+  # Transcription of a recording with the models whisper_cpp_vendor installs; skipped unless it
+  # was built with WHISPER_VENDOR_INSTALL_MODELS
   ament_add_gtest(test_whisper_engine test/test_whisper_engine.cpp TIMEOUT 300)
-  target_link_libraries(test_whisper_engine ${PROJECT_NAME}_engine)
+  target_link_libraries(test_whisper_engine
+    ${PROJECT_NAME}_engine ament_index_cpp::ament_index_cpp)
   find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
   target_link_libraries(test_whisper_engine ${SNDFILE_LIBRARIES})
 endif()

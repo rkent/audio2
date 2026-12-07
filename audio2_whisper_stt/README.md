@@ -12,12 +12,12 @@ published as one final `SttResult`, typically a phrase or sentence. It runs on t
 
 ## Installing
 
-whisper.cpp and its models come from [`whisper_cpp_vendor`](../whisper_cpp_vendor/README.md).
-It builds a pinned release of whisper.cpp, and downloads the `base.en` model (148 MB) and the
-Silero VAD model at build time, from pinned Hugging Face revisions with checked hashes. Other
-models are downloaded when they are first used (see [Models](#smaller-and-larger-models)).
-whisper.cpp, OpenAI's Whisper models and the Silero model are all under the MIT license; their
-license texts are installed in `share/whisper_cpp_vendor`.
+whisper.cpp comes from [`whisper_cpp_vendor`](../whisper_cpp_vendor/README.md), which builds a
+pinned release of it. The models are not part of the build: each is downloaded the first time
+it is used, including the default `base.en` (148 MB) and the Silero voice activity detection
+model (0.9 MB) (see [Where the models are](#where-the-models-are)). whisper.cpp, OpenAI's
+Whisper models and the Silero model are all under the MIT license; their license texts are
+installed in `share/whisper_cpp_vendor`.
 
 ```bash
 colcon build --packages-up-to audio2_whisper_stt
@@ -28,7 +28,7 @@ Options of `whisper_cpp_vendor`, given with `--cmake-args`:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `WHISPER_VENDOR_MODELS` | `base.en` | Models to install at build time, separated by semicolons; any in [`models.txt`](../whisper_cpp_vendor/models.txt) |
+| `WHISPER_VENDOR_INSTALL_MODELS` | `OFF` | Download `base.en` and the Silero model at build time, with pinned hashes, and install them. Needed for the transcription tests, which download nothing |
 | `WHISPER_VENDOR_NATIVE` | `ON` | Optimize for this computer's CPU. Turn off to build for other computers |
 | `WHISPER_VENDOR_CUDA` | `OFF` | Build with CUDA, for `whisper.use_gpu`. Needs the CUDA toolkit |
 
@@ -42,12 +42,9 @@ ros2 launch audio2 stt.launch.py model:=tiny.en
 ros2 launch audio2 stt.launch.py model:=small.en
 ```
 
-A model that is not installed is downloaded the first time it is used, from the same pinned
-Hugging Face revision, and its hash checked (see [Where the models are](#where-the-models-are)).
-The node starts transcribing once it has the model; audio that arrives meanwhile waits, up to
-60 seconds of it.
-
-Models that can be downloaded, all in [`models.txt`](../whisper_cpp_vendor/models.txt):
+The models are the files `ggml-NAME.bin` listed at
+[whisper.cpp's Hugging Face repository](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1),
+at the revision `whisper_cpp_vendor` pins. Among them:
 
 | Size | English only | Multilingual | File |
 |---|---|---|---|
@@ -55,14 +52,15 @@ Models that can be downloaded, all in [`models.txt`](../whisper_cpp_vendor/model
 | base | `base.en` (default) | `base` | 148 MB |
 | small | `small.en` | `small` | 488 MB |
 | medium | `medium.en` | `medium` | 1.5 GB |
-| large | | `large-v3`, `large-v2`, `large-v1` | 3.1 GB |
+| large | | `large-v3` | 3.1 GB |
 | large turbo | | `large-v3-turbo`: nearly as accurate as `large-v3`, and much faster | 1.6 GB |
 
-Most also come quantized, smaller and faster and a little less accurate: with `-q5_1` (tiny,
-base and small) or `-q5_0` (medium and large), and `-q8_0`, as in `small.en-q5_1` (190 MB) or
-`large-v3-turbo-q5_0` (574 MB). `models.txt` lists which.
+Most also come quantized, smaller and faster and a little less accurate, such as
+`small.en-q5_1` (190 MB) or `large-v3-turbo-q5_0` (574 MB). OpenAI's
+[table of the models](https://github.com/openai/whisper#available-models-and-languages)
+compares their sizes, memory and speed.
 
-How quickly they transcribe, streaming the 11-second sample recording (`jfk.wav`) in real
+How quickly some transcribe, streaming the 11-second sample recording (`jfk.wav`) in real
 time on a laptop. "Behind" is how long after the end of the recording its last words were
 published; all four were correct:
 
@@ -72,17 +70,6 @@ published; all four were correct:
 | `base.en` | CPU | 0.7 s |
 | `small.en` | CPU | 3 s |
 | `small.en` | GPU (RTX 3070 Ti Laptop) | 0.1 s |
-
-To install models at build time instead, so that the robot never downloads, list them in
-`WHISPER_VENDOR_MODELS`:
-
-```bash
-colcon build --packages-select whisper_cpp_vendor \
-  --cmake-args "-DWHISPER_VENDOR_MODELS=tiny.en;base.en;small.en"
-```
-
-Quote the list: the shell would take each `;` as the end of a command. Keep `base.en` in it:
-it is the engine's default and the model the tests use.
 
 ### CUDA
 
@@ -108,7 +95,8 @@ host), and the image needs the CUDA toolkit to build.
 Options are kept in the package's CMake cache (`build/whisper_cpp_vendor/CMakeCache.txt`): a
 later plain `colcon build` keeps them. Change one by giving it again, or add
 `--cmake-clean-cache` to go back to the defaults. Changing them reconfigures whisper.cpp in a
-few seconds; turning CUDA on recompiles it.
+few seconds; turning CUDA on recompiles it. Turning `WHISPER_VENDOR_INSTALL_MODELS` off does not
+remove models already installed: delete `install/whisper_cpp_vendor` and build again.
 
 `--cmake-args` goes to every package being built, so give it with `--packages-select
 whisper_cpp_vendor`, or other packages warn that they do not use it. To give the options on
@@ -118,7 +106,7 @@ every build, put them in a `colcon.meta` file where you run `colcon build`:
 {
   "names": {
     "whisper_cpp_vendor": {
-      "cmake-args": ["-DWHISPER_VENDOR_CUDA=ON", "-DWHISPER_VENDOR_MODELS=tiny.en;base.en;small.en"]
+      "cmake-args": ["-DWHISPER_VENDOR_CUDA=ON", "-DWHISPER_VENDOR_INSTALL_MODELS=ON"]
     }
   }
 }
@@ -128,22 +116,34 @@ every build, put them in a `colcon.meta` file where you run `colcon build`:
 
 The engine looks for a model named, say, `small.en` (the file `ggml-small.en.bin`):
 
-1. among the models installed with `whisper_cpp_vendor`, in
-   `install/whisper_cpp_vendor/share/whisper_cpp_vendor/models`;
+1. among the models installed with `whisper_cpp_vendor` (with
+   `WHISPER_VENDOR_INSTALL_MODELS`), in `install/whisper_cpp_vendor/share/whisper_cpp_vendor/models`;
 2. then among those it has downloaded, in `.cache/whisper_cpp` in the node's working directory
    (the `whisper.cache_dir` parameter), as the piper voices are in `.cache/piper_tts`;
-3. then, if it is in `models.txt` and `whisper.download` is true, downloads it into that folder.
+3. then, if `whisper.download` is true, downloads it into that folder.
 
-A download goes to a temporary file, renamed only once its size and SHA256 are right, so a
-failed or interrupted download leaves nothing behind. Progress is logged every 10 seconds, and
-shutting down the node stops it. Set `whisper.download` to false for a robot that must not use
-the network: a model that is not there is then an error, which names the models that are.
+Downloads come from the Hugging Face revisions that `whisper_cpp_vendor` pins (its installed
+`model_sources.txt`). Hugging Face reports each file's SHA256 and size at that revision, and the
+download is checked against them. It goes to a temporary file, renamed only once it is right, so
+a failed or interrupted download leaves nothing behind. Progress is logged every 10 seconds,
+and shutting down the node stops it. The node starts transcribing once it has its models;
+audio that arrives meanwhile waits, up to 60 seconds of it. Downloaded models can be deleted
+from the cache folder at any time.
 
-Models installed at build time are downloaded into `build/whisper_cpp_vendor/models`, and a
-later build checks their hashes rather than downloading them again. Taking a model out of
-`WHISPER_VENDOR_MODELS` does not remove it: delete `build/whisper_cpp_vendor` and
-`install/whisper_cpp_vendor`, and build again. Downloaded models can be deleted from the cache
-folder at any time.
+#### Without the network
+
+For a robot that must not download while it runs, download the models ahead of time, from the
+folder the node will run in, and turn downloads off:
+
+```bash
+ros2 run audio2_whisper_stt download_models            # base.en and the Silero model
+ros2 run audio2_whisper_stt download_models small.en   # others, by name
+ros2 run audio2_stream audio2_stt_node --ros-args -p stt_model:=small.en -p whisper.download:=false
+```
+
+`download_models --cache-dir DIR` downloads into another folder, for `whisper.cache_dir`. With
+`whisper.download` false, a model that is not there is an error, which names the models that
+are.
 
 ## Running
 
@@ -178,7 +178,7 @@ Declared on `audio2_stt_node` when the engine starts. All are read-only.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `whisper.model` | string | `""` | Model name or file; see above |
-| `whisper.vad_model` | string | `""` | Voice activity detection model name or file; empty for the installed Silero v6.2.0 |
+| `whisper.vad_model` | string | `""` | Voice activity detection model name or file; empty for Silero v6.2.0 |
 | `whisper.download` | bool | `true` | Download a model that is not installed, the first time it is used |
 | `whisper.cache_dir` | string | `".cache/whisper_cpp"` | Folder of downloaded models; relative to the node's working directory, unless absolute |
 | `whisper.threads` | integer | up to 4 | Threads used to transcribe |
@@ -204,6 +204,8 @@ ros2 run audio2_stream audio2_stt_node --ros-args --log-level audio2_whisper_stt
 ## Tests
 
 `test_whisper_engine` transcribes whisper.cpp's sample recording (`jfk.wav`, installed by
-`whisper_cpp_vendor`) with the installed `base.en` model. `test_speech_segmenter` tests the
-segmentation without any model. `test_model_store` tests the list of models, finding them, and
-downloading them, from local files rather than the network.
+`whisper_cpp_vendor`) with `base.en`. It runs only if `whisper_cpp_vendor` was built with
+`WHISPER_VENDOR_INSTALL_MODELS`, and otherwise is skipped, saying so: tests download nothing.
+`test_speech_segmenter` tests the segmentation without any model. `test_model_store` tests
+finding models and downloading them, from a local HTTP server that answers as Hugging Face
+does, rather than the network.

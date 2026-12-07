@@ -1,23 +1,35 @@
-// The list of models, finding models, and downloading them. Downloads come from file: URLs, so
-// the tests need no network.
+// Finding models, and downloading them. Downloads come from a local HTTP server that answers as
+// Hugging Face does: a redirect carrying the file's SHA256 and size in X-Linked-Etag and
+// X-Linked-Size, to the file itself. So the tests need no network.
 
+#include <arpa/inet.h>
 #include <gtest/gtest.h>
+#include <netinet/in.h>
 #include <openssl/evp.h>
 #include <stdlib.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "ModelStore.hpp"
 
 using audio2_whisper_stt::download_model;
 using audio2_whisper_stt::find_model;
-using audio2_whisper_stt::ModelCatalog;
+using audio2_whisper_stt::look_up_model;
 using audio2_whisper_stt::ModelEntry;
 using audio2_whisper_stt::ModelSearch;
+using audio2_whisper_stt::ModelSources;
 namespace fs = std::filesystem;
 
 namespace
@@ -47,7 +59,103 @@ std::vector<std::string> files_in(const fs::path & folder)
   return names;
 }
 
-// A model file to download, in a folder of its own, and a cache folder to download it into
+// An HTTP server on 127.0.0.1, answering one request per connection. The handler is given the
+// method and path, and returns the whole reply.
+class HttpServer
+{
+public:
+  using Handler = std::function<std::string(const std::string & method, const std::string & path)>;
+
+  explicit HttpServer(Handler handler)
+  : handler_(std::move(handler))
+  {
+    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    socklen_t length = sizeof(address);
+    if (fd_ < 0 || ::bind(fd_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0 ||
+      ::listen(fd_, 8) != 0 ||
+      ::getsockname(fd_, reinterpret_cast<sockaddr *>(&address), &length) != 0)
+    {
+      throw std::runtime_error("cannot start the test HTTP server");
+    }
+    port_ = ntohs(address.sin_port);
+    thread_ = std::thread([this] {serve();});
+  }
+
+  ~HttpServer()
+  {
+    ::shutdown(fd_, SHUT_RDWR);  // Ends the accept() of serve()
+    thread_.join();
+    ::close(fd_);
+  }
+
+  std::string url() const {return "http://127.0.0.1:" + std::to_string(port_);}
+
+  // The requests so far, as "METHOD PATH"
+  std::vector<std::string> requests()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return requests_;
+  }
+
+private:
+  void serve()
+  {
+    while (true) {
+      const int client = ::accept(fd_, nullptr, nullptr);
+      if (client < 0) {
+        return;
+      }
+      std::string request;
+      char buffer[4096];
+      while (request.find("\r\n\r\n") == std::string::npos) {
+        const ssize_t got = ::recv(client, buffer, sizeof(buffer), 0);
+        if (got <= 0) {
+          break;
+        }
+        request.append(buffer, static_cast<size_t>(got));
+      }
+      const auto space = request.find(' ');
+      const auto end = request.find(' ', space + 1);
+      const std::string method = request.substr(0, space);
+      const std::string path = request.substr(space + 1, end - space - 1);
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        requests_.push_back(method + " " + path);
+      }
+      const std::string reply = handler_(method, path);
+      for (size_t sent = 0; sent < reply.size(); ) {
+        const ssize_t n = ::send(client, reply.data() + sent, reply.size() - sent, MSG_NOSIGNAL);
+        if (n <= 0) {
+          break;
+        }
+        sent += static_cast<size_t>(n);
+      }
+      ::close(client);
+    }
+  }
+
+  Handler handler_;
+  int fd_ = -1;
+  int port_ = 0;
+  std::thread thread_;
+  std::mutex mutex_;
+  std::vector<std::string> requests_;
+};
+
+std::string reply(
+  const std::string & method, const std::string & status, const std::string & headers,
+  const std::string & body = "")
+{
+  return "HTTP/1.1 " + status + "\r\n" + headers + "Content-Length: " +
+         std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" +
+         (method == "HEAD" ? "" : body);
+}
+
+// A server with models in the layout of Hugging Face, and a cache folder to download them into
 class ModelStoreTest : public ::testing::Test
 {
 protected:
@@ -56,99 +164,134 @@ protected:
     std::string pattern = (fs::temp_directory_path() / "test_model_store_XXXXXX").string();
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     root_ = pattern;
-    source_ = root_ / "source";
     cache_ = root_ / "cache";
-    fs::create_directories(source_);
     // Large enough to arrive in several pieces
     data_.assign(300000, 'w');
     for (std::size_t i = 0; i < data_.size(); i += 97) {
       data_[i] = static_cast<char>('a' + i % 26);
     }
-    std::ofstream(source_ / "ggml-test-model.bin", std::ios::binary) << data_;
-    model_.name = "test-model";
-    model_.url = "file://" + (source_ / "ggml-test-model.bin").string();
-    model_.sha256 = sha256(data_);
-    model_.size = data_.size();
+    sha256_ = sha256(data_);
+    size_ = std::to_string(data_.size());
+    server_ = std::make_unique<HttpServer>(
+      [this](const std::string & method, const std::string & path) {
+        const std::string linked = "X-Linked-Etag: \"" + sha256_ + "\"\r\nX-Linked-Size: " +
+        size_ + "\r\n";
+        if (path == "/models/ggml-test-model.bin" || path == "/vad/ggml-silero-test.bin") {
+          return reply(method, "302 Found", "Location: /cdn/blob\r\n" + linked);
+        } else if (path == "/models/ggml-unchecked.bin" || path == "/cdn/blob") {
+          return reply(method, "200 OK", "", data_);
+        }
+        return reply(method, "404 Not Found", "X-Error-Code: EntryNotFound\r\n");
+      });
+    sources_.models = server_->url() + "/models";
+    sources_.vad = server_->url() + "/vad";
+    sources_.list = "https://example.com/models";
+    search_.cache_dir = cache_.string();
+    search_.download = true;
+    search_.sources = &sources_;
   }
 
   void TearDown() override
   {
+    server_.reset();
     std::error_code ec;
     fs::remove_all(root_, ec);
   }
 
+  ModelEntry entry() const
+  {
+    ModelEntry model;
+    model.name = "test-model";
+    model.url = sources_.url_of("test-model");
+    model.sha256 = sha256(data_);
+    model.size = data_.size();
+    return model;
+  }
+
   fs::path root_;
-  fs::path source_;
   fs::path cache_;
   std::string data_;
-  ModelEntry model_;
+  // What the server says the file's hash and size are
+  std::string sha256_;
+  std::string size_;
+  std::unique_ptr<HttpServer> server_;
+  ModelSources sources_;
+  ModelSearch search_;
 };
 
 }  // namespace
 
-TEST(ModelCatalog, Parses)
+TEST(ModelSources, Parses)
 {
-  const std::string hash_a(64, 'a');
-  const std::string hash_b(64, 'b');
   std::string error;
-  auto catalog = ModelCatalog::parse(
+  auto sources = ModelSources::parse(
     "# A comment\n"
     "\n"
-    "url https://example.com/one\n"
-    "first " + hash_a + " 100\n"
-    "url https://example.com/two\n"
-    "  second\t" + hash_b + "   2000  \n", error);
-  ASSERT_TRUE(catalog.has_value()) << error;
-  ASSERT_EQ(catalog->entries().size(), 2u);
-  const ModelEntry * first = catalog->find("first");
-  ASSERT_NE(first, nullptr);
-  EXPECT_EQ(first->url, "https://example.com/one/ggml-first.bin");
-  EXPECT_EQ(first->sha256, hash_a);
-  EXPECT_EQ(first->size, 100u);
-  const ModelEntry * second = catalog->find("second");
-  ASSERT_NE(second, nullptr);
-  EXPECT_EQ(second->url, "https://example.com/two/ggml-second.bin");
-  EXPECT_EQ(second->size, 2000u);
-  EXPECT_EQ(catalog->find("third"), nullptr);
-}
+    "models https://example.com/models\n"
+    "  vad\thttps://example.com/vad  \n"
+    "list https://example.com/list\n", error);
+  ASSERT_TRUE(sources.has_value()) << error;
+  EXPECT_EQ(sources->list, "https://example.com/list");
+  EXPECT_EQ(sources->url_of("small.en"), "https://example.com/models/ggml-small.en.bin");
+  EXPECT_EQ(sources->url_of("silero-v6.2.0"), "https://example.com/vad/ggml-silero-v6.2.0.bin");
 
-TEST(ModelCatalog, RejectsMalformedLines)
-{
-  const std::string hash(64, 'a');
-  const std::string url = "url https://example.com\n";
-  const std::vector<std::string> texts = {
-    "name " + hash + " 100\n",                    // No url line before it
-    url + "name " + hash + "\n",                  // No size
-    url + "name abc 100\n",                       // Short hash
-    url + "name " + hash + " 10x\n",              // Size not a number
-    url + "name " + hash + " 0\n",                // Empty
-    url + "name " + std::string(64, 'G') + " 100\n",  // Not a hexadecimal hash
+  const std::vector<std::string> malformed = {
+    "models https://example.com/models\n",  // No vad
+    "models a\nvad b\nother c\n",           // Unknown key
+    "models a b\nvad c\n",                  // Two values
   };
-  for (const std::string & text : texts) {
-    std::string error;
-    EXPECT_FALSE(ModelCatalog::parse(text, error).has_value()) << text;
-    EXPECT_NE(error.find("malformed line"), std::string::npos) << error;
+  for (const auto & text : malformed) {
+    EXPECT_FALSE(ModelSources::parse(text, error).has_value()) << text;
   }
 }
 
-TEST(ModelCatalog, InstalledListHasTheInstalledModels)
+TEST(ModelSources, InstalledArePinnedRevisions)
 {
   std::string error;
-  auto catalog = ModelCatalog::installed(error);
-  ASSERT_TRUE(catalog.has_value()) << error;
-  const ModelEntry * base = catalog->find("base.en");
-  ASSERT_NE(base, nullptr);
-  EXPECT_EQ(base->sha256, "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002");
-  EXPECT_EQ(base->size, 147964211u);
-  EXPECT_EQ(base->url.rfind("https://huggingface.co/ggerganov/whisper.cpp/resolve/", 0), 0u);
-  ASSERT_NE(catalog->find("silero-v6.2.0"), nullptr);
-  EXPECT_NE(catalog->find("large-v3-turbo"), nullptr);
+  auto sources = ModelSources::installed(error);
+  ASSERT_TRUE(sources.has_value()) << error;
+  EXPECT_EQ(sources->models.rfind("https://huggingface.co/ggerganov/whisper.cpp/resolve/", 0), 0u)
+    << sources->models;
+  EXPECT_EQ(sources->vad.rfind("https://huggingface.co/ggml-org/whisper-vad/resolve/", 0), 0u)
+    << sources->vad;
+  EXPECT_EQ(sources->list.rfind("https://huggingface.co/ggerganov/whisper.cpp/tree/", 0), 0u)
+    << sources->list;
 }
 
-TEST_F(ModelStoreTest, Downloads)
+TEST_F(ModelStoreTest, LooksUpHashAndSize)
 {
   std::string error;
-  auto path = download_model(model_, cache_.string(), {}, error);
+  auto model = look_up_model("test-model", sources_, error);
+  ASSERT_TRUE(model.has_value()) << error;
+  EXPECT_EQ(model->url, server_->url() + "/models/ggml-test-model.bin");
+  EXPECT_EQ(model->sha256, sha256(data_));
+  EXPECT_EQ(model->size, data_.size());
+  // From the redirect itself, which is not followed
+  EXPECT_EQ(server_->requests(), std::vector<std::string>{"HEAD /models/ggml-test-model.bin"});
+}
+
+TEST_F(ModelStoreTest, LookUpReportsMissingModels)
+{
+  std::string error;
+  EXPECT_FALSE(look_up_model("no-such-model", sources_, error).has_value());
+  EXPECT_EQ(error, "there is no whisper model no-such-model to download. The models are listed "
+    "at https://example.com/models");
+}
+
+TEST_F(ModelStoreTest, LookUpNeedsHashAndSize)
+{
+  std::string error;
+  EXPECT_FALSE(look_up_model("unchecked", sources_, error).has_value());
+  EXPECT_NE(error.find("did not give its SHA256 and size"), std::string::npos) << error;
+  sha256_ = "not a hash";
+  EXPECT_FALSE(look_up_model("test-model", sources_, error).has_value());
+  EXPECT_NE(error.find("did not give its SHA256 and size"), std::string::npos) << error;
+}
+
+TEST_F(ModelStoreTest, DownloadsOnceThroughRedirect)
+{
+  std::string error;
+  auto path = find_model("test-model", search_, error);
   ASSERT_TRUE(path.has_value()) << error;
   EXPECT_EQ(fs::path(*path), cache_ / "ggml-test-model.bin");
   std::ifstream in(*path, std::ios::binary);
@@ -156,35 +299,42 @@ TEST_F(ModelStoreTest, Downloads)
   EXPECT_EQ(got, data_);
   // No temporary file is left
   EXPECT_EQ(files_in(cache_), std::vector<std::string>{"ggml-test-model.bin"});
+  EXPECT_EQ(server_->requests(), (std::vector<std::string>{
+    "HEAD /models/ggml-test-model.bin", "GET /models/ggml-test-model.bin", "GET /cdn/blob"}));
+
+  // Then found in the cache, without asking the server again
+  path = find_model("test-model", search_, error);
+  ASSERT_TRUE(path.has_value()) << error;
+  EXPECT_EQ(fs::path(*path), cache_ / "ggml-test-model.bin");
+  EXPECT_EQ(server_->requests().size(), 3u);
+}
+
+TEST_F(ModelStoreTest, VoiceActivityDetectorsComeFromTheirSource)
+{
+  std::string error;
+  auto path = find_model("silero-test", search_, error);
+  ASSERT_TRUE(path.has_value()) << error;
+  EXPECT_EQ(server_->requests().front(), "HEAD /vad/ggml-silero-test.bin");
 }
 
 TEST_F(ModelStoreTest, RejectsWrongHash)
 {
-  model_.sha256 = std::string(64, '0');
+  sha256_ = std::string(64, '0');
   std::string error;
-  EXPECT_FALSE(download_model(model_, cache_.string(), {}, error).has_value());
-  EXPECT_NE(error.find("SHA256"), std::string::npos) << error;
+  EXPECT_FALSE(find_model("test-model", search_, error).has_value());
+  EXPECT_NE(error.find("its SHA256 is " + sha256(data_)), std::string::npos) << error;
   EXPECT_TRUE(files_in(cache_).empty());
 }
 
 TEST_F(ModelStoreTest, RejectsWrongSize)
 {
   std::string error;
-  model_.size = data_.size() + 1;
-  EXPECT_FALSE(download_model(model_, cache_.string(), {}, error).has_value());
+  size_ = std::to_string(data_.size() + 1);
+  EXPECT_FALSE(find_model("test-model", search_, error).has_value());
   EXPECT_NE(error.find("received"), std::string::npos) << error;
-  model_.size = data_.size() - 1;
-  EXPECT_FALSE(download_model(model_, cache_.string(), {}, error).has_value());
+  size_ = std::to_string(data_.size() - 1);
+  EXPECT_FALSE(find_model("test-model", search_, error).has_value());
   EXPECT_NE(error.find("larger than"), std::string::npos) << error;
-  EXPECT_TRUE(files_in(cache_).empty());
-}
-
-TEST_F(ModelStoreTest, ReportsMissingFile)
-{
-  model_.url = "file://" + (source_ / "ggml-missing.bin").string();
-  std::string error;
-  EXPECT_FALSE(download_model(model_, cache_.string(), {}, error).has_value());
-  EXPECT_NE(error.find("cannot download whisper model test-model"), std::string::npos) << error;
   EXPECT_TRUE(files_in(cache_).empty());
 }
 
@@ -192,59 +342,33 @@ TEST_F(ModelStoreTest, StopsWhenAborted)
 {
   int calls = 0;
   std::string error;
-  EXPECT_FALSE(download_model(model_, cache_.string(),
+  EXPECT_FALSE(download_model(entry(), cache_.string(),
     [&calls](std::uint64_t) {return ++calls > 0;}, error).has_value());
   EXPECT_GT(calls, 0);
   EXPECT_NE(error.find("interrupted"), std::string::npos) << error;
   EXPECT_TRUE(files_in(cache_).empty());
 }
 
-TEST_F(ModelStoreTest, FindsDownloadsAndRefuses)
+TEST_F(ModelStoreTest, DownloadsOnlyIfAllowed)
 {
+  search_.download = false;
   std::string error;
-  auto catalog = ModelCatalog::parse(
-    "url file://" + source_.string() + "\n"
-    "test-model " + model_.sha256 + " " + std::to_string(model_.size) + "\n", error);
-  ASSERT_TRUE(catalog.has_value()) << error;
-  ModelSearch search;
-  search.cache_dir = cache_.string();
-  search.catalog = &*catalog;
-
-  // Not downloaded while downloads are off
-  EXPECT_FALSE(find_model("test-model", search, error).has_value());
-  EXPECT_NE(error.find("downloads are off"), std::string::npos) << error;
-  EXPECT_TRUE(files_in(cache_).empty());
-
-  // Downloaded once
-  search.download = true;
-  auto path = find_model("test-model", search, error);
-  ASSERT_TRUE(path.has_value()) << error;
-  EXPECT_EQ(fs::path(*path), cache_ / "ggml-test-model.bin");
-
-  // Then found in the cache, even with downloads off
-  search.download = false;
-  path = find_model("test-model", search, error);
-  ASSERT_TRUE(path.has_value()) << error;
-  EXPECT_EQ(fs::path(*path), cache_ / "ggml-test-model.bin");
-
-  // A model in no list
-  search.download = true;
-  EXPECT_FALSE(find_model("no-such-model", search, error).has_value());
-  EXPECT_NE(error.find("there is no whisper model no-such-model"), std::string::npos) << error;
-  EXPECT_NE(error.find("downloaded, in " + cache_.string() + ": test-model"),
-    std::string::npos) << error;
-  EXPECT_NE(error.find("models.txt"), std::string::npos) << error;
+  EXPECT_FALSE(find_model("test-model", search_, error).has_value());
+  EXPECT_NE(error.find("there is no whisper model test-model"), std::string::npos) << error;
+  EXPECT_NE(error.find("downloaded, in " + cache_.string() + ": none"), std::string::npos)
+    << error;
+  EXPECT_NE(error.find("download_models test-model"), std::string::npos) << error;
+  EXPECT_TRUE(server_->requests().empty());
 }
 
 TEST_F(ModelStoreTest, PrefersInstalledModels)
 {
-  // An installed model is used rather than downloaded, whatever the cache holds
-  ModelSearch search;
-  search.cache_dir = cache_.string();
-  search.download = true;
   std::string error;
-  auto path = find_model("base.en", search, error);
+  if (!find_model("base.en", ModelSearch{}, error)) {
+    GTEST_SKIP() << "base.en is not installed with whisper_cpp_vendor";
+  }
+  auto path = find_model("base.en", search_, error);
   ASSERT_TRUE(path.has_value()) << error;
   EXPECT_EQ(fs::path(*path).parent_path().filename(), "models");
-  EXPECT_TRUE(files_in(cache_).empty());
+  EXPECT_TRUE(server_->requests().empty());
 }

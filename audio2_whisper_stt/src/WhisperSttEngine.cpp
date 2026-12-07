@@ -53,11 +53,6 @@ void route_whisper_log()
   std::call_once(once, [] {whisper_log_set(log_whisper, nullptr);});
 }
 
-// The voice activity detection model whisper_cpp_vendor installs
-constexpr const char * DEFAULT_VAD_MODEL = "silero-v6.2.0";
-constexpr const char * DEFAULT_MODEL = "base.en";
-// Folder of downloaded models, relative to the working directory, as for the piper voices
-constexpr const char * DEFAULT_CACHE_DIR = ".cache/whisper_cpp";
 
 std::string trim(const std::string & text)
 {
@@ -309,11 +304,11 @@ std::optional<std::string> WhisperSttEngine::initialize(
   }
   const std::string vad_model = declare("vad_model", std::string(),
       "Voice activity detection model: a name or the path of a ggml Silero model file",
-      "Empty for the one whisper_cpp_vendor installs.").as_string();
+      "Empty for Silero v6.2.0.").as_string();
   const bool download = declare("download", true,
       "Download models that are not installed when they are first used",
-      "Into cache_dir. Models that can be downloaded are listed in whisper_cpp_vendor's "
-      "models.txt.").as_bool();
+      "Into cache_dir, from the pinned Hugging Face revisions of whisper_cpp_vendor's "
+      "model_sources.txt.").as_bool();
   const std::string cache_dir = declare("cache_dir", std::string(DEFAULT_CACHE_DIR),
       "Folder of downloaded models, also searched for models",
       "Relative to the node's working directory, unless absolute.").as_string();

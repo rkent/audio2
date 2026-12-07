@@ -13,10 +13,10 @@ set(WHISPER_GIT_TAG "96ec4d9823e9d0211944172da35f9f29134af990")  # v1.9.6
 option(WHISPER_VENDOR_NATIVE
   "Optimize whisper.cpp for this computer's CPU (GGML_NATIVE). Turn off to build for others." ON)
 option(WHISPER_VENDOR_CUDA "Build whisper.cpp with CUDA (GGML_CUDA); needs the CUDA toolkit" OFF)
-# Models to download and install, as whisper.cpp names them (ggml-NAME.bin): any in models.txt.
-# audio2_whisper_stt downloads others when they are first used.
-set(WHISPER_VENDOR_MODELS "base.en" CACHE STRING
-  "Whisper models to install, separated by semicolons, such as tiny.en;base.en;small.en (see models.txt)")
+# Off, audio2_whisper_stt downloads every model, the default ones included, when it is first
+# used, so this package carries no model.
+option(WHISPER_VENDOR_INSTALL_MODELS
+  "Download the default models (base.en and Silero VAD) at build time, and install them" OFF)
 
 set(WHISPER_STAGING_DIR "${CMAKE_CURRENT_BINARY_DIR}/staging")
 
@@ -54,28 +54,21 @@ externalproject_add(whisper_upstream
 )
 externalproject_get_property(whisper_upstream SOURCE_DIR)
 
-# The models that can be installed, with where each is downloaded from and its hash: lines of
-# "url URL" (for the models after it) and "NAME SHA256 SIZE". audio2_whisper_stt reads the same
-# file, installed below, to download models.
-set(WHISPER_MODEL_LIST "${CMAKE_CURRENT_SOURCE_DIR}/models.txt")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WHISPER_MODEL_LIST}")
-file(STRINGS "${WHISPER_MODEL_LIST}" model_lines REGEX "^[^#]")
-set(url "")
-foreach(line ${model_lines})
-  string(REGEX MATCHALL "[^ \t]+" fields "${line}")
-  list(LENGTH fields count)
-  list(GET fields 0 first)
-  if(first STREQUAL "url" AND count EQUAL 2)
-    list(GET fields 1 url)
-  elseif(count EQUAL 3 AND NOT url STREQUAL "")
-    list(GET fields 1 WHISPER_MODEL_${first}_HASH)
-    set(WHISPER_MODEL_${first}_URL "${url}/ggml-${first}.bin")
-  else()
-    message(FATAL_ERROR "Malformed line in ${WHISPER_MODEL_LIST}: ${line}")
-  endif()
-endforeach()
-# The voice activity detection model, which audio2_whisper_stt always needs
+# Where models come from: pinned revisions of Hugging Face repositories. audio2_whisper_stt
+# reads them from model_sources.txt, installed below, and downloads ggml-NAME.bin from them,
+# checking each file against the SHA256 and size Hugging Face reports for it at that revision.
+# To update, change a revision; the hashes of the default models below must change with it.
+set(WHISPER_MODELS_REPO "https://huggingface.co/ggerganov/whisper.cpp")
+set(WHISPER_MODELS_REVISION "5359861c739e955e79d9a303bcbc70fb988958b1")
+set(WHISPER_VAD_REPO "https://huggingface.co/ggml-org/whisper-vad")
+set(WHISPER_VAD_REVISION "9ffd54a1e1ee413ddf265af9913beaf518d1639b")
+configure_file(model_sources.txt.in model_sources.txt @ONLY)
+
+# The default models, installed with WHISPER_VENDOR_INSTALL_MODELS
+set(WHISPER_DEFAULT_MODEL "base.en")
+set(WHISPER_DEFAULT_MODEL_HASH "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002")
 set(WHISPER_VAD_MODEL "silero-v6.2.0")
+set(WHISPER_VAD_MODEL_HASH "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987")
 
 set(WHISPER_MODEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/models")
 
@@ -100,13 +93,14 @@ function(download_model url path expected)
   endif()
 endfunction()
 
-foreach(model ${WHISPER_VENDOR_MODELS} ${WHISPER_VAD_MODEL})
-  if(NOT DEFINED WHISPER_MODEL_${model}_HASH)
-    message(FATAL_ERROR "Unknown whisper model ${model} in WHISPER_VENDOR_MODELS: see models.txt")
-  endif()
-  download_model("${WHISPER_MODEL_${model}_URL}" "${WHISPER_MODEL_DIR}/ggml-${model}.bin"
-    "${WHISPER_MODEL_${model}_HASH}")
-endforeach()
+if(WHISPER_VENDOR_INSTALL_MODELS)
+  download_model(
+    "${WHISPER_MODELS_REPO}/resolve/${WHISPER_MODELS_REVISION}/ggml-${WHISPER_DEFAULT_MODEL}.bin"
+    "${WHISPER_MODEL_DIR}/ggml-${WHISPER_DEFAULT_MODEL}.bin" "${WHISPER_DEFAULT_MODEL_HASH}")
+  download_model(
+    "${WHISPER_VAD_REPO}/resolve/${WHISPER_VAD_REVISION}/ggml-${WHISPER_VAD_MODEL}.bin"
+    "${WHISPER_MODEL_DIR}/ggml-${WHISPER_VAD_MODEL}.bin" "${WHISPER_VAD_MODEL_HASH}")
+endif()
 
 # The library, its headers, and its CMake package configuration (find_package(whisper)), less
 # the pkg-config files and any programs
@@ -118,15 +112,17 @@ install(
   PATTERN "pkgconfig" EXCLUDE
 )
 
-# The models, so that they need not be downloaded at run time
-install(
-  DIRECTORY "${WHISPER_MODEL_DIR}/"
-  DESTINATION "share/${PROJECT_NAME}/models"
-)
+if(WHISPER_VENDOR_INSTALL_MODELS)
+  # The default models, so that they need not be downloaded at run time
+  install(
+    DIRECTORY "${WHISPER_MODEL_DIR}/"
+    DESTINATION "share/${PROJECT_NAME}/models"
+  )
+endif()
 
-# The list of models, for audio2_whisper_stt to download others
+# Where models are downloaded from, for audio2_whisper_stt
 install(
-  FILES models.txt
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/model_sources.txt"
   DESTINATION "share/${PROJECT_NAME}"
 )
 

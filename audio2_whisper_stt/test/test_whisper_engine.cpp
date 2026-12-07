@@ -61,13 +61,17 @@ class WhisperEngineTest : public ::testing::Test
 protected:
   static void SetUpTestSuite()
   {
-    engine_ = std::make_unique<WhisperSttEngine>();
     WhisperSettings settings;
     std::string error;
     auto model = WhisperSttEngine::find_model("base.en", error);
-    ASSERT_TRUE(model.has_value()) << error;
     auto vad = WhisperSttEngine::find_model("silero-v6.2.0", error);
-    ASSERT_TRUE(vad.has_value()) << error;
+    if (!model || !vad) {
+      // whisper_cpp_vendor installs them only if asked to; the tests download nothing
+      skip_reason_ = "the models are not installed (build whisper_cpp_vendor with "
+        "-DWHISPER_VENDOR_INSTALL_MODELS=ON): " + error;
+      return;
+    }
+    engine_ = std::make_unique<WhisperSttEngine>();
     settings.model_path = *model;
     settings.model_name = "base.en";
     settings.vad_model_path = *vad;
@@ -81,6 +85,13 @@ protected:
   }
 
   static void TearDownTestSuite() {engine_.reset();}
+
+  void SetUp() override
+  {
+    if (!skip_reason_.empty()) {
+      GTEST_SKIP() << skip_reason_;
+    }
+  }
 
   // Feed samples to a new session in pieces of 100 ms, then finish; return the results
   std::vector<SttTranscript> transcribe(
@@ -108,10 +119,12 @@ protected:
   }
 
   static std::unique_ptr<WhisperSttEngine> engine_;
+  static std::string skip_reason_;
   std::atomic<bool> stop_{false};
 };
 
 std::unique_ptr<WhisperSttEngine> WhisperEngineTest::engine_;
+std::string WhisperEngineTest::skip_reason_;
 
 }  // namespace
 
@@ -164,8 +177,8 @@ TEST(WhisperModels, FindModel)
 {
   std::string error;
   EXPECT_FALSE(WhisperSttEngine::find_model("no-such-model", error).has_value());
+  EXPECT_NE(error.find("there is no whisper model no-such-model"), std::string::npos) << error;
   EXPECT_NE(error.find("Installed models: "), std::string::npos) << error;
-  EXPECT_NE(error.find("base.en"), std::string::npos) << error;
   EXPECT_FALSE(WhisperSttEngine::find_model("/no/such/file.bin", error).has_value());
   EXPECT_EQ(error, "model file /no/such/file.bin does not exist");
 }

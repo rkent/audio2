@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <vector>
 
 #include "ament_index_cpp/get_package_share_directory.hpp"
 #include "rclcpp/logging.hpp"
@@ -74,6 +76,70 @@ std::string join(const std::vector<std::string> & names)
   return text.empty() ? "none" : text;
 }
 
+bool is_sha256(const std::string & text)
+{
+  return text.size() == 64 && text.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+std::string trim(const std::string & text)
+{
+  const auto begin = text.find_first_not_of(" \t\r\n");
+  if (begin == std::string::npos) {
+    return "";
+  }
+  return text.substr(begin, text.find_last_not_of(" \t\r\n") - begin + 1);
+}
+
+void initialize_curl()
+{
+  static std::once_flag initialized;
+  std::call_once(initialized, [] {curl_global_init(CURL_GLOBAL_DEFAULT);});
+}
+
+using CurlHandle = std::unique_ptr<CURL, decltype(&curl_easy_cleanup)>;
+
+// A handle with the options every request uses
+CurlHandle new_request(const std::string & url, char * error_buffer)
+{
+  initialize_curl();
+  CurlHandle curl(curl_easy_init(), curl_easy_cleanup);
+  curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
+  curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "audio2_whisper_stt");
+  curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, error_buffer);
+  curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, 30L);
+  // Give up on a connection that stalls for a minute
+  curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_LIMIT, 1L);
+  curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_TIME, 60L);
+  return curl;
+}
+
+// The headers of a reply that look_up_model() reads
+struct LinkedHeaders
+{
+  std::string etag;
+  std::string size;
+};
+
+size_t read_header(char * data, size_t size, size_t count, void * user)
+{
+  auto & headers = *static_cast<LinkedHeaders *>(user);
+  const std::string line(data, size * count);
+  const auto colon = line.find(':');
+  if (colon != std::string::npos) {
+    std::string name = line.substr(0, colon);
+    std::transform(name.begin(), name.end(), name.begin(),
+      [](unsigned char c) {return static_cast<char>(std::tolower(c));});
+    std::string value = trim(line.substr(colon + 1));
+    if (name == "x-linked-etag") {
+      value.erase(std::remove(value.begin(), value.end(), '"'), value.end());
+      headers.etag = value;
+    } else if (name == "x-linked-size") {
+      headers.size = value;
+    }
+  }
+  return size * count;
+}
+
 // State of one download, for libcurl's callbacks
 struct Transfer
 {
@@ -132,89 +198,108 @@ std::string hex(const unsigned char * bytes, unsigned int length)
 
 }  // namespace
 
-std::optional<ModelCatalog> ModelCatalog::parse(const std::string & text, std::string & error)
+std::optional<ModelSources> ModelSources::parse(const std::string & text, std::string & error)
 {
-  ModelCatalog catalog;
+  ModelSources sources;
   std::istringstream lines(text);
   std::string line;
-  std::string url;
-  int number = 0;
   while (std::getline(lines, line)) {
-    ++number;
     std::istringstream fields(line);
-    std::string first;
-    if (!(fields >> first) || first[0] == '#') {
+    std::string key, value, extra;
+    if (!(fields >> key) || key[0] == '#') {
       continue;
     }
-    std::vector<std::string> rest;
-    for (std::string field; fields >> field; ) {
-      rest.push_back(field);
-    }
-    if (first == "url" && rest.size() == 1) {
-      url = rest[0];
-      continue;
-    }
-    ModelEntry entry;
-    entry.name = first;
-    bool ok = rest.size() == 2 && !url.empty() && rest[0].size() == 64 &&
-      rest[0].find_first_not_of("0123456789abcdef") == std::string::npos &&
-      rest[1].find_first_not_of("0123456789") == std::string::npos;
-    if (ok) {
-      entry.url = url + "/ggml-" + first + ".bin";
-      entry.sha256 = rest[0];
-      entry.size = std::stoull(rest[1]);
-    }
-    if (!ok || entry.size == 0) {
-      error = "malformed line " + std::to_string(number) + " in the list of models: " + line;
+    if (!(fields >> value) || (fields >> extra) ||
+      (key != "models" && key != "vad" && key != "list"))
+    {
+      error = "malformed line in the model sources: " + line;
       return std::nullopt;
     }
-    catalog.entries_.push_back(std::move(entry));
+    (key == "models" ? sources.models : key == "vad" ? sources.vad : sources.list) = value;
   }
-  return catalog;
-}
-
-std::optional<ModelCatalog> ModelCatalog::read(const std::string & path, std::string & error)
-{
-  std::ifstream in(path);
-  if (!in) {
-    error = "cannot read the list of models " + path;
+  if (sources.models.empty() || sources.vad.empty()) {
+    error = "the model sources give no models or no vad URL";
     return std::nullopt;
   }
-  std::ostringstream text;
-  text << in.rdbuf();
-  auto catalog = parse(text.str(), error);
-  if (!catalog) {
-    error += " (" + path + ")";
-  }
-  return catalog;
+  return sources;
 }
 
-std::optional<ModelCatalog> ModelCatalog::installed(std::string & error)
+std::optional<ModelSources> ModelSources::installed(std::string & error)
 {
   auto share = vendor_share(error);
   if (!share) {
     return std::nullopt;
   }
-  return read((*share / "models.txt").string(), error);
+  const fs::path path = *share / "model_sources.txt";
+  std::ifstream in(path);
+  if (!in) {
+    error = "cannot read " + path.string();
+    return std::nullopt;
+  }
+  std::ostringstream text;
+  text << in.rdbuf();
+  auto sources = parse(text.str(), error);
+  if (!sources) {
+    error += " (" + path.string() + ")";
+  }
+  return sources;
 }
 
-const ModelEntry * ModelCatalog::find(const std::string & name) const
+std::string ModelSources::url_of(const std::string & name) const
 {
-  for (const auto & entry : entries_) {
-    if (entry.name == name) {
-      return &entry;
-    }
+  return (name.rfind("silero-", 0) == 0 ? vad : models) + "/ggml-" + name + ".bin";
+}
+
+std::optional<ModelEntry> look_up_model(
+  const std::string & name, const ModelSources & sources, std::string & error)
+{
+  ModelEntry entry;
+  entry.name = name;
+  entry.url = sources.url_of(name);
+  char curl_error[CURL_ERROR_SIZE] = "";
+  CurlHandle curl = new_request(entry.url, curl_error);
+  LinkedHeaders headers;
+  // The headers are on the reply itself (for Hugging Face, a redirect), so do not follow it
+  curl_easy_setopt(curl.get(), CURLOPT_NOBODY, 1L);
+  curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 0L);
+  curl_easy_setopt(curl.get(), CURLOPT_HEADERFUNCTION, read_header);
+  curl_easy_setopt(curl.get(), CURLOPT_HEADERDATA, &headers);
+  const CURLcode result = curl_easy_perform(curl.get());
+  long status = 0;
+  curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
+
+  const std::string prefix = "cannot look up whisper model " + name + " at " + entry.url + ": ";
+  if (result != CURLE_OK) {
+    error = prefix + (curl_error[0] ? curl_error : curl_easy_strerror(result));
+    return std::nullopt;
   }
-  return nullptr;
+  if (status == 404) {
+    error = "there is no whisper model " + name + " to download";
+    if (!sources.list.empty()) {
+      error += ". The models are listed at " + sources.list;
+    }
+    return std::nullopt;
+  }
+  if (status >= 400) {
+    error = prefix + "HTTP status " + std::to_string(status);
+    return std::nullopt;
+  }
+  if (!is_sha256(headers.etag) || headers.size.empty() ||
+    headers.size.find_first_not_of("0123456789") != std::string::npos)
+  {
+    error = prefix + "the server did not give its SHA256 and size (X-Linked-Etag and "
+      "X-Linked-Size), so it cannot be checked";
+    return std::nullopt;
+  }
+  entry.sha256 = headers.etag;
+  entry.size = std::stoull(headers.size);
+  return entry;
 }
 
 std::optional<std::string> download_model(
   const ModelEntry & model, const std::string & directory, const DownloadAbort & abort,
   std::string & error)
 {
-  static std::once_flag curl_initialized;
-  std::call_once(curl_initialized, [] {curl_global_init(CURL_GLOBAL_DEFAULT);});
-
   std::error_code ec;
   fs::create_directories(directory, ec);
   if (ec) {
@@ -239,17 +324,10 @@ std::optional<std::string> download_model(
   transfer.abort = &abort;
   transfer.name = model.name;
 
-  std::unique_ptr<CURL, decltype(& curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
   char curl_error[CURL_ERROR_SIZE] = "";
-  curl_easy_setopt(curl.get(), CURLOPT_URL, model.url.c_str());
+  CurlHandle curl = new_request(model.url, curl_error);
   curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
   curl_easy_setopt(curl.get(), CURLOPT_FAILONERROR, 1L);
-  curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "audio2_whisper_stt");
-  curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, curl_error);
-  curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, 30L);
-  // Give up on a connection that stalls for a minute
-  curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_LIMIT, 1L);
-  curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_TIME, 60L);
   curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_data);
   curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &transfer);
   curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
@@ -319,20 +397,25 @@ std::optional<std::string> find_model(
   if (fs::is_regular_file(installed / file, ec)) {
     return (installed / file).string();
   }
-  if (!search.cache_dir.empty() && fs::is_regular_file(fs::path(search.cache_dir) / file, ec)) {
-    return (fs::path(search.cache_dir) / file).string();
+  const fs::path cached = fs::path(search.cache_dir) / file;
+  if (!search.cache_dir.empty() && fs::is_regular_file(cached, ec)) {
+    return cached.string();
   }
 
-  // Not found: download it, or say why not
-  std::optional<ModelCatalog> installed_catalog;
-  const ModelCatalog * catalog = search.catalog;
-  std::string catalog_error;
-  if (!catalog) {
-    installed_catalog = ModelCatalog::installed(catalog_error);
-    catalog = installed_catalog ? &*installed_catalog : nullptr;
-  }
-  const ModelEntry * entry = catalog ? catalog->find(name) : nullptr;
-  if (entry && search.download && !search.cache_dir.empty()) {
+  if (search.download && !search.cache_dir.empty()) {
+    std::optional<ModelSources> installed_sources;
+    const ModelSources * sources = search.sources;
+    if (!sources) {
+      installed_sources = ModelSources::installed(error);
+      if (!installed_sources) {
+        return std::nullopt;
+      }
+      sources = &*installed_sources;
+    }
+    auto entry = look_up_model(name, *sources, error);
+    if (!entry) {
+      return std::nullopt;
+    }
     return download_model(*entry, search.cache_dir, search.abort, error);
   }
 
@@ -341,14 +424,9 @@ std::optional<std::string> find_model(
   if (!search.cache_dir.empty()) {
     error += "; downloaded, in " + search.cache_dir + ": " + join(models_in(search.cache_dir));
   }
-  if (!catalog) {
-    error += ". " + catalog_error;
-  } else if (!entry) {
-    error += ". Models that can be downloaded are listed in " +
-      (*share / "models.txt").string() + "; or give the path of a model file";
-  } else {
-    error += ". " + name + " can be downloaded, but downloads are off (whisper.download)";
-  }
+  error += ". Downloads are off: download it with "
+    "\"ros2 run audio2_whisper_stt download_models " + name + "\", or give the path of a "
+    "model file";
   return std::nullopt;
 }
 

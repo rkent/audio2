@@ -6,9 +6,9 @@
   <description>
     Vendor package for whisper.cpp (https://github.com/ggml-org/whisper.cpp), speech recognition
     with OpenAI's Whisper models on the CPU. Builds a pinned release as shared libraries
-    (find_package(whisper)), and installs Whisper models (base.en by default) and the Silero voice
-    activity detection model from pinned Hugging Face revisions. Its list of models, with their
-    hashes (models.txt), is installed for audio2_whisper_stt to download others.
+    (find_package(whisper)), and installs the pinned Hugging Face revisions that
+    audio2_whisper_stt downloads models from (model_sources.txt). With
+    WHISPER_VENDOR_INSTALL_MODELS, also installs the default models (base.en and Silero VAD).
   </description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <!-- Apache-2.0: this package's own files. MIT: whisper.cpp, the Whisper models and the Silero

@@ -1,0 +1,7 @@
+# Where audio2_whisper_stt downloads whisper.cpp models from: ggml-NAME.bin under the URL of
+# "models", or of "vad" for the Silero voice activity detectors (NAME silero-*), each a pinned
+# revision of a Hugging Face repository. The models are listed at the URL of "list".
+# Generated from whisper_cpp_vendor's CMakeLists.txt.
+models @WHISPER_MODELS_REPO@/resolve/@WHISPER_MODELS_REVISION@
+vad @WHISPER_VAD_REPO@/resolve/@WHISPER_VAD_REVISION@
+list @WHISPER_MODELS_REPO@/tree/@WHISPER_MODELS_REVISION@
