@@ -6,6 +6,12 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(APPLE)
+  # Linking a message package's targets also links its Python bindings, which need symbols
+  # from a Python interpreter. GNU ld drops unused libraries (--as-needed); ld64 keeps them
+  # unless told to, and C++ programs then fail to load.
+  add_link_options(-Wl,-dead_strip_dylibs)
+endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_index_cpp REQUIRED)

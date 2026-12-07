@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -87,7 +88,18 @@ public:
 
   ~HttpServer()
   {
-    ::shutdown(fd_, SHUT_RDWR);  // Ends the accept() of serve()
+    // Wake the accept() of serve() with a connection of our own. Shutting the listening socket
+    // down does this on Linux, but not on macOS.
+    stopping_ = true;
+    const int waker = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(static_cast<uint16_t>(port_));
+    if (waker >= 0) {
+      ::connect(waker, reinterpret_cast<sockaddr *>(&address), sizeof(address));
+      ::close(waker);
+    }
     thread_.join();
     ::close(fd_);
   }
@@ -107,6 +119,10 @@ private:
     while (true) {
       const int client = ::accept(fd_, nullptr, nullptr);
       if (client < 0) {
+        return;
+      }
+      if (stopping_) {
+        ::close(client);
         return;
       }
       std::string request;
@@ -141,6 +157,7 @@ private:
   Handler handler_;
   int fd_ = -1;
   int port_ = 0;
+  std::atomic<bool> stopping_{false};
   std::thread thread_;
   std::mutex mutex_;
   std::vector<std::string> requests_;
