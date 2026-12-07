@@ -34,8 +34,7 @@ ros2 launch audio2 stt.launch.py provider:=sherpa
 ros2 topic echo /stt_result
 
 # With the streaming Zipformer, publishing the words so far every 0.2 s
-ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=sherpa \
-  -p stt_model:=zipformer-en -p sherpa.partial_interval_s:=0.2
+ros2 launch audio2 stt.launch.py provider:=sherpa model:=zipformer-en partial_interval:=0.2
 ```
 
 ## Models

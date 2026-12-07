@@ -65,9 +65,14 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'language', default_value='',
             description='Language of the speech, such as en; empty for the provider default'),
+        DeclareLaunchArgument(
+            'partial_interval', default_value='',
+            description='Seconds between partial results of speech still going on (whisper '
+                        'and sherpa); empty for none'),
     ]
     return LaunchDescription(arguments + [
         include('audio2.launch.py',
                 ['capture_device', 'device_name', 'echo_cancel', 'audio_topic']),
-        include('audio2_stt.launch.py', ['audio_topic', 'provider', 'model', 'language']),
+        include('audio2_stt.launch.py',
+                ['audio_topic', 'provider', 'model', 'language', 'partial_interval']),
     ])

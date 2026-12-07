@@ -77,6 +77,7 @@ ros2 launch audio2 stt.launch.py
 | `provider` | `whisper` | Engine |
 | `model` | empty | Model for the engine |
 | `language` | empty | Language of the speech |
+| `partial_interval` | empty | Seconds between partial results, for `whisper` and `sherpa`: sets `whisper.partial_interval_s` or `sherpa.partial_interval_s`. Empty for none |
 | `preload` | `true` | Load the engine at startup |
 | `log_frames` | `false` | Log every audio chunk |
 

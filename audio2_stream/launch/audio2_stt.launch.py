@@ -10,18 +10,27 @@ def make_node(context):
     """Start audio2_stt_node with the launch arguments as its parameters."""
     def argument(name):
         return LaunchConfiguration(name).perform(context)
+    parameters = {
+        'audio_topic': argument('audio_topic'),
+        'stt_default_provider': argument('provider'),
+        'stt_model': argument('model'),
+        'stt_language': argument('language'),
+        'stt_preload': argument('preload').lower() == 'true',
+        'log_frames': argument('log_frames').lower() == 'true',
+    }
+    # Partial results are a parameter of each engine that gives them; set for the engine used
+    partial_interval = argument('partial_interval')
+    if partial_interval:
+        provider = argument('provider')
+        if provider not in ('whisper', 'sherpa'):
+            raise ValueError(
+                f'partial_interval is for the whisper and sherpa providers, not {provider}')
+        parameters[f'{provider}.partial_interval_s'] = float(partial_interval)
     return [Node(
         package='audio2_stream',
         executable='audio2_stt_node',
         name='audio2_stt_node',
-        parameters=[{
-            'audio_topic': argument('audio_topic'),
-            'stt_default_provider': argument('provider'),
-            'stt_model': argument('model'),
-            'stt_language': argument('language'),
-            'stt_preload': argument('preload').lower() == 'true',
-            'log_frames': argument('log_frames').lower() == 'true',
-        }],
+        parameters=[parameters],
         output='screen',
         emulate_tty=True,
     )]
@@ -42,11 +51,17 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'model',
             default_value='',
-            description='Model for the engine, empty for its default (whisper: base.en)'),
+            description='Model for the engine, empty for its default (whisper: base.en; sherpa: '
+                        'moonshine-tiny-en)'),
         DeclareLaunchArgument(
             'language',
             default_value='',
             description='Language of the speech, such as en; empty for the engine default'),
+        DeclareLaunchArgument(
+            'partial_interval',
+            default_value='',
+            description='Seconds between partial results of speech still going on, for the '
+                        'whisper and sherpa providers; empty for the engine default (none)'),
         DeclareLaunchArgument(
             'preload',
             default_value='true',
