@@ -375,10 +375,14 @@ TEST(DeviceSinkFade, EndedStreamRampsToSilence)
   EXPECT_LE(f.max_step(), 0.5f / ramp_frames + 1e-6f);
 }
 
-// A capture device that records a known ramp, one sample after another, in real time
+// A capture device that records a known ramp, one sample after another, in real time. After
+// limit samples it records nothing more, waiting until the stream shuts down.
 class RampCaptureProxy : public IAudioDeviceProxy
 {
 public:
+  explicit RampCaptureProxy(std::size_t limit)
+  : limit_(limit) {}
+
   static float value(std::size_t i) {return static_cast<float>(i % 1000) * 0.0005f;}
 
   std::optional<std::string> open(DeviceParams & params, AudioDirection) override
@@ -389,8 +393,15 @@ public:
   }
   void close() override {}
   int write(int, void *, int, std::atomic<bool> *) override {return -1;}
-  int read(int samples, void * data, int channels, std::atomic<bool> *) override
+  int read(int samples, void * data, int channels, std::atomic<bool> * shutdown) override
   {
+    if (next_ >= limit_) {
+      while (!shutdown->load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      return 0;
+    }
+    samples = static_cast<int>(std::min<std::size_t>(samples, limit_ - next_));
     std::this_thread::sleep_for(std::chrono::microseconds(
         1'000'000LL * samples / channels / samplerate_));
     float * out = static_cast<float *>(data);
@@ -405,6 +416,7 @@ public:
   SampleFormat get_format() const override {return SampleFormat::Float;}
 
 private:
+  std::size_t limit_;
   unsigned int samplerate_ = 16000;
   std::size_t next_ = 0;
 };
@@ -419,10 +431,12 @@ TEST(DeviceSourceRaw, CopiesAreUncancelledAndAligned)
     rclcpp::init(0, nullptr);
   }
   constexpr int RATE = 16000;
+  constexpr std::size_t CAPTURED = RATE * 3 / 10;  // 300 ms
   auto cancelled = std::make_shared<std::vector<float>>();
   auto raw = std::make_shared<std::vector<float>>();
 
-  auto source = std::make_unique<DeviceSource>("ramp", std::make_unique<RampCaptureProxy>());
+  auto source = std::make_unique<DeviceSource>("ramp",
+      std::make_unique<RampCaptureProxy>(CAPTURED));
   source->config_ranges_->samplerate_values = {RATE};
   source->config_ranges_->channel_values = {1};
   DeviceSource * source_ptr = source.get();
@@ -433,7 +447,9 @@ TEST(DeviceSourceRaw, CopiesAreUncancelledAndAligned)
       std::make_shared<audio2_stream::EchoReference>(RATE), options).has_value());
   const std::size_t lag = static_cast<std::size_t>(RATE / 100);
 
-  auto raw_sink = std::make_unique<DeviceSink>("raw", std::make_unique<RecordingProxy>(raw));
+  auto raw_proxy = std::make_unique<RecordingProxy>(raw);
+  RecordingProxy * raw_recording = raw_proxy.get();
+  auto raw_sink = std::make_unique<DeviceSink>("raw", std::move(raw_proxy));
   raw_sink->config_ranges_->samplerate_values = {RATE};
   raw_sink->config_ranges_->channel_values = {1};
   AudioStream raw_stream(nullptr, std::move(raw_sink), "raw", 160);
@@ -444,8 +460,9 @@ TEST(DeviceSourceRaw, CopiesAreUncancelledAndAligned)
 
   // The reference given to the canceller: nothing is played, so silence, as long as the raw
   auto reference = std::make_shared<std::vector<float>>();
-  auto reference_sink = std::make_unique<DeviceSink>("reference",
-      std::make_unique<RecordingProxy>(reference));
+  auto reference_proxy = std::make_unique<RecordingProxy>(reference);
+  RecordingProxy * reference_recording = reference_proxy.get();
+  auto reference_sink = std::make_unique<DeviceSink>("reference", std::move(reference_proxy));
   reference_sink->config_ranges_->samplerate_values = {RATE};
   reference_sink->config_ranges_->channel_values = {1};
   AudioStream reference_stream(nullptr, std::move(reference_sink), "reference", 160);
@@ -454,13 +471,23 @@ TEST(DeviceSourceRaw, CopiesAreUncancelledAndAligned)
   ASSERT_FALSE(reference_stream.start().has_value());
   source->set_reference_output(&reference_stream);
 
+  auto cancelled_proxy = std::make_unique<RecordingProxy>(cancelled);
+  RecordingProxy * cancelled_recording = cancelled_proxy.get();
   AudioStream stream(std::move(source),
-    std::make_unique<DeviceSink>("cancelled", std::make_unique<RecordingProxy>(cancelled)),
+    std::make_unique<DeviceSink>("cancelled", std::move(cancelled_proxy)),
     "capture", 160);
   StreamShutdownGuard guard{&stream};
   ASSERT_FALSE(source_ptr->open(AudioDirection::Capture, &stream).has_value());
   ASSERT_FALSE(stream.start().has_value());
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  // Shutting down discards what the capture stream's sink has not yet written, but not what
+  // the other streams' sinks have not: wait until each has written everything captured, so
+  // that how far behind each is does not change the lengths compared below
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while ((cancelled_recording->size() < CAPTURED || raw_recording->size() < CAPTURED ||
+    reference_recording->size() < CAPTURED) && std::chrono::steady_clock::now() < deadline)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
   stream.shutdown();
   raw_stream.shutdown();
   reference_stream.shutdown();
