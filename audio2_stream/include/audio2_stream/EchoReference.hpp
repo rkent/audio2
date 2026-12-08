@@ -65,8 +65,12 @@ private:
 // the device's delay readings can be off by tens of milliseconds for a second at a time. Moving
 // the reference with those readings would undo what the echo canceller has learned, so chunks are
 // placed one after another, and the measured times only steer that slowly:
-//  - the offset of measured from placed times is averaged over SMOOTHING_S seconds;
-//  - while that average is more than DEADBAND_MS off, the placement moves by one sample per
+//  - placement starts at the first chunk's measured time, which is off by that chunk's jitter.
+//    For SMOOTHING_S seconds it is not steered; then it moves one sample per chunk to the median
+//    offset of measured from placed times over that time. That takes out the first chunk's
+//    jitter, which would otherwise use up the deadband, and the median ignores an excursion;
+//  - after that, the offset of measured from placed times is averaged over SMOOTHING_S seconds,
+//    and while that average is more than DEADBAND_MS off, the placement moves by one sample per
 //    chunk toward it, following clock drift between the device and the system clock (up to 100
 //    samples a second with 10 ms chunks) too gradually for the canceller to be disturbed;
 //  - a measured time JUMP_MS or more off is a real break (an underrun, a stalled device), and
@@ -76,7 +80,9 @@ class AUDIO2_STREAM_PUBLIC EchoReferenceCursor
 public:
   static constexpr int JUMP_MS = 100;
   static constexpr double SMOOTHING_S = 5.0;
-  static constexpr int DEADBAND_MS = 5;
+  // A delay reading 22 ms off for a second moves the average about 4 ms; the rest leaves room
+  // for jitter and for error in the settled placement
+  static constexpr int DEADBAND_MS = 6;
 
   // Index at which to place a chunk of frames samples (at samplerate) measured at target. Sets
   // reanchored when the chunk does not follow on from the previous one.
@@ -86,6 +92,10 @@ public:
     next_.reset();
     offset_ = 0.0;
     jump_ = 0;
+    settle_offsets_.clear();
+    settle_frames_ = 0;
+    settled_ = false;
+    correction_ = 0;
   }
   // After a placement that set reanchored: how far, in samples, the measured time was from
   // where the chunk would have followed on; 0 for the first placement
@@ -96,6 +106,13 @@ private:
   int64_t jump_ = 0;
   // Average of measured minus placed position, in samples
   double offset_ = 0.0;
+  // While settling after an anchor: measured minus placed position of each chunk, and the
+  // frames placed
+  std::vector<int64_t> settle_offsets_;
+  std::size_t settle_frames_ = 0;
+  bool settled_ = false;
+  // Samples still to move the placement by, one per chunk, after settling
+  int64_t correction_ = 0;
 };
 
 // One playback stream's input to an EchoReference: downmixes the stream's audio to mono and

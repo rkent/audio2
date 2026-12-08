@@ -4,8 +4,10 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <memory>
-#include <random>
+#include <string>
 #include <vector>
 
 #include "audio2_stream/EchoReference.hpp"
@@ -98,29 +100,106 @@ namespace
 {
 constexpr int RATE = 48000;
 constexpr int CHUNK = 480;  // 10 ms
-}  // namespace
 
-// Jitter, and a delay reading off by 22 ms for a second (as seen with PipeWire), must not move
-// the placement at all: moving it would undo what the echo canceller has learned
-TEST(EchoReferenceCursor, IgnoresJitterAndExcursions)
+
+// Scheduling jitter, uniform within +-5 ms. Not std::uniform_int_distribution, whose numbers
+// differ between standard libraries: the tests must see the same jitter everywhere.
+class Jitter
+{
+public:
+  explicit Jitter(uint64_t seed)
+  : state_(seed) {}
+  int operator()()
+  {
+    // SplitMix64
+    uint64_t z = (state_ += 0x9e3779b97f4a7c15ULL);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    z ^= z >> 31;
+    return static_cast<int>(z % (2 * MAX + 1)) - MAX;
+  }
+  static constexpr int MAX = RATE * 5 / 1000;
+
+private:
+  uint64_t state_;
+};
+
+// Places 30 s of chunks measured with jitter, the first chunk's jitter being first_jitter, and
+// with a delay reading 22 ms off (as seen with PipeWire) from each excursion's start for 1 s.
+// Returns each chunk's placement less where it belongs (the jitter-free measured time).
+std::vector<int64_t> place_chunks(
+  uint64_t seed, int first_jitter, const std::vector<double> & excursions_s)
 {
   EchoReferenceCursor cursor;
-  std::mt19937 rng(1);
-  std::uniform_int_distribution<int> jitter(-RATE * 5 / 1000, RATE * 5 / 1000);
+  Jitter jitter(seed);
   const int64_t base = 100000;
-  int64_t first = 0;
-  for (int i = 0; i < 3000; ++i) {  // 30 s
-    int64_t measured = base + static_cast<int64_t>(i) * CHUNK + jitter(rng);
-    if (i >= 500 && i < 600) {  // 5 to 6 s
-      measured += RATE * 22 / 1000;
+  std::vector<int64_t> errors;
+  for (int i = 0; i < 3000; ++i) {
+    const int64_t belongs = base + static_cast<int64_t>(i) * CHUNK;
+    int64_t measured = belongs + (i == 0 ? first_jitter : jitter());
+    for (double excursion : excursions_s) {
+      const int from = static_cast<int>(excursion * RATE / CHUNK);
+      if (i >= from && i < from + RATE / CHUNK) {
+        measured += RATE * 22 / 1000;
+      }
     }
     bool reanchored = false;
-    const int64_t start = cursor.place(measured, CHUNK, RATE, reanchored);
-    if (i == 0) {
-      first = start;  // Anchored at the first chunk's measured time, jitter and all
+    errors.push_back(cursor.place(measured, CHUNK, RATE, reanchored) - belongs);
+    EXPECT_EQ(reanchored, i == 0) << "chunk " << i;
+  }
+  return errors;
+}
+
+constexpr int FIRST_JITTERS[] = {-Jitter::MAX, -Jitter::MAX / 2, 0, Jitter::MAX / 2, Jitter::MAX};
+constexpr int SETTLING_CHUNKS =
+  static_cast<int>(EchoReferenceCursor::SMOOTHING_S * RATE / CHUNK);
+}  // namespace
+
+// Placement starts at the first chunk's measured time, jitter and all. It stays there while
+// settling, then moves one sample per chunk to within a millisecond of where it belongs.
+TEST(EchoReferenceCursor, TakesOutTheFirstChunksJitter)
+{
+  for (uint64_t seed = 1; seed <= 10; ++seed) {
+    for (int first_jitter : FIRST_JITTERS) {
+      SCOPED_TRACE("seed " + std::to_string(seed) + ", first jitter " +
+        std::to_string(first_jitter));
+      const auto errors = place_chunks(seed, first_jitter, {});
+      for (int i = 1; i <= SETTLING_CHUNKS; ++i) {
+        ASSERT_EQ(errors[i], first_jitter) << "chunk " << i;
+      }
+      for (size_t i = 1; i < errors.size(); ++i) {
+        ASSERT_LE(std::llabs(errors[i] - errors[i - 1]), 1) << "chunk " << i;
+      }
+      EXPECT_LE(std::llabs(errors.back()), RATE / 1000);
     }
-    ASSERT_EQ(start, first + static_cast<int64_t>(i) * CHUNK) << "chunk " << i;
-    ASSERT_EQ(reanchored, i == 0) << "chunk " << i;
+  }
+}
+
+// Once placement has settled, jitter and a delay reading off by 22 ms for a second must not move
+// it at all: moving it would undo what the echo canceller has learned. Neither does an
+// excursion while settling move it far.
+TEST(EchoReferenceCursor, IgnoresJitterAndExcursions)
+{
+  for (uint64_t seed = 1; seed <= 10; ++seed) {
+    for (int first_jitter : FIRST_JITTERS) {
+      for (double settling_excursion_s : {-1.0, 2.0}) {
+        SCOPED_TRACE("seed " + std::to_string(seed) + ", first jitter " +
+          std::to_string(first_jitter) + ", excursion while settling at " +
+          std::to_string(settling_excursion_s) + " s");
+        std::vector<double> excursions{15.0, 25.0};
+        if (settling_excursion_s >= 0.0) {
+          excursions.push_back(settling_excursion_s);
+        }
+        const auto errors = place_chunks(seed, first_jitter, excursions);
+        // Settled and corrected by 10 s
+        const int settled = 1000;
+        for (size_t i = settled + 1; i < errors.size(); ++i) {
+          ASSERT_EQ(errors[i], errors[settled]) << "chunk " << i;
+        }
+        // The median taken while settling moves a little with an excursion then
+        EXPECT_LE(std::llabs(errors.back()), RATE * 3 / 1000);
+      }
+    }
   }
 }
 

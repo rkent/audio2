@@ -89,17 +89,40 @@ int64_t EchoReferenceCursor::place(
 {
   const int64_t jump = static_cast<int64_t>(samplerate) * JUMP_MS / 1000;
   reanchored = !next_ || std::llabs(target - *next_) >= jump;
+  const double smoothing_frames = SMOOTHING_S * samplerate;
   if (reanchored) {
     jump_ = next_ ? target - *next_ : 0;
     next_ = target;
     offset_ = 0.0;
+    // Once per anchor, so placing a chunk while settling does not allocate
+    settle_offsets_.clear();
+    const double chunk_frames = static_cast<double>(std::max<std::size_t>(frames, 1));
+    settle_offsets_.reserve(static_cast<std::size_t>(smoothing_frames / chunk_frames) + 1);
+    settle_frames_ = 0;
+    settled_ = false;
+    correction_ = 0;
   } else {
+    const int64_t measured = target - *next_;
     // Average the offset over SMOOTHING_S of audio
-    const double weight = std::min(1.0,
-        static_cast<double>(frames) / (SMOOTHING_S * samplerate));
-    offset_ += weight * (static_cast<double>(target - *next_) - offset_);
+    const double weight = std::min(1.0, static_cast<double>(frames) / smoothing_frames);
+    offset_ += weight * (static_cast<double>(measured) - offset_);
     const double deadband = static_cast<double>(samplerate) * DEADBAND_MS / 1000.0;
-    if (offset_ > deadband) {
+    if (!settled_) {
+      settle_offsets_.push_back(measured);
+      settle_frames_ += frames;
+      if (static_cast<double>(settle_frames_) >= smoothing_frames) {
+        auto middle = settle_offsets_.begin() + static_cast<std::ptrdiff_t>(
+          settle_offsets_.size() / 2);
+        std::nth_element(settle_offsets_.begin(), middle, settle_offsets_.end());
+        correction_ = *middle;
+        settled_ = true;
+      }
+    } else if (correction_ != 0) {
+      const int64_t step = correction_ > 0 ? 1 : -1;
+      *next_ += step;
+      offset_ -= static_cast<double>(step);
+      correction_ -= step;
+    } else if (offset_ > deadband) {
       // Measured later than placed: skip a sample
       *next_ += 1;
       offset_ -= 1.0;
