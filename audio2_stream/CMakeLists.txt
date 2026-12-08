@@ -435,12 +435,22 @@ if(BUILD_TESTING)
 
   # Integration tests using launch_testing
   find_package(launch_testing_ament_cmake REQUIRED)
+  set(LAUNCH_TEST_LIBRARY_DIRS)
+  if(APPLE)
+    # rclpy loads the message packages' type support libraries by name, through
+    # DYLD_LIBRARY_PATH. colcon cannot pass that on: macOS removes DYLD_* variables when it
+    # runs the setup scripts through /bin/sh. Have the test runner set it instead.
+    get_filename_component(AUDIO2_STREAM_MSGS_LIB_DIR
+      "${audio2_stream_msgs_DIR}/../../../lib" ABSOLUTE)
+    set(LAUNCH_TEST_LIBRARY_DIRS APPEND_LIBRARY_DIRS ${AUDIO2_STREAM_MSGS_LIB_DIR})
+  endif()
 
   # Add integration test for audio2_play_node
   add_launch_test(
     test/integration/launch/test_audio2_play_node.launch.py
     TARGET test_audio2_play_node_integration
     TIMEOUT 60
+    ${LAUNCH_TEST_LIBRARY_DIRS}
   )
 
   # Integration test for audio2_stt_node, with the level engine
@@ -448,6 +458,7 @@ if(BUILD_TESTING)
     test/integration/launch/test_audio2_stt_node.launch.py
     TARGET test_audio2_stt_node_integration
     TIMEOUT 60
+    ${LAUNCH_TEST_LIBRARY_DIRS}
   )
 
   # Integration test for audio2_record_node
@@ -455,6 +466,7 @@ if(BUILD_TESTING)
     test/integration/launch/test_audio2_record_node.launch.py
     TARGET test_audio2_record_node_integration
     TIMEOUT 60
+    ${LAUNCH_TEST_LIBRARY_DIRS}
   )
 
   # Install integration test files
