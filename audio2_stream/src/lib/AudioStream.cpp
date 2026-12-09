@@ -763,7 +763,7 @@ void MessageSource::callback(
   assert(audio_stream);
   RCLCPP_DEBUG(alog::frames(), "MessageSource received chunk %u of %zu bytes",
     message->header.sequence, message->data.size());
-  if ((message->header.sequence == message->header.SEQUENCE_EOS)) {
+  if (message->header.sequence == message->header.SEQUENCE_EOS) {
     RCLCPP_DEBUG(alog::stream(), "Received end of stream for <%s>",
       audio_stream->description_.c_str());
         // Let the sink play out the queued audio and then shut the stream down on its own

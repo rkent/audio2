@@ -9,6 +9,11 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The clang_tidy test (Linux only, below) reads the compilation database
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
+
 # find dependencies
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
@@ -243,7 +248,22 @@ if(BUILD_TESTING)
   # cppcheck still reads inja.hpp through #include, and refers to it by a path the exclude
   # above does not match, so also suppress it by pattern (cppcheck-only setting)
   set(ament_cmake_cppcheck_ADDITIONAL_EXCLUDE "*/inja/inja.hpp")
+  # clang-tidy runs only on Linux, with the settings below rather than its lint hook's defaults
+  list(APPEND AMENT_LINT_AUTO_EXCLUDE ament_cmake_clang_tidy)
   ament_lint_auto_find_test_dependencies()
+
+  # clang-tidy, with the checks in the repository's .clang-tidy. ament_clang_tidy checks the
+  # sources in the compilation database except those in test/, and the headers of include/ and
+  # src/ (not the vendored include/inja). Not on Humble: its clang-tidy 14 reports a use after
+  # free inside libsndfile 1.0.31's SndfileHandle, whose reference counting it loses track of.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT "$ENV{ROS_DISTRO}" STREQUAL "humble")
+    find_package(ament_cmake_clang_tidy REQUIRED)
+    cmake_host_system_information(RESULT clang_tidy_jobs QUERY NUMBER_OF_LOGICAL_CORES)
+    ament_clang_tidy("${CMAKE_BINARY_DIR}/compile_commands.json"
+      HEADER_FILTER ".*/audio2_stream/(include/audio2_stream|src)/.*"
+      JOBS ${clang_tidy_jobs}
+      TIMEOUT 900)
+  endif()
 
   # Add GTest and GMock for unit testing
   find_package(ament_cmake_gtest REQUIRED)

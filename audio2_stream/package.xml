@@ -27,6 +27,8 @@
   <exec_depend>launch_ros</exec_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
+  <!-- The clang_tidy test, on Linux only -->
+  <test_depend>ament_cmake_clang_tidy</test_depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <!-- Tests of audio2_stream_tts; those needing NumPy or Flask are skipped without them -->
