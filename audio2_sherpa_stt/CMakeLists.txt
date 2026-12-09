@@ -43,6 +43,15 @@ target_link_libraries(${PROJECT_NAME}_engine
   PUBLIC audio2_stream::stt_engine rclcpp::rclcpp ${PROJECT_NAME}_models
   PRIVATE sherpa_onnx::cxx_api ament_index_cpp::ament_index_cpp
 )
+if(MSVC)
+  # Windows ships an old onnxruntime.dll in System32, which it finds before sherpa_onnx_vendor's
+  # on PATH, and sherpa-onnx cannot use. The engine loads sherpa_onnx_vendor's by its path before
+  # its first call into sherpa-onnx (load_onnxruntime() in SherpaSttEngine.cpp); for that to come
+  # first, sherpa-onnx's DLL, and so the ones it needs, load at that call, not with the engine's
+  # DLL or program. INTERFACE, as the options are for the DLL or program the engine is linked in.
+  target_link_options(${PROJECT_NAME}_engine INTERFACE /DELAYLOAD:sherpa-onnx-cxx-api.dll)
+  target_link_libraries(${PROJECT_NAME}_engine PRIVATE delayimp)
+endif()
 
 # The engine plugin "sherpa"
 add_library(${PROJECT_NAME} SHARED src/plugin.cpp)

@@ -39,7 +39,8 @@ endif()
 # configuration downloads its dependencies, among them a prebuilt ONNX Runtime, which is
 # installed next to its libraries; an ONNX Runtime already on the computer is not used, so that
 # the version is the one sherpa-onnx was tested with. The libraries find each other through
-# their RPATH ($ORIGIN).
+# their RPATH ($ORIGIN). Windows has no RPATH, and finds the old onnxruntime.dll it ships in
+# System32 before this one on PATH: see the README for what users of the libraries do there.
 externalproject_add(sherpa_onnx_upstream
   GIT_REPOSITORY "${SHERPA_ONNX_GIT_URL}"
   GIT_TAG "${SHERPA_ONNX_GIT_TAG}"

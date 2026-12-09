@@ -7,7 +7,12 @@ Vendor package for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), used by
   without text-to-speech, speaker diarization, programs or Python. sherpa-onnx downloads its
   dependencies when it is configured, among them a prebuilt
   [ONNX Runtime](https://github.com/microsoft/onnxruntime), which is installed with it
-  (`lib/libonnxruntime.so`). An ONNX Runtime already on the computer is not used;
+  (`lib/libonnxruntime.so`; `bin/onnxruntime.dll` on Windows). An ONNX Runtime already on the
+  computer is not used. On Windows, that needs care from programs using the libraries: Windows ships
+  an old `onnxruntime.dll` of its own in System32, which it finds before the one on PATH, and
+  sherpa-onnx cannot use it. A program or plugin must load this package's
+  `bin/onnxruntime.dll` by its path before sherpa-onnx's DLLs load, which it delay-loads, as
+  `audio2_sherpa_stt` does (`load_onnxruntime()` in `src/SherpaSttEngine.cpp`);
 - gives CMake targets for them: `find_package(sherpa_onnx_vendor)` then link to
   `sherpa_onnx::cxx_api` (header `sherpa-onnx/c-api/cxx-api.h`, namespace `sherpa_onnx::cxx`)
   or `sherpa_onnx::c_api` (`sherpa-onnx/c-api/c-api.h`);

@@ -7,8 +7,13 @@
 #include <utility>
 #include <vector>
 
+#include "ament_index_cpp/get_package_prefix.hpp"
 #include "audio2_stream/ament_index.hpp"
 #include "sherpa-onnx/c-api/cxx-api.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace audio2_sherpa_stt
 {
@@ -86,6 +91,48 @@ std::string provider_with_options(const std::string & provider)
       return std::string();
     }();
   return options.empty() ? provider : provider + ":" + options;
+}
+
+// On Windows, load sherpa_onnx_vendor's ONNX Runtime, by its path, before sherpa-onnx is first
+// used; an error message if it cannot be. sherpa-onnx-c-api.dll asks for onnxruntime.dll by
+// name, and Windows looks in System32 before PATH, where Windows ships an old ONNX Runtime of
+// its own that sherpa-onnx cannot use (it fails to load, with error 193). A DLL already loaded
+// is used in place of searching, so this one is, once loaded. For that to come first,
+// sherpa-onnx's DLLs are delay-loaded (CMakeLists.txt): they load at the first call into them.
+std::optional<std::string> load_onnxruntime()
+{
+#ifdef _WIN32
+  static const std::optional<std::string> error = []() -> std::optional<std::string> {
+      std::filesystem::path path;
+      try {
+        path = std::filesystem::path(ament_index_cpp::get_package_prefix("sherpa_onnx_vendor")) /
+          "bin" / "onnxruntime.dll";
+      } catch (const std::exception & e) {
+        return std::string("cannot find sherpa_onnx_vendor's ONNX Runtime: ") + e.what();
+      }
+      // Another onnxruntime.dll already loaded would be the one sherpa-onnx gets
+      if (HMODULE loaded = GetModuleHandleW(L"onnxruntime.dll")) {
+        wchar_t name[MAX_PATH];
+        const DWORD length = GetModuleFileNameW(loaded, name, MAX_PATH);
+        std::error_code ec;
+        if (length == 0 || !std::filesystem::equivalent(std::filesystem::path(name), path, ec)) {
+          return "another ONNX Runtime, " + std::filesystem::path(name).string() +
+                 ", is already loaded in this process, in place of sherpa_onnx_vendor's " +
+                 path.string();
+        }
+        return std::nullopt;
+      }
+      // Its own dependencies are looked for in its folder first
+      if (!LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) {
+        return "cannot load sherpa_onnx_vendor's ONNX Runtime " + path.string() +
+               ": Windows error " + std::to_string(GetLastError());
+      }
+      return std::nullopt;
+    }();
+  return error;
+#else
+  return std::nullopt;
+#endif
 }
 
 std::string path_of(const ModelPaths & paths, const std::string & role)
@@ -500,6 +547,10 @@ std::optional<std::string> SherpaSttEngine::initialize(
 std::optional<std::string> SherpaSttEngine::load(const SherpaSettings & settings)
 {
   if (auto problem = check_model(settings.model)) {
+    return problem;
+  }
+  // Before the first call into sherpa-onnx
+  if (auto problem = load_onnxruntime()) {
     return problem;
   }
   settings_ = settings;
