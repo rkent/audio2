@@ -111,7 +111,8 @@ public:
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     address.sin_port = 0;
     socklen_t length = sizeof(address);
-    if (fd_ == NO_SOCKET || ::bind(fd_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0 ||
+    if (fd_ == NO_SOCKET || ::bind(fd_, reinterpret_cast<sockaddr *>(&address),
+        sizeof(address)) != 0 ||
       ::listen(fd_, 8) != 0 ||
       ::getsockname(fd_, reinterpret_cast<sockaddr *>(&address), &length) != 0)
     {
