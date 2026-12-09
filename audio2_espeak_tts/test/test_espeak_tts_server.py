@@ -20,11 +20,9 @@ The HTTP API itself is audio2_stream_tts.server's, tested in audio2_stream.
 """
 
 from pathlib import Path
-import shutil
-import sys
 from typing import Any
 
-from audio2_espeak_tts.engine import EspeakEngine
+from audio2_espeak_tts.engine import EspeakEngine, find_program
 from audio2_stream_tts.testing import read_wav
 import pytest
 
@@ -33,11 +31,8 @@ pytest.importorskip('flask')
 
 @pytest.fixture
 def fake_espeak(tmp_path: Path) -> str:
-    from test_espeak_tts_worker import FAKE_ESPEAK
-    path = tmp_path / 'fake-espeak'
-    path.write_text(FAKE_ESPEAK.format(python=sys.executable))
-    path.chmod(0o755)
-    return str(path)
+    from test_espeak_tts_worker import write_fake_espeak
+    return write_fake_espeak(tmp_path)
 
 
 @pytest.fixture
@@ -67,8 +62,7 @@ def test_health(client: Any, fake_espeak: str) -> None:
         'status': 'ok', 'engine': 'espeak', 'program': fake_espeak}
 
 
-@pytest.mark.skipif(not (shutil.which('espeak-ng') or shutil.which('espeak')),
-                    reason='espeak is not installed')
+@pytest.mark.skipif(find_program() is None, reason='espeak is not installed')
 def test_real_espeak() -> None:
     from audio2_espeak_tts.espeak_tts_server import create_app
     client = create_app(EspeakEngine()).test_client()

@@ -16,12 +16,11 @@
 """Tests of espeak_tts_worker, against a fake espeak and, if installed, the real one."""
 
 from pathlib import Path
-import shutil
 import struct
 import sys
 from typing import Any, Dict, List, Optional
 
-from audio2_espeak_tts.engine import parse_wav_header
+from audio2_espeak_tts.engine import find_program, parse_wav_header
 from audio2_stream_tts import testing
 import pytest
 
@@ -68,12 +67,22 @@ for start in range(0, len(wav), 7):
 """
 
 
+def write_fake_espeak(directory: Path) -> str:
+    """Write the fake espeak to directory; return the program to run."""
+    path = directory / 'fake-espeak'
+    path.write_text(FAKE_ESPEAK.format(python=sys.executable), encoding='utf-8')
+    path.chmod(0o755)
+    if sys.platform != 'win32':
+        return str(path)
+    # Windows runs no #! scripts, but it runs a .cmd file, which here runs the script with Python
+    wrapper = directory / 'fake-espeak.cmd'
+    wrapper.write_text(f'@"{sys.executable}" "{path}" %*\r\n', encoding='utf-8')
+    return str(wrapper)
+
+
 @pytest.fixture
 def fake_espeak(tmp_path: Path) -> str:
-    path = tmp_path / 'fake-espeak'
-    path.write_text(FAKE_ESPEAK.format(python=sys.executable))
-    path.chmod(0o755)
-    return str(path)
+    return write_fake_espeak(tmp_path)
 
 
 def run_worker(requests: List[Dict[str, Any]], args: List[str]) -> testing.WorkerRun:
@@ -145,8 +154,7 @@ def test_missing_program_reported() -> None:
     assert 'is not installed' in run.hello['error']
 
 
-@pytest.mark.skipif(not (shutil.which('espeak-ng') or shutil.which('espeak')),
-                    reason='espeak is not installed')
+@pytest.mark.skipif(find_program() is None, reason='espeak is not installed')
 def test_real_espeak() -> None:
     run = run_worker([{'op': 'synthesize', 'id': 1, 'text': 'hello from the test'}], [])
     assert 'en' in run.hello['voices'] or 'en-us' in run.hello['voices']
