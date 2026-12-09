@@ -36,8 +36,19 @@ find_package(nlohmann_json REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(pluginlib REQUIRED)
 # SpeexDSP: echo cancellation, noise suppression and resampling of the echo reference
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SPEEXDSP REQUIRED IMPORTED_TARGET speexdsp)
+if(WIN32)
+  # pkg-config on Windows also gives the private libraries of speexdsp.pc, among them the math
+  # library (-lm), which MSVC does not have; find it directly instead
+  find_library(SPEEXDSP_LIBRARY NAMES speexdsp REQUIRED)
+  find_path(SPEEXDSP_INCLUDE_DIR speex/speex_echo.h REQUIRED)
+  add_library(PkgConfig::SPEEXDSP UNKNOWN IMPORTED)
+  set_target_properties(PkgConfig::SPEEXDSP PROPERTIES
+    IMPORTED_LOCATION "${SPEEXDSP_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${SPEEXDSP_INCLUDE_DIR}")
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SPEEXDSP REQUIRED IMPORTED_TARGET speexdsp)
+endif()
 
 # Add all exported headers to include/<package_name> otherwise other packages cannot see it
 # This makes headers available to other packages that depend on yours.

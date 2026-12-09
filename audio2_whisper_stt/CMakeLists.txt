@@ -6,7 +6,10 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-if(APPLE)
+if(WIN32)
+  # Keep windows.h (pulled in by curl) from defining min/max macros
+  add_compile_definitions(NOMINMAX)
+elseif(APPLE)
   # Linking a message package's targets also links its Python bindings, which need symbols
   # from a Python interpreter. GNU ld drops unused libraries (--as-needed); ld64 keeps them
   # unless told to, and C++ programs then fail to load.
@@ -83,6 +86,10 @@ if(BUILD_TESTING)
   # Finding models, and downloading them from a local HTTP server, without the network
   ament_add_gtest(test_model_store test/test_model_store.cpp)
   target_link_libraries(test_model_store ${PROJECT_NAME}_models OpenSSL::Crypto)
+  if(WIN32)
+    # Winsock, for the test HTTP server
+    target_link_libraries(test_model_store ws2_32)
+  endif()
 
   # Transcription of a recording with the models whisper_cpp_vendor installs; skipped unless it
   # was built with WHISPER_VENDOR_INSTALL_MODELS
@@ -91,6 +98,9 @@ if(BUILD_TESTING)
     ${PROJECT_NAME}_engine ${PROJECT_NAME}_models ament_index_cpp::ament_index_cpp)
   find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
   target_link_libraries(test_whisper_engine ${SNDFILE_LIBRARIES})
+  # Its headers too, which are not in a default include directory everywhere (pixi on Windows)
+  find_path(SNDFILE_INCLUDE_DIRS sndfile.h REQUIRED)
+  target_include_directories(test_whisper_engine SYSTEM PRIVATE ${SNDFILE_INCLUDE_DIRS})
 endif()
 
 ament_package()

@@ -6,7 +6,10 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-if(APPLE)
+if(WIN32)
+  # Keep windows.h (pulled in by curl) from defining min/max macros
+  add_compile_definitions(NOMINMAX)
+elseif(APPLE)
   # Linking a message package's targets also links its Python bindings, which need symbols
   # from a Python interpreter. GNU ld drops unused libraries (--as-needed); ld64 keeps them
   # unless told to, and C++ programs then fail to load.
@@ -75,6 +78,10 @@ if(BUILD_TESTING)
   # The catalog, and downloading from a local HTTP server, without the network
   ament_add_gtest(test_model_catalog test/test_model_catalog.cpp)
   target_link_libraries(test_model_catalog ${PROJECT_NAME}_models OpenSSL::Crypto)
+  if(WIN32)
+    # Winsock, for the test HTTP server
+    target_link_libraries(test_model_catalog ws2_32)
+  endif()
 
   # Transcription of a recording with the models sherpa_onnx_vendor installs; each model's
   # tests are skipped unless it was built with it in SHERPA_ONNX_VENDOR_MODELS
@@ -83,6 +90,9 @@ if(BUILD_TESTING)
     ${PROJECT_NAME}_engine ${PROJECT_NAME}_models ament_index_cpp::ament_index_cpp)
   find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
   target_link_libraries(test_sherpa_engine ${SNDFILE_LIBRARIES})
+  # Its headers too, which are not in a default include directory everywhere (pixi on Windows)
+  find_path(SNDFILE_INCLUDE_DIRS sndfile.h REQUIRED)
+  target_include_directories(test_sherpa_engine SYSTEM PRIVATE ${SNDFILE_INCLUDE_DIRS})
 endif()
 
 ament_package()

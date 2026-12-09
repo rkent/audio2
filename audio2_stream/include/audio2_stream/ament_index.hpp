@@ -12,10 +12,17 @@
 
 #include "ament_index_cpp/get_resource.hpp"
 #include "ament_index_cpp/get_resources.hpp"
-#include "ament_index_cpp/version.h"
 
+// Not every release has version.h (Kilted's 1.11 does not, nor the std::filesystem::path
+// functions); without it, only the older functions are used.
+#if __has_include("ament_index_cpp/version.h")
+#include "ament_index_cpp/version.h"
 #if AMENT_INDEX_CPP_VERSION_GTE(1, 8, 0)
 #define AUDIO2_STREAM_AMENT_INDEX_PATHS 1
+#endif
+#endif
+
+#ifdef AUDIO2_STREAM_AMENT_INDEX_PATHS
 #include "ament_index_cpp/get_package_share_path.hpp"
 #else
 #define AUDIO2_STREAM_AMENT_INDEX_PATHS 0

@@ -22,6 +22,15 @@ set(SHERPA_ONNX_VENDOR_MODELS "" CACHE STRING
 
 set(SHERPA_ONNX_STAGING_DIR "${CMAKE_CURRENT_BINARY_DIR}/staging")
 
+# On Windows, build upstream in a short directory. Its dependencies are fetched with
+# FetchContent into nested sub-builds whose paths, under the default
+# sherpa_onnx_upstream-prefix/src/sherpa_onnx_upstream-build, exceed MSBuild's 260 character
+# limit.
+set(SHERPA_ONNX_DIR_ARGS)
+if(WIN32)
+  set(SHERPA_ONNX_DIR_ARGS BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/b")
+endif()
+
 # Upstream builds with CMake. It is built and installed into a staging directory; the install()
 # rules below copy that into the install space. ament_vendor() would do the same, but is not
 # available on every distribution this repository supports.
@@ -37,6 +46,7 @@ externalproject_add(sherpa_onnx_upstream
   GIT_SHALLOW FALSE
   # Do not contact the remote again once the pinned commit has been fetched
   UPDATE_DISCONNECTED TRUE
+  ${SHERPA_ONNX_DIR_ARGS}
   CMAKE_ARGS
     -DCMAKE_BUILD_TYPE=Release
     -DCMAKE_INSTALL_PREFIX=${SHERPA_ONNX_STAGING_DIR}
@@ -151,7 +161,17 @@ install(
   USE_SOURCE_PERMISSIONS
   PATTERN "bin" EXCLUDE
   PATTERN "*.pc" EXCLUDE
+  PATTERN "*.dll" EXCLUDE
 )
+if(WIN32)
+  # Windows finds DLLs on PATH, which has bin but not lib. Upstream installs its own DLLs in lib
+  # and ONNX Runtime's in both; lib keeps only the import libraries (.lib).
+  install(
+    DIRECTORY "${SHERPA_ONNX_STAGING_DIR}/bin/" "${SHERPA_ONNX_STAGING_DIR}/lib/"
+    DESTINATION "bin"
+    FILES_MATCHING PATTERN "*.dll"
+  )
+endif()
 
 if(installed_models)
   # The models, so that they need not be downloaded at run time, each in a folder of its name

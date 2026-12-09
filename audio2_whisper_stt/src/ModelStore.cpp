@@ -2,7 +2,12 @@
 
 #include <curl/curl.h>
 #include <openssl/evp.h>
+#ifdef _WIN32
+#include <process.h>
+#define getpid _getpid
+#else
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -379,13 +384,17 @@ std::optional<std::string> download_model(
 std::optional<std::string> find_model(
   const std::string & name, const ModelSearch & search, std::string & error)
 {
-  const bool is_path = name.find('/') != std::string::npos ||
+  const bool is_path = name.find_first_of("/\\") != std::string::npos ||
     (name.size() > 4 && name.compare(name.size() - 4, 4, ".bin") == 0);
   std::error_code ec;
   if (is_path) {
     fs::path path = name;
     if (name.rfind("~/", 0) == 0) {
+#ifdef _WIN32
+      if (const char * home = std::getenv("USERPROFILE")) {
+#else
       if (const char * home = std::getenv("HOME")) {
+#endif
         path = fs::path(home) / name.substr(2);
       }
     }

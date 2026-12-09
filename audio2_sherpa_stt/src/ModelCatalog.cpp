@@ -2,7 +2,12 @@
 
 #include <curl/curl.h>
 #include <openssl/evp.h>
+#ifdef _WIN32
+#include <process.h>
+#define getpid _getpid
+#else
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -66,7 +71,11 @@ bool is_sha256(const std::string & text)
 fs::path expand_home(const std::string & path)
 {
   if (path.rfind("~/", 0) == 0) {
+#ifdef _WIN32
+    if (const char * home = std::getenv("USERPROFILE")) {
+#else
     if (const char * home = std::getenv("HOME")) {
+#endif
       return fs::path(home) / path.substr(2);
     }
   }

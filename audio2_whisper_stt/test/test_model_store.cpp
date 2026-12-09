@@ -2,15 +2,26 @@
 // Hugging Face does: a redirect carrying the file's SHA256 and size in X-Linked-Etag and
 // X-Linked-Size, to the file itself. So the tests need no network.
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <direct.h>
+#include <io.h>
+#else
 #include <arpa/inet.h>
-#include <gtest/gtest.h>
 #include <netinet/in.h>
-#include <openssl/evp.h>
-#include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
+#include <gtest/gtest.h>
+#include <openssl/evp.h>
+#include <stdlib.h>
 
 #include <atomic>
+#include <cstring>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -35,6 +46,30 @@ namespace fs = std::filesystem;
 
 namespace
 {
+
+#ifdef _WIN32
+using Socket = SOCKET;
+constexpr Socket NO_SOCKET = INVALID_SOCKET;
+#define MSG_NOSIGNAL 0
+int close_socket(Socket socket) {return ::closesocket(socket);}
+// Winsock must be started before sockets are made
+const int winsock_started = [] {
+    WSADATA data;
+    return WSAStartup(MAKEWORD(2, 2), &data);
+  }();
+// Windows has no mkdtemp: fill in the XXXXXX of pattern, then make the folder
+char * mkdtemp(char * pattern)
+{
+  if (_mktemp_s(pattern, std::strlen(pattern) + 1) != 0 || _mkdir(pattern) != 0) {
+    return nullptr;
+  }
+  return pattern;
+}
+#else
+using Socket = int;
+constexpr Socket NO_SOCKET = -1;
+int close_socket(Socket socket) {return ::close(socket);}
+#endif
 
 std::string sha256(const std::string & data)
 {
@@ -76,7 +111,7 @@ public:
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     address.sin_port = 0;
     socklen_t length = sizeof(address);
-    if (fd_ < 0 || ::bind(fd_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0 ||
+    if (fd_ == NO_SOCKET || ::bind(fd_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0 ||
       ::listen(fd_, 8) != 0 ||
       ::getsockname(fd_, reinterpret_cast<sockaddr *>(&address), &length) != 0)
     {
@@ -91,17 +126,17 @@ public:
     // Wake the accept() of serve() with a connection of our own. Shutting the listening socket
     // down does this on Linux, but not on macOS.
     stopping_ = true;
-    const int waker = ::socket(AF_INET, SOCK_STREAM, 0);
+    const Socket waker = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     address.sin_port = htons(static_cast<uint16_t>(port_));
-    if (waker >= 0) {
+    if (waker != NO_SOCKET) {
       ::connect(waker, reinterpret_cast<sockaddr *>(&address), sizeof(address));
-      ::close(waker);
+      close_socket(waker);
     }
     thread_.join();
-    ::close(fd_);
+    close_socket(fd_);
   }
 
   std::string url() const {return "http://127.0.0.1:" + std::to_string(port_);}
@@ -117,18 +152,18 @@ private:
   void serve()
   {
     while (true) {
-      const int client = ::accept(fd_, nullptr, nullptr);
-      if (client < 0) {
+      const Socket client = ::accept(fd_, nullptr, nullptr);
+      if (client == NO_SOCKET) {
         return;
       }
       if (stopping_) {
-        ::close(client);
+        close_socket(client);
         return;
       }
       std::string request;
       char buffer[4096];
       while (request.find("\r\n\r\n") == std::string::npos) {
-        const ssize_t got = ::recv(client, buffer, sizeof(buffer), 0);
+        const auto got = ::recv(client, buffer, sizeof(buffer), 0);
         if (got <= 0) {
           break;
         }
@@ -144,18 +179,18 @@ private:
       }
       const std::string reply = handler_(method, path);
       for (size_t sent = 0; sent < reply.size(); ) {
-        const ssize_t n = ::send(client, reply.data() + sent, reply.size() - sent, MSG_NOSIGNAL);
+        const auto n = ::send(client, reply.data() + sent, reply.size() - sent, MSG_NOSIGNAL);
         if (n <= 0) {
           break;
         }
         sent += static_cast<size_t>(n);
       }
-      ::close(client);
+      close_socket(client);
     }
   }
 
   Handler handler_;
-  int fd_ = -1;
+  Socket fd_ = NO_SOCKET;
   int port_ = 0;
   std::atomic<bool> stopping_{false};
   std::thread thread_;

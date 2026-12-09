@@ -169,6 +169,14 @@ install(
   PATTERN "bin" EXCLUDE
   PATTERN "pkgconfig" EXCLUDE
 )
+if(WIN32)
+  # Windows puts the libraries (DLLs) in bin, next to any programs
+  install(
+    DIRECTORY "${WHISPER_STAGING_DIR}/bin/"
+    DESTINATION "bin"
+    FILES_MATCHING PATTERN "*.dll"
+  )
+endif()
 
 if(WHISPER_VENDOR_INSTALL_MODELS)
   # The default models, so that they need not be downloaded at run time
