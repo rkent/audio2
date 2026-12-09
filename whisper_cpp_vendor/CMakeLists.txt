@@ -26,15 +26,19 @@ set(WHISPER_VENDOR_MODEL "base.en" CACHE STRING
 set(WHISPER_STAGING_DIR "${CMAKE_CURRENT_BINARY_DIR}/staging")
 
 # Where the installed libraries and whisper-server look for the libraries they need: next to
-# themselves (the libraries, in lib), and one folder up (whisper-server, in
-# lib/whisper_cpp_vendor); and with CUDA, in the toolkit's library directory too. libggml-cuda
-# needs the CUDA runtime and cuBLAS, which are not always where the loader looks (a toolkit not
-# listed in /etc/ld.so.conf.d, as in a tarball install or a container). Entries are separated
-# by |, the LIST_SEPARATOR below.
-if(APPLE)
-  set(WHISPER_RPATH "@loader_path|@loader_path/..")
+# themselves (the libraries, in lib), one folder up (whisper-server, in lib/whisper_cpp_vendor),
+# in ../lib (whisper-server in the staging bin, which a symlink install links to), and with
+# CUDA, in the toolkit's library directory too. libggml-cuda needs the CUDA runtime and cuBLAS,
+# which are not always where the loader looks (a toolkit not listed in /etc/ld.so.conf.d, as in
+# a tarball install or a container). Entries are separated by |, the LIST_SEPARATOR below.
+# Windows has no rpath, and a list there splits the configure command of the Visual Studio
+# generator, so it gets one entry.
+if(WIN32)
+  set(WHISPER_RPATH "$ORIGIN")
+elseif(APPLE)
+  set(WHISPER_RPATH "@loader_path|@loader_path/..|@loader_path/../lib")
 else()
-  set(WHISPER_RPATH "$ORIGIN|$ORIGIN/..")
+  set(WHISPER_RPATH "$ORIGIN|$ORIGIN/..|$ORIGIN/../lib")
 endif()
 if(WHISPER_VENDOR_CUDA)
   find_package(CUDAToolkit REQUIRED)
