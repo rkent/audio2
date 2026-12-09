@@ -45,7 +45,7 @@ public:
     std::vector<std::string> names;
     for (const auto & entry : fs::recursive_directory_iterator(path_)) {
       if (entry.is_regular_file()) {
-        names.push_back(fs::relative(entry.path(), path_).string());
+        names.push_back(fs::relative(entry.path(), path_).generic_string());
       }
     }
     std::sort(names.begin(), names.end());

@@ -173,9 +173,10 @@ std::string expand_record_pattern(const std::string & pattern, const RecordPatte
   replace_all(path, "{uuid}", values.uuid);
   replace_all(path, "{n}", std::to_string(values.n));
   if (!has_n && values.n > 1) {
-    fs::path p(path);
-    const std::string stem = p.stem().string() + "_" + std::to_string(values.n);
-    path = (p.parent_path() / (stem + p.extension().string())).string();
+    // Insert the number before the extension in the string itself, so the pattern keeps its
+    // own separators: rebuilding the path with fs::path would turn '/' into a backslash on Windows
+    const std::size_t extension = fs::path(path).extension().string().size();
+    path.insert(path.size() - extension, "_" + std::to_string(values.n));
   }
   return path;
 }

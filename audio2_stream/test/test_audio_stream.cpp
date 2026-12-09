@@ -441,7 +441,11 @@ TEST_F(AudioStreamTest, PushSourceAudioKeepsRealTime)
 
   auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < chunks; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));  // The source's work per chunk
+    // The source's work per chunk. Busy-wait rather than sleep: a sleep can take much longer
+    // than asked (about 15.6 ms on Windows' default timer), more than a chunk lasts.
+    const auto work_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1);
+    while (std::chrono::steady_clock::now() < work_end) {
+    }
     ASSERT_FALSE(stream.push_source_audio(chunk.data(), chunk_frames, SFG_FLOAT).has_value());
   }
   auto elapsed = std::chrono::duration<double, std::milli>(
