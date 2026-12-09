@@ -10,6 +10,9 @@
 # - bugprone-assignment-in-if-condition, bugprone-branch-clone: written that way on purpose
 # - performance-enum-size: enum sizes do not matter here
 # - concurrency-mt-unsafe: getenv and similar, called where no other thread modifies the data
+#
+# performance-unnecessary-value-param skips shared_ptr parameters: ROS callbacks take a message's
+# SharedPtr by value, and copying one costs little.
 Checks: >
   -*,
   bugprone-*,
@@ -27,3 +30,5 @@ Checks: >
   modernize-use-nullptr
 # The packages' own headers, not vendored ones such as audio2_stream/include/inja
 HeaderFilterRegex: '.*/audio2[a-z_]*/(include/audio2[a-z_]*|src)/.*'
+CheckOptions:
+  performance-unnecessary-value-param.AllowedTypes: 'shared_ptr;SharedPtr'

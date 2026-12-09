@@ -673,7 +673,6 @@ void MessageSink::run(AudioStream * audio_stream)
     if (audio_stream->queue_.pop(audio_data)) {
       if (audio_data.empty()) {
             // The source signals end of stream with an empty buffer
-        done = true;
         break;
       }
 
@@ -791,12 +790,10 @@ void MessageSource::callback(
     RCLCPP_ERROR(alog::stream(), "Failed to create convert vectors: %s", result.value().c_str());
     return;
   }
-  bool done = false;
-  while (!(audio_stream->shutdown_flag_.load()) && !done) {
+  while (!audio_stream->shutdown_flag_.load()) {
     int samples_read = sfg_read(vio_handle.fileh, r_format, r_buffer.data(),
       audio_stream->queue_frames_ * vio_handle.fileh.channels());
     if (samples_read <= 0) {
-      done = true;
       break;       // End of file or error
     }
     int samples_converted = convert_types(r_format, w_format, r_buffer.data(), w_buffer.data(),
@@ -804,12 +801,10 @@ void MessageSource::callback(
     if (samples_converted < 0) {
       RCLCPP_ERROR(alog::stream(), "Error converting audio data for streaming: %d",
         samples_converted);
-      done = true;
       break;
     } else if (samples_converted != samples_read) {
       RCLCPP_ERROR(alog::stream(), "Mismatch in converted samples count: expected %d, got %d",
         samples_read, samples_converted);
-      done = true;
       break;
     }
 
@@ -978,13 +973,11 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
     return;
   }
 
-  bool done = false;
   auto next_time = std::chrono::steady_clock::now();
-  while (!(shutdown_flag_.load()) && !done) {
+  while (!shutdown_flag_.load()) {
     int samples_read = sfg_read(fileh, r_format, r_buffer.data(),
       queue_frames_ * fileh.channels());
     if (samples_read <= 0) {
-      done = true;
       break;       // End of file or error
     }
     int samples_converted = convert_types(r_format, w_format, r_buffer.data(), w_buffer.data(),
@@ -992,12 +985,10 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
     if (samples_converted < 0) {
       RCLCPP_ERROR(alog::stream(), "Error converting audio data for streaming: %d",
         samples_converted);
-      done = true;
       break;
     } else if (samples_converted != samples_read) {
       RCLCPP_ERROR(alog::stream(), "Mismatch in converted samples count: expected %d, got %d",
         samples_read, samples_converted);
-      done = true;
       break;
     }
 

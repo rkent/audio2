@@ -45,7 +45,7 @@ public:
       } catch (const std::exception &) {
         return "voice must be a frequency in Hz, not " + params.voice;
       }
-      if (!(frequency > 0 && frequency < SAMPLERATE / 2)) {
+      if (!(frequency > 0 && frequency < SAMPLERATE / 2.0)) {
         return "frequency must be between 0 and " + std::to_string(SAMPLERATE / 2) + " Hz";
       }
     }

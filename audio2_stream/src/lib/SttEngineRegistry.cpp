@@ -102,6 +102,7 @@ std::shared_ptr<SttEngineSlot> SttEngineRegistry::find(const std::string & provi
 std::vector<std::string> SttEngineRegistry::names() const
 {
   std::vector<std::string> result;
+  result.reserve(slots_.size());
   for (const auto & [name, slot] : slots_) {
     result.push_back(name);
   }

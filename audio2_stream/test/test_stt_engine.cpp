@@ -333,6 +333,7 @@ TEST_F(SttEngineTest, SessionsOfUnsafeEngineAreSerialized)
   auto registry = make_registry();
   auto slot = registry->find("fake");
   std::vector<std::unique_ptr<SttStream>> streams;
+  streams.reserve(3);
   for (int i = 0; i < 3; ++i) {
     streams.push_back(make_stream(slot));
   }

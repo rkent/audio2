@@ -227,7 +227,7 @@ std::string http_response(int code, const std::string & body, const std::string 
 }
 
 // Respond with a fixed reply
-FakeServer::Respond reply_with(std::string response)
+FakeServer::Respond reply_with(const std::string & response)
 {
   return [response](tcp::socket & socket, const std::string &, const std::atomic<bool> &) {
            asio::write(socket, asio::buffer(response));

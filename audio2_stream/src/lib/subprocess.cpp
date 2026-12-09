@@ -317,6 +317,7 @@ std::optional<std::string> Subprocess::start(const std::vector<std::string> & ar
   posix_spawn_file_actions_adddup2(&actions, out_pipe[1], STDOUT_FILENO);
 
   std::vector<char *> args;
+  args.reserve(argv.size() + 1);
   for (const auto & arg : argv) {
     args.push_back(const_cast<char *>(arg.c_str()));
   }

@@ -1,4 +1,5 @@
 # The tests check an optional with ASSERT_TRUE before using it, and clang-tidy does not know that
-# ASSERT_TRUE returns from the test when it fails.
+# ASSERT_TRUE returns from the test when it fails. Some test helpers ignore exceptions on purpose,
+# such as a fake server's when its client goes away.
 InheritParentConfig: true
-Checks: -bugprone-unchecked-optional-access
+Checks: -bugprone-unchecked-optional-access,-bugprone-empty-catch

@@ -94,7 +94,7 @@ std::string format_to_string(int format)
   if (sf_command (nullptr, SFC_GET_FORMAT_INFO, &subtype_info, sizeof(subtype_info))) {
     subtype_info.name = "Unknown";
   }
-  if (std::strcmp(major_info.name, subtype_info.name)) {
+  if (std::strcmp(major_info.name, subtype_info.name) != 0) {
     return std::string(major_info.name) + '(' + std::string(subtype_info.name) + ')';
   }
   return std::string(major_info.name);

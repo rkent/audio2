@@ -256,6 +256,7 @@ std::shared_ptr<TtsEngineSlot> TtsEngineRegistry::find(const std::string & provi
 std::vector<std::string> TtsEngineRegistry::names() const
 {
   std::vector<std::string> result;
+  result.reserve(slots_.size());
   for (const auto & [name, slot] : slots_) {
     result.push_back(name);
   }

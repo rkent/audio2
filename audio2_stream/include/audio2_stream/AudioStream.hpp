@@ -95,7 +95,7 @@ public:
     sink_thread_(nullptr),
     source_thread_(nullptr),
     stream_uuid_(generate_uuid()),
-    description_(description),
+    description_(std::move(description)),
     queue_frames_(queue_frames),
     samplerate_(0),
     channels_(0)
@@ -249,7 +249,7 @@ public:
     std::unique_ptr<IAudioDeviceProxy> proxy = nullptr
   )
   : AudioTerminal(),
-    device_name_(device_name),
+    device_name_(std::move(device_name)),
     sample_format_(DEFAULT_SAMPLE_FORMAT),
     proxy_(std::move(proxy)),
     are_parms_fixed_(false)
@@ -276,7 +276,7 @@ public:
     std::string device_name,
     std::unique_ptr<IAudioDeviceProxy> proxy = nullptr
   )
-  :DeviceTerminal(device_name, std::move(proxy))
+  :DeviceTerminal(std::move(device_name), std::move(proxy))
   {}
 
   void run(AudioStream * audio_stream) override;
@@ -304,7 +304,7 @@ public:
     std::string device_name,
     std::unique_ptr<IAudioDeviceProxy> proxy = nullptr
   )
-  :DeviceTerminal(device_name, std::move(proxy))
+  :DeviceTerminal(std::move(device_name), std::move(proxy))
   {}
 
   void run(AudioStream * audio_stream) override;
@@ -376,10 +376,10 @@ public:
     uint8_t handle = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX
   )
   : AudioTerminal(),
-    topic_(topic),
+    topic_(std::move(topic)),
     sfFormat_(sfFormat),
-    publisher_(publisher),
-    description_(description),
+    publisher_(std::move(publisher)),
+    description_(std::move(description)),
     handle_(handle)
   {
     // Chunks are encoded at whatever samplerate and channel count the stream uses,
@@ -401,7 +401,7 @@ class AUDIO2_STREAM_PUBLIC MessageSource : public AudioTerminal
 {
 public:
   MessageSource(std::string topic)
-  :AudioTerminal(), topic_(topic)
+  :AudioTerminal(), topic_(std::move(topic))
   {
   }
 
