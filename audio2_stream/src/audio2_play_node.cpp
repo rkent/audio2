@@ -4,8 +4,9 @@
 #include "rclcpp/rclcpp.hpp"
 #include "nodes/audio2_play_node.hpp"
 #include "nodes/shutdown_service.hpp"
+#include "nodes/node_main.hpp"
 
-int main(int argc, [[maybe_unused]] char ** argv)
+static int run(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<Audio2PlayNode>();
@@ -26,4 +27,9 @@ int main(int argc, [[maybe_unused]] char ** argv)
   std::signal(SIGINT, SIG_IGN);
 
   return 0;
+}
+
+int main(int argc, char ** argv)
+{
+  return run_node_main("audio2_play_node", run, argc, argv);
 }

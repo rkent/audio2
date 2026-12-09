@@ -1,0 +1,4 @@
+# The tests check an optional with ASSERT_TRUE before using it, and clang-tidy does not know that
+# ASSERT_TRUE returns from the test when it fails.
+InheritParentConfig: true
+Checks: -bugprone-unchecked-optional-access

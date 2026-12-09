@@ -175,11 +175,11 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
       hw_vals.access);
     ECALL(snd_pcm_hw_params_set_format, "cannot set sample format", alsa_dev, hw_params, format);
     ECALL(snd_pcm_hw_params_set_rate_near, "cannot set sample rate", alsa_dev, hw_params,
-      &hw_vals.samplerate, 0);
+      &hw_vals.samplerate, nullptr);
     ECALL(snd_pcm_hw_params_set_channels, "cannot set channel count", alsa_dev, hw_params,
       hw_vals.channels);
     ECALL(snd_pcm_hw_params_set_period_size_near, "cannot set period size", alsa_dev, hw_params,
-      &hw_vals.period_size, 0);
+      &hw_vals.period_size, nullptr);
     if (hw_vals.buffer_size < hw_vals.period_size * 2) {
       hw_vals.buffer_size = hw_vals.period_size * 2;
     }

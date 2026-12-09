@@ -140,7 +140,7 @@ public:
     RCLCPP_INFO(rcl_logger, "Audio2PlayNode initialized.");
   }
 
-  ~Audio2PlayNode()
+  ~Audio2PlayNode() override
   {
     RCLCPP_INFO(rcl_logger, "Audio2PlayNode shutting down.");
     get_node_base_interface()->get_context()->remove_on_shutdown_callback(shutdown_callback_);

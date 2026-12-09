@@ -165,7 +165,7 @@ std::optional<std::string> DeviceTerminal::open(
 
   auto result = proxy_->open(params, direction);
   if (result.has_value()) {
-    return result.value();
+    return result;
   }
     // proxy_->open may change the format if original is not supported.
   sample_format_ = proxy_->get_format();
@@ -840,7 +840,7 @@ std::optional<std::string> AudioStream::start()
   // Do an initial check to make sure source and sink are compatible before starting threads
   auto merge_parms_result = merge_parms();
   if (merge_parms_result.has_value()) {
-    return merge_parms_result.value();
+    return merge_parms_result;
   }
   RCLCPP_DEBUG(alog::stream(), "Starting threads of <%s>", description_.c_str());
   started_ = true;

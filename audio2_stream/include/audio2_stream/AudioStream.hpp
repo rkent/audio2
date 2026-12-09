@@ -228,7 +228,7 @@ class AUDIO2_STREAM_PUBLIC SndFileSource : public AudioTerminal
 public:
   SndFileSource(const std::string & file_path)
   : AudioTerminal(), file_path_(file_path) {}
-  virtual ~SndFileSource() = default;
+  ~SndFileSource() override = default;
   std::optional<std::string> open();
   void run(AudioStream * audio_stream) override;
   const std::string & file_path() const {return file_path_;}
@@ -424,7 +424,7 @@ public:
     slot_(std::move(slot))
   {}
 
-  virtual ~TtsSource() = default;
+  ~TtsSource() override = default;
 
   void run(AudioStream * audio_stream) override;
   void on_shutdown_requested() override;

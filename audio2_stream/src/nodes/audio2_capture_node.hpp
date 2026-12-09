@@ -156,7 +156,7 @@ public:
     RCLCPP_INFO(rcl_logger, "Audio2CaptureNode initialized.");
   }
 
-  ~Audio2CaptureNode()
+  ~Audio2CaptureNode() override
   {
     get_node_base_interface()->get_context()->remove_pre_shutdown_callback(shutdown_callback_);
     stop_streams_callback();

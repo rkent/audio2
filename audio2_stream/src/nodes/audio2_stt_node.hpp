@@ -95,7 +95,7 @@ public:
       audio_topic.c_str(), slot_ ? slot_->name().c_str() : "nothing");
   }
 
-  ~Audio2SttNode()
+  ~Audio2SttNode() override
   {
     get_node_base_interface()->get_context()->remove_pre_shutdown_callback(shutdown_callback_);
     audio_subscriber_.reset();

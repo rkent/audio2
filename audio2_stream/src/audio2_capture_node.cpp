@@ -4,8 +4,9 @@
 #include "rclcpp/rclcpp.hpp"
 #include "nodes/audio2_capture_node.hpp"
 #include "nodes/shutdown_service.hpp"
+#include "nodes/node_main.hpp"
 
-int main(int argc, char ** argv)
+static int run(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<Audio2CaptureNode>();
@@ -25,4 +26,9 @@ int main(int argc, char ** argv)
   rclcpp::shutdown();
   std::signal(SIGINT, SIG_IGN);
   return 0;
+}
+
+int main(int argc, char ** argv)
+{
+  return run_node_main("audio2_capture_node", run, argc, argv);
 }

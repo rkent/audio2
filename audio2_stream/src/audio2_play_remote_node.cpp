@@ -18,6 +18,7 @@
 
 #include "audio2_stream_msgs/msg/play_file.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
+#include "nodes/node_main.hpp"
 
 static auto rcl_logger = rclcpp::get_logger("audio2_play_remote");
 
@@ -182,7 +183,7 @@ private:
 };
 
 
-int main(int argc, [[maybe_unused]] char ** argv)
+static int run(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<Audio2PlayRemoteNode>();
@@ -196,4 +197,9 @@ int main(int argc, [[maybe_unused]] char ** argv)
   rclcpp::shutdown();
   std::signal(SIGINT, SIG_IGN);
   return 0;
+}
+
+int main(int argc, char ** argv)
+{
+  return run_node_main("audio2_play_remote_node", run, argc, argv);
 }

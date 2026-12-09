@@ -18,7 +18,7 @@ public:
   AlsaProxyImpl()
   : alsa_dev_(nullptr), error_str_(""), format_(SampleFormat::Unknown) {}
 
-  virtual ~AlsaProxyImpl()
+  ~AlsaProxyImpl() override
   {
     close();
   }

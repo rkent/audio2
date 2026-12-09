@@ -1,0 +1,29 @@
+# clang-tidy checks for the audio2 C++ packages. Run them with run-clang-tidy on a build
+# configured with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, for example:
+#   run-clang-tidy -p build/audio2_stream 'audio2_stream/(src|test)/.*\.cpp$'
+#
+# Turned off, as noise on this code:
+# - bugprone-easily-swappable-parameters: most functions taking two ints or strings
+# - bugprone-reserved-identifier: flags the ROS header guard style (PKG__DIR__FILE_HPP_)
+# - bugprone-narrowing-conversions, bugprone-implicit-widening-of-multiplication-result:
+#   sample counts, rates and sizes that are far from overflowing; fixing them only adds casts
+# - bugprone-assignment-in-if-condition, bugprone-branch-clone: written that way on purpose
+# - performance-enum-size: enum sizes do not matter here
+# - concurrency-mt-unsafe: getenv and similar, called where no other thread modifies the data
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-reserved-identifier,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-branch-clone,
+  clang-analyzer-*,
+  performance-*,
+  -performance-enum-size,
+  cppcoreguidelines-pro-type-member-init,
+  modernize-use-override,
+  modernize-use-nullptr
+# The packages' own headers, not vendored ones such as audio2_stream/include/inja
+HeaderFilterRegex: '.*/audio2[a-z_]*/(include/audio2[a-z_]*|src)/.*'

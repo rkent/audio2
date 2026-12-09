@@ -87,11 +87,11 @@ std::string format_to_string(int format)
   major_info.format = format;
 
     // Get major format info
-  if (sf_command (NULL, SFC_GET_FORMAT_INFO, &major_info, sizeof(major_info))) {
+  if (sf_command (nullptr, SFC_GET_FORMAT_INFO, &major_info, sizeof(major_info))) {
     major_info.name = "Unknown";
   }
     // Get subtype format info
-  if (sf_command (NULL, SFC_GET_FORMAT_INFO, &subtype_info, sizeof(subtype_info))) {
+  if (sf_command (nullptr, SFC_GET_FORMAT_INFO, &subtype_info, sizeof(subtype_info))) {
     subtype_info.name = "Unknown";
   }
   if (std::strcmp(major_info.name, subtype_info.name)) {
