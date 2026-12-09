@@ -3,17 +3,24 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "nodes/audio2_capture_node.hpp"
+#include "nodes/shutdown_service.hpp"
 
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<Audio2CaptureNode>();
-  rclcpp::spin(node);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node);
+  // Ctrl-C, or a call to ~/shutdown, ends the spin
+  auto shutdown_service = add_shutdown_service(*node, executor);
+  executor.spin();
   RCLCPP_INFO(Audio2CaptureNode::rcl_logger, "audio2_capture_node shutting down...");
   // Ctrl-C under ros2 launch sends SIGINT twice (from the terminal and from launch), and a
   // second one must not kill the process during cleanup. Release the node (closing streams and
   // the audio device) while rclcpp's handler still absorbs SIGINT, then ignore SIGINT once
   // rclcpp::shutdown() restores the default action, for the remaining middleware teardown.
+  shutdown_service.reset();
+  executor.remove_node(node);
   node.reset();
   rclcpp::shutdown();
   std::signal(SIGINT, SIG_IGN);

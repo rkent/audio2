@@ -7,6 +7,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "nodes/audio2_capture_node.hpp"
 #include "nodes/audio2_play_node.hpp"
+#include "nodes/shutdown_service.hpp"
 
 int main(int argc, char ** argv)
 {
@@ -22,10 +23,15 @@ int main(int argc, char ** argv)
   rclcpp::executors::MultiThreadedExecutor executor;
   executor.add_node(play_node);
   executor.add_node(capture_node);
+  // Ctrl-C, or a call to either node's ~/shutdown, ends the spin
+  auto play_shutdown_service = add_shutdown_service(*play_node, executor);
+  auto capture_shutdown_service = add_shutdown_service(*capture_node, executor);
   executor.spin();
   RCLCPP_INFO(logger, "audio2_node shutting down...");
   // As in the other nodes: release the nodes (closing streams and audio devices) while rclcpp's
   // handler still absorbs a second SIGINT, then ignore SIGINT for the remaining teardown.
+  play_shutdown_service.reset();
+  capture_shutdown_service.reset();
   executor.remove_node(play_node);
   executor.remove_node(capture_node);
   play_node.reset();

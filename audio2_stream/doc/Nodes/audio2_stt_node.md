@@ -45,6 +45,14 @@ An `SttResult` has:
 Each result is also logged at info level: a final result as `Heard <description>: text`, a
 partial result as `Hearing <description>: text`.
 
+## Services
+
+| Service | Service Type | Description |
+|---------|--------------|-------------|
+| `~/shutdown` | `std_srvs/srv/Empty` | Stops the node, with the same cleanup as Ctrl-C |
+
+A launch file that ends on its own can call `~/shutdown` before its `Shutdown` action: launch stops nodes with SIGINT, which Windows does not support, so there it kills them instead, skipping their cleanup (see `echo_test.launch.py` in the audio2 package).
+
 ## Parameters
 
 | Parameter | Type | Default | Description |

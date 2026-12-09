@@ -12,6 +12,14 @@ ROS2 node for playing audio through an audio device (ALSA on Linux, WASAPI on Wi
 | `play_file_local` | `audio2_stream_msgs/msg/PlayFile` | Receives requests to play audio files locally |
 | `audio_stream_chunks` | `audio2_stream_msgs/msg/AudioChunk` | Receives and plays audio chunks from remote sources |
 
+## Services
+
+| Service | Service Type | Description |
+|---------|--------------|-------------|
+| `~/shutdown` | `std_srvs/srv/Empty` | Stops the node, with the same cleanup as Ctrl-C |
+
+A launch file that ends on its own can call `~/shutdown` before its `Shutdown` action: launch stops nodes with SIGINT, which Windows does not support, so there it kills them instead, skipping their cleanup (see `echo_test.launch.py` in the audio2 package).
+
 ## Parameters
 
 | Parameter | Type | Default | Description |

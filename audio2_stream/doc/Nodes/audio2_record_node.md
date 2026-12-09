@@ -25,6 +25,14 @@ A file has the stream's sample rate and channel count. If they change partway th
 | Each recorded topic | `audio2_stream_msgs/msg/AudioChunk` | Audio to record |
 | `record_file` | `audio2_stream_msgs/msg/RecordFile` | Commands to start and stop recording a topic |
 
+## Services
+
+| Service | Service Type | Description |
+|---------|--------------|-------------|
+| `~/shutdown` | `std_srvs/srv/Empty` | Stops the node, with the same cleanup as Ctrl-C |
+
+A launch file that ends on its own can call `~/shutdown` before its `Shutdown` action: launch stops nodes with SIGINT, which Windows does not support, so there it kills them instead, skipping their cleanup (see `echo_test.launch.py` in the audio2 package).
+
 ## Parameters
 
 | Parameter | Type | Default | Description |

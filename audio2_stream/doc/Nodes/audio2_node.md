@@ -21,6 +21,14 @@ Cancellation needs the reference no later than the echo. Reference audio stamped
 
 The canceller takes a few seconds to adapt after it starts, and again after the speaker or microphone moves.
 
+## Services
+
+| Service | Service Type | Description |
+|---------|--------------|-------------|
+| `audio2_play_node/shutdown`, `audio2_capture_node/shutdown` | `std_srvs/srv/Empty` | Either one stops the process, with the same cleanup as Ctrl-C |
+
+A launch file that ends on its own can call `~/shutdown` before its `Shutdown` action: launch stops nodes with SIGINT, which Windows does not support, so there it kills them instead, skipping their cleanup (see `echo_test.launch.py` in the audio2 package).
+
 ## Parameters
 
 The play node's parameters are listed in [audio2_play_node.md](audio2_play_node.md) and the capture node's in [audio2_capture_node.md](audio2_capture_node.md). Since both nodes have parameters named `device_name`, `sample_format`, `stream_queue_frames` and `log_frames`, set them per node: with a parameter file that has a section for each node, as [`launch/audio2.launch.py`](../../launch/audio2.launch.py) does, or as `-p` overrides only where both nodes should get the value.

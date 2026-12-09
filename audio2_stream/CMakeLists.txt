@@ -13,6 +13,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(std_srvs REQUIRED)
 # Find sndfile library from debian package, it does not seem to have a CMake package
 find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
 find_path(SNDFILE_INCLUDE_DIRS sndfile.h REQUIRED)
@@ -117,6 +118,8 @@ add_executable(audio2_stt_node src/audio2_stt_node.cpp)
 foreach(node audio2_play_node audio2_capture_node audio2_node audio2_record_node audio2_stt_node)
   # The node classes, in src/nodes
   target_include_directories(${node} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  # The ~/shutdown service (src/nodes/shutdown_service.hpp)
+  target_link_libraries(${node} PRIVATE ${std_srvs_TARGETS})
 endforeach()
 
 target_link_libraries(audio2_stream

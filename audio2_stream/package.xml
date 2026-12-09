@@ -14,6 +14,7 @@
   <depend>libasound2-dev</depend>
   <depend>libboost-dev</depend>
   <depend>rclcpp</depend>
+  <depend>std_srvs</depend>
   <depend>audio2_stream_msgs</depend>
   <depend>armadillo</depend>
   <depend>curl</depend>

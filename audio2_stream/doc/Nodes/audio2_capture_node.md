@@ -10,6 +10,14 @@ ROS2 node for capturing audio from an audio device (ALSA on Linux, WASAPI on Win
 |-------|--------------|-------------|
 | `audio_stream_chunks` (configurable) | `audio2_stream_msgs/msg/AudioChunk` | Publishes captured audio data as chunks |
 
+## Services
+
+| Service | Service Type | Description |
+|---------|--------------|-------------|
+| `~/shutdown` | `std_srvs/srv/Empty` | Stops the node, with the same cleanup as Ctrl-C |
+
+A launch file that ends on its own can call `~/shutdown` before its `Shutdown` action: launch stops nodes with SIGINT, which Windows does not support, so there it kills them instead, skipping their cleanup (see `echo_test.launch.py` in the audio2 package).
+
 ## Parameters
 
 | Parameter | Type | Default | Description |

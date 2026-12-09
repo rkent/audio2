@@ -30,8 +30,9 @@ from typing import List
 
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
-                            LogInfo, RegisterEventHandler, Shutdown, TimerAction)
-from launch.event_handlers import OnProcessExit
+                            LogInfo, OpaqueFunction, RegisterEventHandler, Shutdown,
+                            TimerAction)
+from launch.event_handlers import OnProcessExit, OnProcessStart
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -43,6 +44,11 @@ PLAY_LOOP = 1
 
 # Namespace of the play node whose sound is not cancelled
 TALKER = 'talker'
+
+# The ~/shutdown services of the nodes: audio2_node (through its play node), audio2_record_node
+# and the talker
+SHUTDOWN_SERVICES = ['/audio2_play_node/shutdown', '/audio2_record_node/shutdown',
+                     f'/{TALKER}/audio2_play_node/shutdown']
 
 
 def publish_once(topic, message_type, fields):
@@ -59,6 +65,48 @@ def play_file_request(file, play_type):
                         ["{path: '", file, f"', play_type: {play_type}}}"])
 
 
+def stop_nodes(timeout):
+    """
+    Return actions that stop the nodes cleanly, and the action that starts stopping them.
+
+    Launch would stop the nodes with SIGINT, which Windows does not support, so it kills them
+    there, skipping their cleanup. Instead ask each node to exit through its ~/shutdown service,
+    then shut launch down once they all have. Nodes still running after timeout seconds are
+    stopped by launch as usual.
+    """
+    running = set()
+    stopping = False
+
+    def on_start(event, context):
+        if isinstance(event.action, Node):
+            running.add(event.action)
+
+    def on_exit(event, context):
+        running.discard(event.action)
+        if stopping and not running:
+            return [Shutdown(reason='echo test finished')]
+        return None
+
+    def start_stopping(context):
+        nonlocal stopping
+        stopping = True
+
+    handlers = [RegisterEventHandler(OnProcessStart(on_start=on_start)),
+                RegisterEventHandler(OnProcessExit(on_exit=on_exit))]
+    stop = [
+        OpaqueFunction(function=start_stopping),
+        *[ExecuteProcess(cmd=['ros2', 'service', 'call', service, 'std_srvs/srv/Empty'],
+                         output='log')
+          for service in SHUTDOWN_SERVICES],
+        TimerAction(period=timeout, actions=[
+            LogInfo(msg=['Nodes still running ', timeout, ' seconds after the shutdown request: '
+                         'stopping them']),
+            Shutdown(reason='echo test finished, nodes did not exit'),
+        ]),
+    ]
+    return handlers, stop
+
+
 def generate_launch_description():
     """Start the nodes, loop the noise, speak the phrase, then stop and save the recordings."""
     noise_file = LaunchConfiguration('noise_file')
@@ -67,6 +115,7 @@ def generate_launch_description():
     speech_seconds = LaunchConfiguration('speech_seconds')
     record_dir = LaunchConfiguration('record_dir')
     device_name = LaunchConfiguration('device_name')
+    stop_timeout = LaunchConfiguration('stop_timeout')
 
     arguments = [
         DeclareLaunchArgument(
@@ -117,6 +166,11 @@ def generate_launch_description():
             'echo_delay_ms',
             default_value='0.0',
             description='Extra delay between playing audio and hearing it, in milliseconds'),
+        DeclareLaunchArgument(
+            'stop_timeout',
+            default_value='10.0',
+            description='Seconds the nodes have to exit when the test finishes, before launch '
+                        'stops them'),
     ]
 
     # Plays and cancels the noise; records the cancelled and raw microphone
@@ -158,6 +212,8 @@ def generate_launch_description():
         ["{text: '", phrase, "', provider: {name: '", LaunchConfiguration('provider'),
          "', voice: '", LaunchConfiguration('voice'), "'}}"])
 
+    stop_handlers, stop = stop_nodes(stop_timeout)
+
     # Time each step from when the previous request was sent, not from launch: starting
     # `ros2 topic pub` and waiting for the subscriber takes a second or two
     after_noise = RegisterEventHandler(OnProcessExit(
@@ -179,9 +235,9 @@ def generate_launch_description():
                              record_dir, '/*_Audio_capture_before_echo_cancellation_from_*.wav '
                              'and ', record_dir, '/*_Echo_reference_*.wav']),
                 # Stopping the nodes ends the noise and closes the recordings
-                Shutdown(reason='echo test finished'),
+                *stop,
             ]),
         ]))
 
-    return LaunchDescription(arguments + [
+    return LaunchDescription(arguments + stop_handlers + [
         audio2, talker, noise_request, after_noise, after_phrase])
