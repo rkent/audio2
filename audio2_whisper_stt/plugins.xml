@@ -5,4 +5,10 @@
       audio arrives, and transcribes each piece of speech with a Whisper model when it ends.
     </description>
   </class>
+  <class name="silero" type="audio2_whisper_stt::SileroVoiceDetector" base_class_type="audio2_stream::VoiceDetector">
+    <description>
+      The Silero voice activity detector, run by whisper.cpp, for speech-to-text engines that
+      find speech with a detector of their choice, such as the HTTP template engines.
+    </description>
+  </class>
 </library>

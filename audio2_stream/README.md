@@ -122,11 +122,14 @@ See [doc/Nodes/audio2_record_node.md](doc/Nodes/audio2_record_node.md).
 `audio2_node`), and publishes what it hears as `SttResult` messages on `stt_result`. Its engines
 are plugins: `whisper`, from `audio2_whisper_stt`, is the default; `sherpa`, from
 `audio2_sherpa_stt`, runs Moonshine, streaming Zipformer and other models with sherpa-onnx; and
-the built-in `level` reports bursts of sound, for testing.
+the built-in `level` reports bursts of sound, for testing. HTTP templates add transcription
+servers that take OpenAI's request: `openai`, `groq` and `whisper_server` (whisper.cpp's server)
+are installed, and others can be added.
 
 ```bash
 ros2 run audio2_stream audio2_stt_node
 ros2 topic echo /stt_result
+OPENAI_API_KEY=sk-... ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=openai
 ```
 
 See [doc/Nodes/audio2_stt_node.md](doc/Nodes/audio2_stt_node.md), and
@@ -143,6 +146,7 @@ audio device. The library's loggers are named under `audio2_stream`:
 | `audio2_stream.device` | The ALSA or WASAPI backend: format fallbacks, underruns |
 | `audio2_stream.file` | Sound file reading, writing and conversion |
 | `audio2_stream.tts` | Text-to-speech engines, templates (`.registry`) and workers (`.worker.<name>`) |
+| `audio2_stream.stt` | Speech-to-text engines (`.registry`) and HTTP templates (`.http`) |
 | `audio2_stream.frames` | Every audio chunk, at debug level |
 
 The nodes' own loggers are `audio2_play`, `audio2_capture`, `audio2_play_remote`, `audio2_record`

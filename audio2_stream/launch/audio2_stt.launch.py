@@ -22,9 +22,8 @@ def make_node(context):
     partial_interval = argument('partial_interval')
     if partial_interval:
         provider = argument('provider')
-        if provider not in ('whisper', 'sherpa'):
-            raise ValueError(
-                f'partial_interval is for the whisper and sherpa providers, not {provider}')
+        if provider == 'level':
+            raise ValueError('partial_interval is not for the level provider')
         parameters[f'{provider}.partial_interval_s'] = float(partial_interval)
     return [Node(
         package='audio2_stream',
@@ -60,8 +59,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'partial_interval',
             default_value='',
-            description='Seconds between partial results of speech still going on, for the '
-                        'whisper and sherpa providers; empty for the engine default (none)'),
+            description='Seconds between partial results of speech still going on, for any '
+                        'provider but level; empty for the engine default (none)'),
         DeclareLaunchArgument(
             'preload',
             default_value='true',

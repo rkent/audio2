@@ -2,11 +2,13 @@
 
 `audio2_stt_node` transcribes audio with an engine: a pluginlib plugin derived from `audio2_stream::SttEngine` ([`SttEngine.hpp`](../include/audio2_stream/SttEngine.hpp)). This page is for writing one. It follows the pattern of the text-to-speech engines of `audio2_play_node`, and shares their machinery (`EngineSlot.hpp`): one instance of each engine, initialized on first use, and retried after a failure.
 
-Three engines exist:
+These plugins exist:
 
 - `whisper` ([`audio2_whisper_stt`](../../audio2_whisper_stt/README.md)), with whisper.cpp
 - `sherpa` ([`audio2_sherpa_stt`](../../audio2_sherpa_stt/README.md)), with sherpa-onnx: both streaming models and models that transcribe whole utterances
 - `level` ([`src/plugins/LevelSttEngine.cpp`](../src/plugins/LevelSttEngine.cpp)), which reports bursts of sound. It is a short, complete example
+
+A transcription server needs no plugin: an HTTP template describes it (see [HTTP providers](Nodes/audio2_stt_node.md#http-providers)).
 
 ## What the node does, and what the engine does
 
@@ -101,6 +103,27 @@ install(TARGETS my_engine LIBRARY DESTINATION lib ARCHIVE DESTINATION lib RUNTIM
 
 Then select it with `stt_default_provider:=mine`.
 
+## Finding utterances
+
+An engine that transcribes whole utterances, as whisper does, needs to find where each starts and ends. Two pieces help, both in `audio2_stream::stt_engine`:
+
+- **[`SpeechSegmenter.hpp`](../include/audio2_stream/SpeechSegmenter.hpp)** turns the probability of speech in each window of audio into utterances (`SpeechSegment`): with hysteresis, padding before and after, a shortest and a longest utterance, and partial segments of speech still going on. It is header-only.
+- **[`VoiceDetector.hpp`](../include/audio2_stream/VoiceDetector.hpp)** is the interface of a voice activity detector, which gives those probabilities. `energy`, which judges by level, is built in. Others are pluginlib plugins of `audio2_stream::VoiceDetector`, exported for `audio2_stream` as engines are: `audio2_whisper_stt` provides `silero`.
+
+The whisper engine and the HTTP template engine ([`src/lib/HttpSttEngine.cpp`](../src/lib/HttpSttEngine.cpp)) use the segmenter. The HTTP engine loads its detector by name:
+
+```cpp
+pluginlib::ClassLoader<audio2_stream::VoiceDetector> loader(
+  "audio2_stream", "audio2_stream::VoiceDetector");
+auto detector = loader.createUniqueInstance("silero");  // Keep loader as long as detector
+detector->initialize(node, "silero");
+auto session = detector->start(error);                  // One for each stream
+std::vector<float> probabilities;
+session->detect(samples, frames, probabilities);        // A whole number of windows
+```
+
+A detector takes 16 kHz mono audio (`VoiceDetector::SAMPLERATE`), and gives one probability for each `window()` samples. `start()` may be called from several threads at once, so sessions must not share state that is not thread-safe.
+
 ## Other kinds of engine
 
-Text-to-speech engines can also be programs that the node runs (workers), or HTTP services described by templates. Speech-to-text has only plugins so far. Others would be added to `SttEngineRegistry`, after the plugins in order of precedence, as `TtsEngineRegistry` does. Neither the interface above nor the node would change.
+Text-to-speech engines can also be programs that the node runs (workers). Speech-to-text has plugins and HTTP templates. Workers, or servers that stream (over a WebSocket), would be added to `SttEngineRegistry` too. Neither the interface above nor the node would change.

@@ -206,11 +206,26 @@ except for its warnings and errors. To see it:
 ros2 run audio2_stream audio2_stt_node --ros-args --log-level audio2_whisper_stt.whisper_cpp:=debug
 ```
 
+## The Silero voice activity detector
+
+The package also provides the Silero detector to other engines, as the voice activity detector
+plugin `silero` (see [stt_engine.md](../audio2_stream/doc/stt_engine.md#finding-utterances)).
+The [HTTP providers](../audio2_stream/doc/Nodes/audio2_stt_node.md#http-providers) of
+`audio2_stt_node` use it when this package is installed. Each stream has its own copy of the
+model, so streams are detected at once. Its parameters, declared when an engine first uses it:
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `silero.model` | string | `""` | Silero model name or file; empty for Silero v6.2.0 |
+| `silero.download` | bool | `true` | Download the model if it is not installed, the first time it is used |
+| `silero.cache_dir` | string | `".cache/whisper_cpp"` | Folder of downloaded models, as for `whisper.cache_dir` |
+
 ## Tests
 
 `test_whisper_engine` transcribes whisper.cpp's sample recording (`jfk.wav`, installed by
 `whisper_cpp_vendor`) with the model `whisper_cpp_vendor` installed. It runs only if it was built
 with `WHISPER_VENDOR_INSTALL_MODELS`, and otherwise is skipped, saying so: tests download nothing.
-`test_speech_segmenter` tests the segmentation without any model. `test_model_store` tests
-finding models and downloading them, from a local HTTP server that answers as Hugging Face
-does, rather than the network.
+It also tests the `silero` detector, if the Silero model is installed. The segmentation
+(`SpeechSegmenter.hpp`, shared with other engines) is tested in `audio2_stream`.
+`test_model_store` tests finding models and downloading them, from a local HTTP server that
+answers as Hugging Face does, rather than the network.

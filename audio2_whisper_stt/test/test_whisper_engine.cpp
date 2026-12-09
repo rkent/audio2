@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <sndfile.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <filesystem>
@@ -14,6 +15,7 @@
 
 #include "audio2_stream/ament_index.hpp"
 #include "ModelStore.hpp"
+#include "SileroVoiceDetector.hpp"
 #include "WhisperSttEngine.hpp"
 
 using audio2_stream::SttParams;
@@ -181,6 +183,46 @@ TEST_F(WhisperEngineTest, Languages)
   params.language = "xx";
   EXPECT_EQ(engine_->start(params, [](const SttTranscript &) {}, stop_, error), nullptr);
   EXPECT_NE(error.find("does not know"), std::string::npos) << error;
+}
+
+// The voice activity detector plugin "silero": speech in the recording, and not in silence
+TEST(SileroVoiceDetector, FindsSpeech)
+{
+  std::string error;
+  auto vad = WhisperSttEngine::find_model("silero-v6.2.0", error);
+  if (!vad) {
+    GTEST_SKIP() << "the Silero model is not installed: " << error;
+  }
+  audio2_whisper_stt::SileroVoiceDetector detector;
+  auto loaded = detector.load(*vad);
+  ASSERT_FALSE(loaded.has_value()) << *loaded;
+  const auto path = audio2_stream::ament_index::package_share_path("whisper_cpp_vendor") /
+    "samples" / "jfk.wav";
+  auto speech = read_mono_16k(path.string());
+  ASSERT_GE(speech.size(), 16000u);
+  const std::size_t window = detector.window();
+  std::vector<float> audio(32 * window, 0.0f);  // About 1 s of silence, then 1 s of speech
+  audio.insert(audio.end(), speech.begin(), speech.begin() + 32 * window);
+
+  // Two sessions at once, with their own state
+  auto first = detector.start(error);
+  auto second = detector.start(error);
+  ASSERT_NE(first, nullptr) << error;
+  ASSERT_NE(second, nullptr) << error;
+  std::vector<float> probabilities;
+  ASSERT_FALSE(first->detect(audio.data(), audio.size(), probabilities).has_value());
+  ASSERT_EQ(probabilities.size(), 64u);
+  float silence_max = 0.0f;
+  float speech_max = 0.0f;
+  for (std::size_t i = 0; i < 32; ++i) {
+    silence_max = std::max(silence_max, probabilities[i]);
+    speech_max = std::max(speech_max, probabilities[32 + i]);
+  }
+  EXPECT_LT(silence_max, 0.2f);
+  EXPECT_GT(speech_max, 0.8f);
+  std::vector<float> again;
+  ASSERT_FALSE(second->detect(audio.data(), audio.size(), again).has_value());
+  EXPECT_EQ(again.size(), 64u);
 }
 
 TEST(WhisperModels, FindModel)

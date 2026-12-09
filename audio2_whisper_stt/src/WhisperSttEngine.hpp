@@ -10,13 +10,21 @@
 #include <string>
 
 #include "audio2_stream/SttEngine.hpp"
-#include "SpeechSegmenter.hpp"
+#include "audio2_stream/SpeechSegmenter.hpp"
 
 struct whisper_context;
 struct whisper_vad_context;
 
 namespace audio2_whisper_stt
 {
+
+using audio2_stream::SegmenterSettings;
+using audio2_stream::SpeechSegment;
+using audio2_stream::SpeechSegmenter;
+
+// Send whisper.cpp's log, which is chatty at info level, to ROS loggers, at debug level for its
+// information. Called before using whisper.cpp.
+void route_whisper_log();
 
 // Settings from the engine's parameters
 struct WhisperSettings

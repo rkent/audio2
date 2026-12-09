@@ -25,11 +25,17 @@ set(WHISPER_VENDOR_MODEL "base.en" CACHE STRING
 
 set(WHISPER_STAGING_DIR "${CMAKE_CURRENT_BINARY_DIR}/staging")
 
-# Where the installed libraries look for the libraries they need: next to themselves, and with
-# CUDA, in the toolkit's library directory too. libggml-cuda needs the CUDA runtime and cuBLAS,
-# which are not always where the loader looks (a toolkit not listed in /etc/ld.so.conf.d, as in
-# a tarball install or a container). Entries are separated by |, the LIST_SEPARATOR below.
-set(WHISPER_RPATH "$ORIGIN")
+# Where the installed libraries and whisper-server look for the libraries they need: next to
+# themselves (the libraries, in lib), and one folder up (whisper-server, in
+# lib/whisper_cpp_vendor); and with CUDA, in the toolkit's library directory too. libggml-cuda
+# needs the CUDA runtime and cuBLAS, which are not always where the loader looks (a toolkit not
+# listed in /etc/ld.so.conf.d, as in a tarball install or a container). Entries are separated
+# by |, the LIST_SEPARATOR below.
+if(APPLE)
+  set(WHISPER_RPATH "@loader_path|@loader_path/..")
+else()
+  set(WHISPER_RPATH "$ORIGIN|$ORIGIN/..")
+endif()
 if(WHISPER_VENDOR_CUDA)
   find_package(CUDAToolkit REQUIRED)
   string(APPEND WHISPER_RPATH "|${CUDAToolkit_LIBRARY_DIR}")
@@ -51,9 +57,11 @@ externalproject_add(whisper_upstream
     -DCMAKE_INSTALL_LIBDIR=lib
     -DCMAKE_INSTALL_RPATH=${WHISPER_RPATH}
     -DBUILD_SHARED_LIBS=ON
-    -DWHISPER_BUILD_EXAMPLES=OFF
+    # The examples, for whisper-server, an HTTP transcription server (the others are built
+    # too, but not installed)
+    -DWHISPER_BUILD_EXAMPLES=ON
     -DWHISPER_BUILD_TESTS=OFF
-    -DWHISPER_BUILD_SERVER=OFF
+    -DWHISPER_BUILD_SERVER=ON
     -DGGML_NATIVE=${WHISPER_VENDOR_NATIVE}
     -DGGML_CUDA=${WHISPER_VENDOR_CUDA}
 )
@@ -185,6 +193,18 @@ if(WHISPER_VENDOR_INSTALL_MODELS)
     DESTINATION "share/${PROJECT_NAME}/models"
   )
 endif()
+
+# whisper-server, where ros2 run and launch find programs: an HTTP transcription server, used by
+# the whisper_server provider of audio2_stt_node (audio2's stt_whisper_server.launch.py)
+if(WIN32)
+  set(WHISPER_SERVER_PROGRAM "whisper-server.exe")
+else()
+  set(WHISPER_SERVER_PROGRAM "whisper-server")
+endif()
+install(
+  PROGRAMS "${WHISPER_STAGING_DIR}/bin/${WHISPER_SERVER_PROGRAM}"
+  DESTINATION "lib/${PROJECT_NAME}"
+)
 
 # Where models are downloaded from, for audio2_whisper_stt
 install(

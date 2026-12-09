@@ -4,11 +4,11 @@
 
 #include <vector>
 
-#include "SpeechSegmenter.hpp"
+#include "audio2_stream/SpeechSegmenter.hpp"
 
-using audio2_whisper_stt::SegmenterSettings;
-using audio2_whisper_stt::SpeechSegment;
-using audio2_whisper_stt::SpeechSegmenter;
+using audio2_stream::SegmenterSettings;
+using audio2_stream::SpeechSegment;
+using audio2_stream::SpeechSegmenter;
 
 namespace
 {

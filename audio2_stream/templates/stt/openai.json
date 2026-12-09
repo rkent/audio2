@@ -1,0 +1,11 @@
+{
+    "url": "https://api.openai.com/v1/audio/transcriptions",
+    "headers": [
+        "Authorization: Bearer {{ env("OPENAI_API_KEY") }}"
+    ],
+    "fields": {
+        "model": "{{ default(model, "gpt-4o-mini-transcribe") }}",
+        "language": "{{ default(language, "") }}",
+        "response_format": "json"
+    }
+}

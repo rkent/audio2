@@ -21,6 +21,10 @@ as SttResult messages on stt_result:
 
     ros2 topic echo /stt_result
 
+An HTTP provider sends each utterance to a transcription server instead, such as OpenAI's:
+
+    OPENAI_API_KEY=sk-... ros2 launch audio2 stt.launch.py provider:=openai
+
 Without a microphone, stream a recording onto the topic instead (see the README).
 """
 
@@ -56,19 +60,20 @@ def generate_launch_description():
             description='Topic the microphone is published, and transcribed, on'),
         DeclareLaunchArgument(
             'provider', default_value='whisper',
-            description='Speech-to-text provider: whisper, sherpa, or level, which reports bursts '
-                        'of sound, for testing'),
+            description='Speech-to-text provider: whisper, sherpa, an HTTP provider (openai, '
+                        'groq, whisper_server), or level, which reports bursts of sound, for '
+                        'testing'),
         DeclareLaunchArgument(
             'model', default_value='',
             description='Model for the provider, empty for its default (whisper: base.en; '
-                        'sherpa: moonshine-tiny-en)'),
+                        'sherpa: moonshine-tiny-en; openai: gpt-4o-mini-transcribe)'),
         DeclareLaunchArgument(
             'language', default_value='',
             description='Language of the speech, such as en; empty for the provider default'),
         DeclareLaunchArgument(
             'partial_interval', default_value='',
-            description='Seconds between partial results of speech still going on (whisper '
-                        'and sherpa); empty for none'),
+            description='Seconds between partial results of speech still going on (any '
+                        'provider but level); empty for none'),
     ]
     return LaunchDescription(arguments + [
         include('audio2.launch.py',

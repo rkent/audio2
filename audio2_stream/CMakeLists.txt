@@ -86,11 +86,15 @@ add_library(
     src/lib/TtsEngineRegistry.cpp
     src/lib/WorkerEngine.cpp
     src/lib/HttpTemplateEngine.cpp
+    src/lib/http_request.cpp
     src/lib/EchoReference.cpp
     src/lib/EchoCanceller.cpp
     src/lib/ChunkRecorder.cpp
     src/lib/SttEngineRegistry.cpp
     src/lib/SttStream.cpp
+    src/lib/HttpSttEngine.cpp
+    src/lib/EnergyVoiceDetector.cpp
+    src/lib/whisper_languages.cpp
 )
 # Selects dllexport in visibility_control.hpp while building the library; users get dllimport
 target_compile_definitions(${PROJECT_NAME} PRIVATE "AUDIO2_STREAM_BUILDING_LIBRARY")
@@ -201,8 +205,9 @@ target_include_directories(tts_engine INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(tts_engine INTERFACE rclcpp::rclcpp)
-# Interface for speech-to-text engine plugins (SttEngine.hpp), exported for plugin packages as
-# audio2_stream::stt_engine
+# Interface for speech-to-text engine plugins (SttEngine.hpp), and for voice activity detector
+# plugins (VoiceDetector.hpp) and the speech segmenter they feed (SpeechSegmenter.hpp), exported
+# for plugin packages as audio2_stream::stt_engine
 add_library(stt_engine INTERFACE)
 target_include_directories(stt_engine INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -379,6 +384,26 @@ if(BUILD_TESTING)
     ${audio2_stream_msgs_TARGETS}
   )
 
+  # Speech segmentation, from made-up probabilities
+  ament_add_gtest(test_speech_segmenter
+    test/test_speech_segmenter.cpp
+  )
+  target_include_directories(test_speech_segmenter PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+  # The HTTP template speech-to-text engine, and the energy voice activity detector
+  ament_add_gtest(test_http_stt_engine
+    test/test_http_stt_engine.cpp
+    TIMEOUT 60
+  )
+  target_include_directories(test_http_stt_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/lib)
+  target_link_libraries(test_http_stt_engine
+    ${PROJECT_NAME}
+    rclcpp::rclcpp
+    # Boost.Asio, for a fake HTTP server
+    Boost::boost
+    ${audio2_stream_msgs_TARGETS}
+  )
+
   # Stream handle (StreamHeader.handle) policy
   ament_add_gtest(test_stream_policy
     test/test_stream_policy.cpp
@@ -491,6 +516,15 @@ if(BUILD_TESTING)
   add_launch_test(
     test/integration/launch/test_audio2_stt_node.launch.py
     TARGET test_audio2_stt_node_integration
+    TIMEOUT 60
+    ${LAUNCH_TEST_LIBRARY_DIRS}
+  )
+
+  # Integration test for audio2_stt_node with an HTTP template provider, against a stand-in
+  # transcription server
+  add_launch_test(
+    test/integration/launch/test_audio2_stt_http.launch.py
+    TARGET test_audio2_stt_http_integration
     TIMEOUT 60
     ${LAUNCH_TEST_LIBRARY_DIRS}
   )

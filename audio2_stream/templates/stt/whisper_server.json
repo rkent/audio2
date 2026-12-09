@@ -1,0 +1,15 @@
+{
+    "url": "http://127.0.0.1:8080/inference",
+    "headers": [],
+    "fields": {
+        "language": "{{ default(language, "") }}",
+        "response_format": "verbose_json",
+        "no_language_probabilities": "true",
+        "temperature": "0.0"
+    },
+    "reply": {
+        "text": "/text",
+        "language": "/language",
+        "segments": "/segments"
+    }
+}

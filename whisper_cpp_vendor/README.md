@@ -13,6 +13,11 @@ Vendor package for [whisper.cpp](https://github.com/ggml-org/whisper.cpp), used 
   model at build time, checks their hashes, and installs them in
   `share/whisper_cpp_vendor/models`. The model installed is then `audio2_whisper_stt`'s default;
 - installs whisper.cpp's sample recording, `share/whisper_cpp_vendor/samples/jfk.wav`, for tests.
+- installs whisper.cpp's HTTP server, `whisper-server`, in `lib/whisper_cpp_vendor`, so that
+  `ros2 run whisper_cpp_vendor whisper-server -m MODEL_FILE` runs it. It transcribes sound files
+  POSTed to `http://127.0.0.1:8080/inference`, as the `whisper_server` provider of
+  [`audio2_stt_node`](../audio2_stream/doc/Nodes/audio2_stt_node.md#http-providers) sends them.
+  audio2's `stt_whisper_server.launch.py` runs the two together.
 
 ## Options
 

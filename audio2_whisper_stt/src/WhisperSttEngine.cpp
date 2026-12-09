@@ -47,12 +47,6 @@ void log_whisper(ggml_log_level level, const char * text, void *)
   }
 }
 
-void route_whisper_log()
-{
-  static std::once_flag once;
-  std::call_once(once, [] {whisper_log_set(log_whisper, nullptr);});
-}
-
 
 std::string trim(const std::string & text)
 {
@@ -79,6 +73,12 @@ bool abort_requested(void * stop)
 }
 
 }  // namespace
+
+void route_whisper_log()
+{
+  static std::once_flag once;
+  std::call_once(once, [] {whisper_log_set(log_whisper, nullptr);});
+}
 
 class WhisperSttEngine::Session : public audio2_stream::SttSession
 {

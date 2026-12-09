@@ -38,7 +38,7 @@ target_link_libraries(${PROJECT_NAME}_models
 
 # The engine, without its plugin export, so the tests can use it directly
 add_library(${PROJECT_NAME}_engine STATIC
-  src/SpeechSegmenter.cpp
+  src/SileroVoiceDetector.cpp
   src/WhisperSttEngine.cpp
 )
 set_target_properties(${PROJECT_NAME}_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -79,9 +79,6 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 
   find_package(ament_cmake_gtest REQUIRED)
-  # Speech segmentation, without models
-  ament_add_gtest(test_speech_segmenter test/test_speech_segmenter.cpp)
-  target_link_libraries(test_speech_segmenter ${PROJECT_NAME}_engine)
 
   # Finding models, and downloading them from a local HTTP server, without the network
   ament_add_gtest(test_model_store test/test_model_store.cpp)

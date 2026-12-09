@@ -1,0 +1,16 @@
+{
+    "url": "https://api.groq.com/openai/v1/audio/transcriptions",
+    "headers": [
+        "Authorization: Bearer {{ env("GROQ_API_KEY") }}"
+    ],
+    "fields": {
+        "model": "{{ default(model, "whisper-large-v3-turbo") }}",
+        "language": "{{ default(language, "") }}",
+        "response_format": "verbose_json"
+    },
+    "reply": {
+        "text": "/text",
+        "language": "/language",
+        "segments": "/segments"
+    }
+}

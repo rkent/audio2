@@ -1,8 +1,13 @@
 #include "audio2_stream/SttEngineRegistry.hpp"
 
+#include <algorithm>
+#include <exception>
+#include <filesystem>
 #include <utility>
 
+#include "audio2_stream/ament_index.hpp"
 #include "engine_plugins.hpp"
+#include "HttpSttEngine.hpp"
 
 namespace audio2_stream
 {
@@ -27,7 +32,41 @@ SttEngineRegistry::SttEngineRegistry(
     [&](const std::string & name, const std::string & error) {
       slots_[name] = std::make_shared<SttEngineSlot>(name, error);
     });
+  load_templates(node, retry_interval);
   set_default_provider(node);
+}
+
+void SttEngineRegistry::load_templates(
+  rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval)
+{
+  std::filesystem::path template_dir;
+  try {
+    template_dir = ament_index::package_share_path("audio2_stream") / "templates" / "stt";
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR(registry_logger, "Cannot find speech-to-text templates: %s", e.what());
+    return;
+  }
+  std::error_code error;
+  for (const auto & entry : std::filesystem::directory_iterator(template_dir, error)) {
+    if (entry.path().extension() != ".json") {
+      continue;
+    }
+    const std::string name = entry.path().stem().string();
+    if (slots_.contains(name)) {
+      RCLCPP_WARN(registry_logger,
+        "Speech-to-text engine %s takes precedence over the template of the same name",
+        name.c_str());
+      continue;
+    }
+    if (!is_valid_provider_name(name)) {
+      RCLCPP_WARN(registry_logger, "Ignoring speech-to-text template with invalid name %s",
+        entry.path().string().c_str());
+      continue;
+    }
+    add(name, SttEngineSlot::EnginePtr(new HttpSttEngine(entry.path()),
+      [](SttEngine * e) {delete e;}), node, retry_interval, nullptr);
+    templates_.push_back(name);
+  }
 }
 
 SttEngineRegistry::SttEngineRegistry(
@@ -62,7 +101,9 @@ void SttEngineRegistry::set_default_provider(rclcpp::Node & node)
   const auto all = names();
   std::vector<std::string> fallbacks;
   for (const auto & name : all) {
-    if (name != TEST_PROVIDER) {
+    if (name != TEST_PROVIDER &&
+      std::find(templates_.begin(), templates_.end(), name) == templates_.end())
+    {
       fallbacks.push_back(name);
     }
   }

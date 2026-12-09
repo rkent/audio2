@@ -33,9 +33,10 @@ using SttEngineSlot = EngineSlot<SttEngine>;
 // The speech-to-text engines available to audio2_stt_node, by provider name. The set of engines
 // is fixed when the registry is constructed, so lookups need no locking.
 //
-// Engines come from pluginlib plugins of audio2_stream::SttEngine. Other sources, such as
-// worker programs or HTTP services as for text-to-speech, would be added here, after the
-// plugins in order of precedence.
+// Engines come, in order of precedence, from pluginlib plugins of audio2_stream::SttEngine, and
+// from HTTP templates: templates/stt/<name>.json in audio2_stream's share directory, each
+// describing a transcription server (HttpSttEngine). A plugin takes precedence over a template
+// of the same name.
 class AUDIO2_STREAM_PUBLIC SttEngineRegistry
 {
 public:
@@ -45,8 +46,9 @@ public:
   static constexpr const char * DEFAULT_PROVIDER = "whisper";
   // Node parameter (a string) naming the provider used when none is named. If the node does
   // not declare it, DEFAULT_PROVIDER is used. If it is empty or names a provider that is not
-  // installed, a warning is logged and the first installed engine in name order, other than
-  // TEST_PROVIDER, is used.
+  // installed, a warning is logged and the first installed engine plugin in name order, other
+  // than TEST_PROVIDER, is used. HTTP templates are never chosen so: each needs a server or an
+  // API key.
   static constexpr const char * DEFAULT_PROVIDER_PARAMETER = "stt_default_provider";
   // The built-in engine, which reports bursts of sound rather than words. It is never chosen as
   // a fallback.
@@ -74,10 +76,14 @@ private:
   void add(
     const std::string & name, SttEngineSlot::EnginePtr engine, rclcpp::Node & node,
     std::chrono::steady_clock::duration retry_interval, std::shared_ptr<void> keep_alive);
+  // Add an engine for each HTTP template
+  void load_templates(rclcpp::Node & node, std::chrono::steady_clock::duration retry_interval);
   // Choose default_provider_ from the node's parameter and the engines, and log the choice
   void set_default_provider(rclcpp::Node & node);
 
   std::map<std::string, std::shared_ptr<SttEngineSlot>> slots_;
+  // The providers that are HTTP templates
+  std::vector<std::string> templates_;
   std::string default_provider_;
 };
 
