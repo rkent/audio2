@@ -4,8 +4,13 @@
         "Authorization: Bearer {{ env("OPENAI_API_KEY") }}"
     ],
     "fields": {
-        "model": "{{ default(model, "gpt-4o-mini-transcribe") }}",
+        "model": "{{ default(model, "whisper-1") }}",
         "language": "{{ default(language, "") }}",
-        "response_format": "json"
+        "response_format": "{% if default(model, "whisper-1") == "whisper-1" %}verbose_json{% else %}json{% endif %}"
+    },
+    "reply": {
+        "text": "/text",
+        "language": "/language",
+        "segments": "/segments"
     }
 }

@@ -12,7 +12,7 @@ Engines are plugins (see [stt_engine.md](../stt_engine.md)), or transcription se
 |---|---|---|
 | `whisper` | [`audio2_whisper_stt`](../../../audio2_whisper_stt/README.md) | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), with its Silero voice activity detector. The default |
 | `sherpa` | [`audio2_sherpa_stt`](../../../audio2_sherpa_stt/README.md) | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), with a choice of models: Moonshine (its default), streaming Zipformer, which transcribes as speech goes on, and Parakeet |
-| `openai` | `audio2_stream` (template) | OpenAI's transcription API, with `gpt-4o-mini-transcribe` unless `stt_model` says otherwise. Needs `OPENAI_API_KEY` |
+| `openai` | `audio2_stream` (template) | OpenAI's transcription API, with `whisper-1` unless `stt_model` says otherwise. Needs `OPENAI_API_KEY` |
 | `groq` | `audio2_stream` (template) | Groq's OpenAI-compatible API, with `whisper-large-v3-turbo`. Needs `GROQ_API_KEY` |
 | `whisper_server` | `audio2_stream` (template) | [whisper.cpp's server](https://github.com/ggml-org/whisper.cpp/tree/master/examples/server), at `http://127.0.0.1:8080/inference` |
 | `level` | `audio2_stream` | Reports each burst of sound as `[sound 1.23 s]`, in place of words. For testing without a speech recognizer |
@@ -104,9 +104,14 @@ A template is a JSON file, rendered with [inja](https://github.com/pantor/inja) 
         "Authorization: Bearer {{ env("OPENAI_API_KEY") }}"
     ],
     "fields": {
-        "model": "{{ default(model, "gpt-4o-mini-transcribe") }}",
+        "model": "{{ default(model, "whisper-1") }}",
         "language": "{{ default(language, "") }}",
-        "response_format": "json"
+        "response_format": "{% if default(model, "whisper-1") == "whisper-1" %}verbose_json{% else %}json{% endif %}"
+    },
+    "reply": {
+        "text": "/text",
+        "language": "/language",
+        "segments": "/segments"
     }
 }
 ```
@@ -143,7 +148,7 @@ Text that is only Whisper's note of a sound, such as `[BLANK_AUDIO]` or `(wind b
     }
 ```
 
-`groq.json` does the same. `openai.json` does not: OpenAI's `gpt-4o` transcription models reply only with the text, so their results have no language (unless `stt_language` is set) and no confidence.
+`groq.json` and `openai.json` do the same, but `openai.json` asks for `verbose_json` only from its default model, `whisper-1`: OpenAI's `gpt-4o` transcription models accept only `json` or `text`, and reply only with the text, so with them results have no language (unless `stt_language` is set) and no confidence.
 
 A template can use:
 
@@ -211,7 +216,7 @@ ros2 run audio2_stream audio2_stt_node --ros-args -p stt_model:=base -p stt_lang
 # sherpa-onnx, with the streaming Zipformer model
 ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=sherpa -p stt_model:=zipformer-en
 
-# OpenAI's API, with its larger model
+# OpenAI's API, with its newer model (no language or confidence in its results)
 export OPENAI_API_KEY=sk-...
 ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=openai -p stt_model:=gpt-4o-transcribe
 

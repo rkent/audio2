@@ -66,7 +66,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'model', default_value='',
             description='Model for the provider, empty for its default (whisper: base.en; '
-                        'sherpa: moonshine-tiny-en; openai: gpt-4o-mini-transcribe)'),
+                        'sherpa: moonshine-tiny-en; openai: whisper-1)'),
         DeclareLaunchArgument(
             'language', default_value='',
             description='Language of the speech, such as en; empty for the provider default'),
