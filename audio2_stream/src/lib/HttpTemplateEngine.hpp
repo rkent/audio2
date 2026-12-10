@@ -30,6 +30,7 @@
 
 #include "audio2_stream/TtsEngine.hpp"
 #include "audio2_stream/visibility_control.hpp"
+#include "curl_handles.hpp"
 
 namespace audio2_stream
 {
@@ -60,12 +61,14 @@ public:
   std::optional<std::string> synthesize(
     const TtsParams & params, const FormatCallback & on_format,
     const AudioCallback & on_audio, const std::atomic<bool> & stop) override;
-  // Each request has its own connection
+  // Requests made at once each use their own handle from curl_pool_
   bool thread_safe() const override {return true;}
 
 private:
   std::filesystem::path template_path_;
   HttpLimits limits_;
+  // Handles kept between requests, with their connections
+  http::CurlPool curl_pool_;
 };
 
 // The error for a reply with a status other than 200: the status, and the server's message

@@ -600,7 +600,10 @@ std::optional<std::string> HttpSttEngine::transcribe(
   }
 
   const std::vector<uint8_t> wav = encode_wav16(samples, count, SAMPLERATE);
-  CURL * curl = curl_easy_init();
+  // Declared before the header list and form, so that they are freed before the handle is
+  // returned to the pool
+  const auto lease = curl_pool_.acquire();
+  CURL * curl = lease.get();
   if (!curl) {
     return std::string("Failed to initialize CURL");
   }
@@ -611,12 +614,13 @@ std::optional<std::string> HttpSttEngine::transcribe(
   if (!has_header(header_lines, "Expect")) {
     header_lines.emplace_back("Expect:");
   }
-  struct curl_slist * headers = nullptr;
+  http::CurlSlist header_list;
   for (const auto & header : header_lines) {
-    headers = curl_slist_append(headers, header.c_str());
+    http::append_header(header_list, header);
   }
-  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-  curl_mime * form = curl_mime_init(curl);
+  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, header_list.get());
+  const http::CurlMime form_owner(curl_mime_init(curl));
+  auto * form = static_cast<curl_mime *>(form_owner.get());
   for (const auto & [field, value] : fields) {
     curl_mimepart * part = curl_mime_addpart(form);
     curl_mime_name(part, field.c_str());
@@ -634,9 +638,6 @@ std::optional<std::string> HttpSttEngine::transcribe(
   std::vector<uint8_t> reply;
   long http_code = 0;
   auto error = http::perform(curl, settings_.limits, stop, reply, http_code);
-  curl_mime_free(form);
-  curl_slist_free_all(headers);
-  curl_easy_cleanup(curl);
 
   if (stop.load()) {
     return std::nullopt;

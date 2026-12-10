@@ -87,6 +87,7 @@ add_library(
     src/lib/WorkerEngine.cpp
     src/lib/HttpTemplateEngine.cpp
     src/lib/http_request.cpp
+    src/lib/curl_handles.cpp
     src/lib/EchoReference.cpp
     src/lib/EchoCanceller.cpp
     src/lib/ChunkRecorder.cpp

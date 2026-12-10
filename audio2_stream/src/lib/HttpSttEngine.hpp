@@ -34,6 +34,7 @@
 #include "audio2_stream/SttEngine.hpp"
 #include "audio2_stream/VoiceDetector.hpp"
 #include "audio2_stream/visibility_control.hpp"
+#include "curl_handles.hpp"
 #include "HttpTemplateEngine.hpp"
 
 namespace audio2_stream
@@ -128,6 +129,10 @@ private:
   // destroyed last
   std::shared_ptr<void> loader_;
   DetectorPtr detector_;
+  // Handles kept between requests, with their connections, so that each utterance after the
+  // first skips connecting to the server. transcribe() is const, and called by several sessions
+  // at once; the pool is thread-safe.
+  mutable http::CurlPool curl_pool_;
 };
 
 // A WAV file of count samples, mono, as 16-bit PCM

@@ -25,6 +25,7 @@
 #include <nlohmann/json.hpp>
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/config.hpp"
+#include "curl_handles.hpp"
 #include "http_request.hpp"
 
 namespace audio2_stream
@@ -183,7 +184,10 @@ std::optional<std::string> HttpTemplateEngine::synthesize(
     }
   }
 
-  CURL * curl = curl_easy_init();
+  // Declared before the header list, so that it is freed before the handle is returned to the
+  // pool
+  const auto lease = curl_pool_.acquire();
+  CURL * curl = lease.get();
   if (!curl) {
     return std::string("Failed to initialize CURL");
   }
@@ -197,11 +201,11 @@ std::optional<std::string> HttpTemplateEngine::synthesize(
   if (!has_header(header_lines, "Content-Type")) {
     header_lines.push_back("Content-Type: application/json");
   }
-  struct curl_slist * headers = nullptr;
+  http::CurlSlist header_list;
   for (const auto & header : header_lines) {
-    headers = curl_slist_append(headers, header.c_str());
+    http::append_header(header_list, header);
   }
-  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, header_list.get());
   std::string body = request["body"].dump();
   curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
 
@@ -209,8 +213,6 @@ std::optional<std::string> HttpTemplateEngine::synthesize(
   std::vector<uint8_t> reply;
   long http_code = 0;
   auto error = http::perform(curl, limits_, stop, reply, http_code);
-  curl_slist_free_all(headers);
-  curl_easy_cleanup(curl);
 
   if (stop.load()) {
     return std::nullopt;

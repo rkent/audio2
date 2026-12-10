@@ -79,6 +79,14 @@ std::string json_reply(const std::string & text)
   return http_response(200, R"({"text": ")" + text + R"("})", "application/json");
 }
 
+// As json_reply, but leaving the connection open for the next request
+std::string keep_alive_json_reply(const std::string & text)
+{
+  const std::string body = R"({"text": ")" + text + R"("})";
+  return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+         std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
 // An HTTP server on 127.0.0.1, on its own thread, that answers each connection in turn with
 // respond(index, request, done): the response to write, or "" to write nothing (once done is
 // set, when the server is destroyed). It records the requests.
@@ -110,6 +118,9 @@ public:
 
   unsigned short port() const {return port_;}
 
+  // The connections accepted so far
+  int connections() const {return connections_.load();}
+
   std::vector<std::string> requests()
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -126,30 +137,40 @@ private:
         if (done_) {
           return;
         }
+        connections_++;
+        // Answer requests on the connection until a response closes it, or the client does
         asio::streambuf buffer;
-        asio::read_until(socket, buffer, "\r\n\r\n");
-        std::string data(asio::buffers_begin(buffer.data()), asio::buffers_end(buffer.data()));
-        const std::size_t body_start = data.find("\r\n\r\n") + 4;
-        const std::string headers = lower(data.substr(0, body_start));
-        std::size_t length = 0;
-        const auto at = headers.find("content-length:");
-        if (at != std::string::npos) {
-          length = std::stoul(headers.substr(at + 15));
-        }
-        if (data.size() < body_start + length) {
-          std::string rest(body_start + length - data.size(), '\0');
-          asio::read(socket, asio::buffer(rest));
-          data += rest;
-        }
-        std::size_t index = 0;
-        {
-          std::lock_guard<std::mutex> lock(mutex_);
-          index = requests_.size();
-          requests_.push_back(data);
-        }
-        const std::string response = respond_(index, data, done_);
-        if (!response.empty()) {
-          asio::write(socket, asio::buffer(response));
+        bool keep_open = true;
+        while (keep_open && !done_) {
+          asio::read_until(socket, buffer, "\r\n\r\n");
+          const std::string start(asio::buffers_begin(buffer.data()),
+            asio::buffers_end(buffer.data()));
+          const std::size_t body_start = start.find("\r\n\r\n") + 4;
+          const std::string headers = lower(start.substr(0, body_start));
+          std::size_t length = 0;
+          const auto at = headers.find("content-length:");
+          if (at != std::string::npos) {
+            length = std::stoul(headers.substr(at + 15));
+          }
+          const std::size_t total = body_start + length;
+          if (buffer.size() < total) {
+            asio::read(socket, buffer, asio::transfer_exactly(total - buffer.size()));
+          }
+          const std::string data(asio::buffers_begin(buffer.data()),
+            asio::buffers_begin(buffer.data()) + total);
+          buffer.consume(total);
+          std::size_t index = 0;
+          {
+            std::lock_guard<std::mutex> lock(mutex_);
+            index = requests_.size();
+            requests_.push_back(data);
+          }
+          const std::string response = respond_(index, data, done_);
+          if (!response.empty()) {
+            asio::write(socket, asio::buffer(response));
+          }
+          keep_open = !response.empty() &&
+            lower(response).find("connection: close") == std::string::npos;
         }
       } catch (const std::exception &) {
         // The client went away
@@ -162,6 +183,7 @@ private:
   Respond respond_;
   unsigned short port_ = 0;
   std::atomic<bool> done_{false};
+  std::atomic<int> connections_{0};
   std::mutex mutex_;
   std::vector<std::string> requests_;
   std::thread thread_;
@@ -551,6 +573,27 @@ TEST(HttpSttEngine, SessionSendsEachUtterance)
   EXPECT_EQ(results[1].text, "second");
   EXPECT_NEAR(results[1].start_seconds, 2.4, 0.04);
   EXPECT_EQ(server.requests().size(), 2u);
+}
+
+TEST(HttpSttEngine, UtterancesShareConnection)
+{
+  FakeServer server([](std::size_t index, const std::string &, const std::atomic<bool> &) {
+      return keep_alive_json_reply(index == 0 ? "first" : "second");
+    });
+  TemplateFile file(openai_template(server.port()));
+  auto engine = make_engine(file.path());
+  const auto audio = join(
+    {tone(0.5, 0.0f), tone(1.0, 0.2f), tone(1.0, 0.0f), tone(0.6, 0.2f), tone(0.2, 0.0f)});
+  auto results = run_session(*engine, audio);
+  ASSERT_EQ(results.size(), 2u);
+  EXPECT_EQ(results[0].text, "first");
+  EXPECT_EQ(results[1].text, "second");
+
+  // A later session of the engine uses the same connection too
+  results = run_session(*engine, audio);
+  ASSERT_EQ(results.size(), 2u);
+  EXPECT_EQ(server.requests().size(), 4u);
+  EXPECT_EQ(server.connections(), 1);
 }
 
 TEST(HttpSttEngine, SilenceSendsNothing)
