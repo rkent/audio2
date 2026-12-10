@@ -532,19 +532,6 @@ if(BUILD_TESTING)
     TIMEOUT 60
     ${LAUNCH_TEST_LIBRARY_DIRS}
   )
-
-  # Install integration test files
-  install(
-    DIRECTORY test/integration/
-    DESTINATION share/${PROJECT_NAME}/test/integration
-    USE_SOURCE_PERMISSIONS
-  )
-
-  # Install test fixtures
-  install(
-    DIRECTORY test/integration/test_fixtures/
-    DESTINATION share/${PROJECT_NAME}/test/fixtures
-  )
 endif()
 
 install(TARGETS
