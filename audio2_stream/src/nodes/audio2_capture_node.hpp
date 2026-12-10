@@ -201,8 +201,9 @@ public:
   void check_streams_callback()
   {
     std::lock_guard<std::mutex> lock(streams_mutex_);
-    // Capture that ended without being stopped: its device failed
-    if (capture_stream_ && capture_stream_->source_done_.load() &&
+    // Capture that ended without being stopped: its device failed, or publishing failed
+    if (capture_stream_ &&
+      (capture_stream_->source_done_.load() || capture_stream_->sink_done_.load()) &&
       !capture_stream_->shutdown_flag_.load())
     {
       RCLCPP_ERROR(rcl_logger, "Audio capture from %s stopped unexpectedly; trying to start it "
@@ -348,7 +349,8 @@ private:
             SF_FORMAT_DEFAULT,
             publisher,
             std::string("Audio capture from ") + get_parameter("device_name").as_string(),
-            static_cast<uint8_t>(get_parameter("handle").as_int())
+            static_cast<uint8_t>(get_parameter("handle").as_int()),
+            get_clock()
     );
 
         // Create the AudioStream to connect source and sink
@@ -427,7 +429,7 @@ private:
     copy_publishers_.push_back(publisher);
     auto sink = std::make_unique<MessageSink>(topic, SF_FORMAT_DEFAULT, publisher,
         description + get_parameter("device_name").as_string(),
-        static_cast<uint8_t>(get_parameter("handle").as_int()));
+        static_cast<uint8_t>(get_parameter("handle").as_int()), get_clock());
     // No source to negotiate with: the stream has the capture's format
     sink->config_ranges_->samplerate_values = {samplerate};
     sink->config_ranges_->channel_values = {channels};

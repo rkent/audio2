@@ -16,8 +16,7 @@
   <depend>rclcpp</depend>
   <depend>std_srvs</depend>
   <depend>audio2_stream_msgs</depend>
-  <depend>armadillo</depend>
-  <depend>curl</depend>
+  <depend>libcurl-dev</depend>
   <depend>nlohmann-json-dev</depend>
   <depend>ament_index_cpp</depend>
   <depend>pluginlib</depend>

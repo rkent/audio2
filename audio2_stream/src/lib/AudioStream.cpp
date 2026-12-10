@@ -685,6 +685,11 @@ void SndFileSource::run(AudioStream * audio_stream)
   audio_stream->push_empty_to_queue();
 }
 
+rclcpp::Time MessageSink::now() const
+{
+  return clock_ ? clock_->now() : rclcpp::Clock().now();
+}
+
 void MessageSink::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
@@ -727,25 +732,22 @@ void MessageSink::run(AudioStream * audio_stream)
       message->header.description = description_;
       message->header.volume = 1.0f;       // Placeholder volume
       message->header.sequence = ++sequence_number;
-      message->header.chunk_start_time = rclcpp::Clock().now();
+      message->header.chunk_start_time = now();
       message->header.uuid = uuid;
 
             // Create a virtual sound file in memory for topic publish
       auto data_size = audio_data.size();
 
+      // An encoding failure ends the stream: the end of stream is still published below, so
+      // that subscribers do not wait for more
       VIO_SOUNDFILE_HANDLE m_vio_sndfileh;
       if (auto err = wopen_vio_to_vector(snd_file_write, m_vio_sndfileh, SFG_RW_FORMAT, sfFormat_,
         audio_stream->channels_, audio_stream->samplerate_, audio_stream->queue_frames_))
       {
         RCLCPP_ERROR(alog::stream(), "Failed to open sound file for writing to buffer: %s",
           err->c_str());
-        return;
+        break;
       }
-
-            //if (data_size > snd_file_write.capacity() - MAX_HEADER) {
-            //    RCLCPP_WARN(alog::stream(), "Audio data size %zu exceeds buffer capacity %zu, resizing", data_size, snd_file_write.capacity() - MAX_HEADER);
-            //    snd_file_write.reserve(data_size + MAX_HEADER);
-            //}
 
       auto data_samples = static_cast<int>(data_size) / sample_size_from_sfg_format(SFG_RW_FORMAT);
       int samples_written = sfg_write_convert(m_vio_sndfileh.fileh, SFG_RW_FORMAT, SFG_RW_FORMAT,
@@ -754,7 +756,7 @@ void MessageSink::run(AudioStream * audio_stream)
         RCLCPP_ERROR(alog::stream(),
           "Error writing audio data to virtual sound file: expected %d samples, wrote %d samples",
           data_samples, samples_written);
-        return;
+        break;
       }
 
             // Copy the serialized data into message.data
@@ -786,7 +788,7 @@ void MessageSink::run(AudioStream * audio_stream)
   message->header.description = description_;
   message->header.volume = 1.0f;   // Placeholder volume
   message->header.sequence = message->header.SEQUENCE_EOS;
-  message->header.chunk_start_time = rclcpp::Clock().now();
+  message->header.chunk_start_time = now();
   message->header.uuid = uuid;
 
   publisher_->publish(std::move(message));

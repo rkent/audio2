@@ -104,10 +104,19 @@ public:
       description_.c_str(), queue_frames_);
   }
 
+  // Stops the stream if it is still running, and waits for its threads, which use the stream's
+  // members until they end. Without this, members declared after the threads (such as
+  // sink_done_) would be destroyed while a thread could still write them.
   ~AudioStream()
   {
     RCLCPP_DEBUG(audio2_stream::logging::stream(), "Destroying stream <%s>", description_.c_str());
+    if (sink_thread_ || source_thread_) {
+      shutdown();
+    }
   }
+
+  AudioStream(const AudioStream &) = delete;
+  AudioStream & operator=(const AudioStream &) = delete;
 
   std::atomic<bool> shutdown_flag_;
   std::atomic<bool> data_available_;
@@ -383,14 +392,16 @@ public:
     int sfFormat,
     rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr publisher,
     std::string description,
-    uint8_t handle = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX
+    uint8_t handle = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX,
+    rclcpp::Clock::SharedPtr clock = nullptr
   )
   : AudioTerminal(),
     topic_(std::move(topic)),
     sfFormat_(sfFormat),
     publisher_(std::move(publisher)),
     description_(std::move(description)),
-    handle_(handle)
+    handle_(handle),
+    clock_(std::move(clock))
   {
     // Chunks are encoded at whatever samplerate and channel count the stream uses,
     // so the default config ranges apply.
@@ -400,11 +411,17 @@ public:
   void run(AudioStream * audio_stream) override;
 
 protected:
+  // The time to stamp a chunk with: clock_'s, or the system time if there is none
+  rclcpp::Time now() const;
+
   std::string topic_;
   int sfFormat_;
   rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr publisher_;
   std::string description_;
   uint8_t handle_;
+  // The clock that stamps chunks (StreamHeader.chunk_start_time), normally the node's, so that
+  // with use_sim_time they have simulated time; nullptr for the system time
+  rclcpp::Clock::SharedPtr clock_;
 };
 
 class AUDIO2_STREAM_PUBLIC MessageSource : public AudioTerminal

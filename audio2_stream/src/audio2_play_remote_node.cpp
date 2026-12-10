@@ -149,7 +149,8 @@ public:
             SF_FORMAT_DEFAULT,
             publisher,
             file_path,
-            msg->handle
+            msg->handle,
+            get_clock()
     );
 
     auto audio_stream = std::make_unique<AudioStream>(

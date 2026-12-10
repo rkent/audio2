@@ -16,6 +16,7 @@
 #include <array>
 #include <deque>
 #include <map>
+#include <chrono>
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
@@ -35,6 +36,15 @@ using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
 using StreamHeader = audio2_stream_msgs::msg::StreamHeader;
 // Key for maps indexed by stream UUID
 using UuidKey = std::array<uint8_t, 16>;
+// For the play node's timeouts: wall time, not ROS time, which with use_sim_time can stand
+// still or jump
+using SteadyClock = std::chrono::steady_clock;
+
+// Seconds from earlier to later
+inline double seconds_between(SteadyClock::time_point earlier, SteadyClock::time_point later)
+{
+  return std::chrono::duration<double>(later - earlier).count();
+}
 
 // Chunks of a queued or draining chunk stream are fed to its audio queue only while it has at
 // least this many free entries, so they are never dropped for lack of space.
@@ -250,10 +260,10 @@ public:
 
     drain_backlogs();
 
-    auto now = this->now();
+    const auto now = SteadyClock::now();
     end_silent_chunk_streams(now);
     std::erase_if(dropped_uuids_, [&now](const auto & entry) {
-        return (now - entry.second).seconds() > DROPPED_UUID_TIMEOUT_S;
+        return seconds_between(entry.second, now) > DROPPED_UUID_TIMEOUT_S;
     });
 
     refresh_mutes();
@@ -302,7 +312,7 @@ public:
       if (eos) {
         dropped_uuids_.erase(dropped);
       } else {
-        dropped->second = this->now();
+        dropped->second = SteadyClock::now();
       }
       return;
     }
@@ -312,7 +322,7 @@ public:
     if (eos) {
       last_chunk_times_.erase(key);
     } else {
-      last_chunk_times_[key] = this->now();
+      last_chunk_times_[key] = SteadyClock::now();
     }
 
         // Hold chunks of a queued stream until it starts
@@ -375,7 +385,7 @@ public:
         backlog_[key].push_back(msg);
         break;
       case Admission::Drop:
-        dropped_uuids_[key] = this->now();
+        dropped_uuids_[key] = SteadyClock::now();
         break;
     }
   }
@@ -449,7 +459,7 @@ public:
     if (decision.cancel_others) {
       RCLCPP_INFO(rcl_logger, "Stream <%s> cancels %zu active and %zu queued streams",
         audio_stream->description_.c_str(), audio_streams_.size(), pending_.size());
-      auto now = this->now();
+      const auto now = SteadyClock::now();
       for (auto & stream : audio_streams_) {
         if (!stream->source_) {
           // A chunk stream: discard its remaining chunks
@@ -522,7 +532,7 @@ public:
 
   // End started chunk streams whose chunks stopped arriving without an end-of-stream chunk.
   // Their queued audio still plays out; any chunks arriving later are discarded.
-  void end_silent_chunk_streams(const rclcpp::Time & now)
+  void end_silent_chunk_streams(SteadyClock::time_point now)
   {
     for (auto & stream : audio_streams_) {
       if (stream->source_ || stream->shutdown_flag_.load()) {
@@ -531,7 +541,7 @@ public:
       const UuidKey & key = stream->stream_uuid_.uuid;
       auto last = last_chunk_times_.find(key);
       if (last == last_chunk_times_.end() ||
-        (now - last->second).seconds() <= CHUNK_STREAM_TIMEOUT_S)
+        seconds_between(last->second, now) <= CHUNK_STREAM_TIMEOUT_S)
       {
         continue;  // End-of-stream already received, or still receiving
       }
@@ -637,9 +647,9 @@ private:
   // Chunks received for queued chunk streams, or not yet fed to a started one
   std::map<UuidKey, std::deque<AudioChunk::SharedPtr>> backlog_;
   // UUIDs of ignored or cancelled chunk streams, with the time their last chunk arrived
-  std::map<UuidKey, rclcpp::Time> dropped_uuids_;
+  std::map<UuidKey, SteadyClock::time_point> dropped_uuids_;
   // Arrival time of the latest chunk of each chunk stream still awaiting its end-of-stream
-  std::map<UuidKey, rclcpp::Time> last_chunk_times_;
+  std::map<UuidKey, SteadyClock::time_point> last_chunk_times_;
   std::unique_ptr<MessageSource> message_source_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;

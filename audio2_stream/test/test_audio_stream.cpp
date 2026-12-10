@@ -516,6 +516,81 @@ TEST_F(AudioStreamTest, MessageSinkStreamReportsSinkDone)
 }
 
 /**
+ * Test that a MessageSink stamps its chunks with the clock it is given (the node's, in the
+ * nodes), not the system time.
+ */
+TEST_F(AudioStreamTest, MessageSinkStampsWithItsClock)
+{
+  const std::string path =
+    (std::filesystem::temp_directory_path() / "test_audio_clock.wav").string();
+  {
+    std::vector<short> samples(4800);  // 0.1 s
+    SndfileHandle file(path, SFM_WRITE, SF_FORMAT_WAV | SF_FORMAT_PCM_16, 1, 48000);
+    ASSERT_FALSE(file.error()) << file.strError();
+    file.write(samples.data(), samples.size());
+  }
+  auto node = std::make_shared<rclcpp::Node>("message_sink_clock_test");
+  auto publisher = node->create_publisher<audio2_stream_msgs::msg::AudioChunk>("clock_chunks",
+      100);
+  std::vector<builtin_interfaces::msg::Time> stamps;
+  bool eos = false;
+  auto subscription = node->create_subscription<audio2_stream_msgs::msg::AudioChunk>(
+    "clock_chunks", 100, [&](const audio2_stream_msgs::msg::AudioChunk & chunk) {
+      stamps.push_back(chunk.header.chunk_start_time);
+      eos = eos || chunk.header.sequence == chunk.header.SEQUENCE_EOS;
+    });
+
+  // Steady time counts from boot, so it is far from the system time
+  auto clock = std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME);
+  auto source = std::make_unique<SndFileSource>(path);
+  ASSERT_FALSE(source->open().has_value());
+  auto sink = std::make_unique<MessageSink>("clock_chunks", SF_FORMAT_DEFAULT, publisher, "test",
+      audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX, clock);
+  AudioStream stream(std::move(source), std::move(sink), "clock test");
+  ASSERT_FALSE(stream.start().has_value());
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!eos && std::chrono::steady_clock::now() < deadline) {
+    executor.spin_some(std::chrono::milliseconds(10));
+  }
+  stream.shutdown();
+  std::remove(path.c_str());
+  ASSERT_TRUE(eos);
+  ASSERT_GE(stamps.size(), 2u);
+  const double steady_now = clock->now().seconds();
+  for (const auto & stamp : stamps) {
+    const double seconds = rclcpp::Time(stamp, RCL_STEADY_TIME).seconds();
+    EXPECT_LE(seconds, steady_now);
+    EXPECT_GT(seconds, steady_now - 10.0);
+  }
+}
+
+/**
+ * Test that destroying a stream that is still running stops it and waits for its threads,
+ * rather than waiting forever for a source that never ends (a looping file).
+ */
+TEST_F(AudioStreamTest, DestroyingRunningStreamStopsIt)
+{
+  createTestAudioFile(test_audio_file_, 48000, 1);
+  auto node = std::make_shared<rclcpp::Node>("destroy_running_test");
+  auto publisher = node->create_publisher<audio2_stream_msgs::msg::AudioChunk>(
+    "destroy_chunks", 10);
+  auto source = std::make_unique<SndFileSource>(test_audio_file_);
+  source->loop_ = true;
+  auto stream = std::make_unique<AudioStream>(std::move(source),
+      std::make_unique<MessageSink>("destroy_chunks", SF_FORMAT_DEFAULT, publisher, "test"),
+      "destroy test");
+  ASSERT_FALSE(stream->start().has_value());
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  const auto start = std::chrono::steady_clock::now();
+  stream.reset();
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}
+
+/**
  * Test buffer vector creation for format conversion.
  */
 TEST_F(AudioStreamTest, ConvertBufferCreation)
