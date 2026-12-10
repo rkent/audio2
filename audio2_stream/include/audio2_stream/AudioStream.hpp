@@ -1,5 +1,32 @@
-#ifndef AUDIO2_STREAM_AUDIOSTREAM_HPP
-#define AUDIO2_STREAM_AUDIOSTREAM_HPP
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef AUDIO2_STREAM__AUDIOSTREAM_HPP_
+#define AUDIO2_STREAM__AUDIOSTREAM_HPP_
+
+#include <atomic>
+#include <chrono>
+#include <optional>
+#include <thread>
+#include <utility>
+#include <vector>
+#include <string>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <random>
+#include <set>
 
 #include "audio2_stream/config.hpp"
 #include "audio2_stream/visibility_control.hpp"
@@ -11,17 +38,6 @@
 #include "audio2_stream/EchoCanceller.hpp"
 #include "audio2_stream/EchoReference.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
-#include <atomic>
-#include <chrono>
-#include <optional>
-#include <thread>
-#include <vector>
-#include <string>
-#include <cstdint>
-#include <cstring>
-#include <random>
-#include <set>
-
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "audio2_stream_msgs/msg/stream_header.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -121,7 +137,7 @@ public:
   std::atomic<bool> shutdown_flag_;
   std::atomic<bool> data_available_;
   std::atomic<bool> shutdown_complete_{false};
-    // TODO: consider making this a unique pointer to reduce copies
+    // TODO(rkent): consider making this a unique pointer to reduce copies
   boost::lockfree::spsc_queue<std::vector<uint8_t>> queue_;
   std::unique_ptr<AudioTerminal> sink_;
   std::unique_ptr<AudioTerminal> source_;
@@ -235,7 +251,7 @@ public:
 class AUDIO2_STREAM_PUBLIC SndFileSource : public AudioTerminal
 {
 public:
-  SndFileSource(const std::string & file_path)
+  explicit SndFileSource(const std::string & file_path)
   : AudioTerminal(), file_path_(file_path) {}
   ~SndFileSource() override = default;
   std::optional<std::string> open();
@@ -427,7 +443,7 @@ protected:
 class AUDIO2_STREAM_PUBLIC MessageSource : public AudioTerminal
 {
 public:
-  MessageSource(std::string topic)
+  explicit MessageSource(std::string topic)
   :AudioTerminal(), topic_(std::move(topic))
   {
   }
@@ -461,4 +477,4 @@ protected:
   std::shared_ptr<audio2_stream::TtsEngineSlot> slot_;
 };
 
-#endif // AUDIO2_STREAM_AUDIOSTREAM_HPP
+#endif  // AUDIO2_STREAM__AUDIOSTREAM_HPP_

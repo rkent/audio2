@@ -1,5 +1,19 @@
-#ifndef AUDIO2_STREAM_STREAM_POLICY_HPP
-#define AUDIO2_STREAM_STREAM_POLICY_HPP
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef AUDIO2_STREAM__STREAM_POLICY_HPP_
+#define AUDIO2_STREAM__STREAM_POLICY_HPP_
 
 // Decisions for StreamHeader.handle: how a new stream is treated relative to existing streams.
 
@@ -60,4 +74,4 @@ inline void update_mutes(const std::vector<AudioStream *> & streams_in_start_ord
   }
 }
 
-#endif  // AUDIO2_STREAM_STREAM_POLICY_HPP
+#endif  // AUDIO2_STREAM__STREAM_POLICY_HPP_

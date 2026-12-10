@@ -1,5 +1,19 @@
-#ifndef AUDIO2_STREAM_AMENT_INDEX_HPP
-#define AUDIO2_STREAM_AMENT_INDEX_HPP
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef AUDIO2_STREAM__AMENT_INDEX_HPP_
+#define AUDIO2_STREAM__AMENT_INDEX_HPP_
 
 // The ament resource index, the same on every distribution. ament_index_cpp 1.8 (Jazzy) added
 // functions that use std::filesystem::path; 1.14 (Rolling, 2026) removed the older ones, which
@@ -83,4 +97,4 @@ inline std::map<std::string, std::filesystem::path> get_resources(const std::str
 
 }  // namespace audio2_stream::ament_index
 
-#endif  // AUDIO2_STREAM_AMENT_INDEX_HPP
+#endif  // AUDIO2_STREAM__AMENT_INDEX_HPP_

@@ -1,16 +1,29 @@
-#include <cstring>
+// Copyright (c) 2025 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 #include "alsaops.hpp"
-#include "audio2_stream/logging.hpp"
-#include "rclcpp/rclcpp.hpp"
 
+#include <cstring>
 #include <atomic>
-#include "format.hpp"
 #include <string>
 #include <optional>
-#include <cstring>
 #include <cstdio>
 #include <cstdarg>
+
+#include "audio2_stream/logging.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "format.hpp"
 
 namespace
 {
@@ -52,7 +65,8 @@ int alsa_write_frames(
     switch (retval) {
       case 0:
         if (snd_pcm_state(alsa_dev) == SND_PCM_STATE_PREPARED) {
-                  // I don't understand why we get here, but for some reason the card refuses to start
+                  // I don't understand why we get here, but for some reason the card refuses
+                  // to start
                   // unless we explicitly start it.
           snd_pcm_start (alsa_dev);
         } else {
@@ -138,7 +152,7 @@ int alsa_write(
   if ((err = func(__VA_ARGS__)) < 0) { \
     error_str = audio2_stream::format("alsa_open error: {} ({})", estr, snd_strerror (err)); \
     continue; \
-  };
+  }
 
 std::optional<std::string>
 alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
@@ -187,7 +201,7 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
       &hw_vals.buffer_size);
     ECALL(snd_pcm_hw_params, "cannot install hw params", alsa_dev, hw_params);
 
-        // TODO: set sw_vals based on actual buffer size and period size.
+        // TODO(rkent): set sw_vals based on actual buffer size and period size.
     snd_pcm_sw_params_alloca(&sw_params);
     ECALL(snd_pcm_sw_params_current, "snd_pcm_sw_params_current", alsa_dev, sw_params);
     ECALL(snd_pcm_sw_params_set_start_threshold, "cannot set start threshold", alsa_dev, sw_params,

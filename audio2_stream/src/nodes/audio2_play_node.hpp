@@ -1,17 +1,33 @@
+// Copyright (c) 2025 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 // The audio2_play_node node, shared by the audio2_play_node and audio2_node executables
-#ifndef AUDIO2_STREAM__NODES__AUDIO2_PLAY_NODE_HPP_
-#define AUDIO2_STREAM__NODES__AUDIO2_PLAY_NODE_HPP_
+#ifndef NODES__AUDIO2_PLAY_NODE_HPP_
+#define NODES__AUDIO2_PLAY_NODE_HPP_
+
+#include <sndfile.h>
 
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <sndfile.h>
 #include <string>
 #include <vector>
 #include <thread>
 #include <atomic>
 #include <fstream>
 #include <memory>
+#include <utility>
 #include <functional>
 #include <array>
 #include <deque>
@@ -24,7 +40,6 @@
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/stream_policy.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
-
 #include "audio2_stream/IAudioDeviceProxy.hpp"
 #include "audio2_stream/EchoReference.hpp"
 #include "audio2_stream_msgs/msg/play_file.hpp"
@@ -133,7 +148,7 @@ public:
             "audio_stream_chunks"
     );
 
-        // TODO: Figure out best QOS settings for audio chunk subscription
+        // TODO(rkent): Figure out best QOS settings for audio chunk subscription
     chunk_subscriber_ = this->create_subscription<audio2_stream_msgs::msg::AudioChunk>(
             "audio_stream_chunks", AUDIO_CHUNK_QOS,
             std::bind(&Audio2PlayNode::audio_chunk_callback, this, std::placeholders::_1));
@@ -661,4 +676,4 @@ private:
   rclcpp::OnShutdownCallbackHandle shutdown_callback_;
 };
 
-#endif  // AUDIO2_STREAM__NODES__AUDIO2_PLAY_NODE_HPP_
+#endif  // NODES__AUDIO2_PLAY_NODE_HPP_

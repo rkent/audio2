@@ -1,17 +1,33 @@
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 // The audio2_capture_node node, shared by the audio2_capture_node and audio2_node executables
-#ifndef AUDIO2_STREAM__NODES__AUDIO2_CAPTURE_NODE_HPP_
-#define AUDIO2_STREAM__NODES__AUDIO2_CAPTURE_NODE_HPP_
+#ifndef NODES__AUDIO2_CAPTURE_NODE_HPP_
+#define NODES__AUDIO2_CAPTURE_NODE_HPP_
+
+#include <sndfile.h>
 
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <sndfile.h>
 #include <string>
 #include <vector>
 #include <thread>
 #include <atomic>
 #include <fstream>
 #include <memory>
+#include <utility>
 #include <functional>
 #include <chrono>
 #include <mutex>
@@ -23,7 +39,6 @@
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/EchoReference.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
-
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
@@ -470,4 +485,4 @@ private:
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
 };
 
-#endif  // AUDIO2_STREAM__NODES__AUDIO2_CAPTURE_NODE_HPP_
+#endif  // NODES__AUDIO2_CAPTURE_NODE_HPP_

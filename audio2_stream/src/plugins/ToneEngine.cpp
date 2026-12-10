@@ -1,3 +1,17 @@
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 // A text-to-speech engine that plays a beep for each word of the text in place of speech. It
 // is installed as provider "tone", for testing the engine plugin mechanism and audio output
 // without a speech engine, and as an example of an engine plugin.

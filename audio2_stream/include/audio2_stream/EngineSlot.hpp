@@ -1,9 +1,25 @@
-#ifndef AUDIO2_STREAM_ENGINESLOT_HPP
-#define AUDIO2_STREAM_ENGINESLOT_HPP
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef AUDIO2_STREAM__ENGINESLOT_HPP_
+#define AUDIO2_STREAM__ENGINESLOT_HPP_
 
 // Machinery shared by the registries of text-to-speech and speech-to-text engines: one slot per
 // engine, which initializes it on first use, retries a failed initialization, and serializes
 // use of an engine that is not thread-safe; and helpers for provider names and plugins.
+
+#include <version>
 
 #include <algorithm>
 #include <atomic>
@@ -17,7 +33,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <version>
 
 #include "rclcpp/rclcpp.hpp"
 
@@ -307,4 +322,4 @@ inline std::string choose_default_provider(
 
 }  // namespace audio2_stream
 
-#endif  // AUDIO2_STREAM_ENGINESLOT_HPP
+#endif  // AUDIO2_STREAM__ENGINESLOT_HPP_

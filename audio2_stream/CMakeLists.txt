@@ -237,13 +237,6 @@ target_include_directories(${PROJECT_NAME} SYSTEM PUBLIC ${SNDFILE_INCLUDE_DIRS}
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
-  # the following line skips the linter which checks for copyrights
-  # comment the line when a copyright and license is added to all source files
-  set(ament_cmake_copyright_FOUND TRUE)
-  # the following line skips cpplint (only works in a git repo)
-  # comment the line when this package is in a git repo and when
-  # a copyright and license is added to all source files
-  set(ament_cmake_cpplint_FOUND TRUE)
   # The code is formatted for the uncrustify of newer distros; Humble's older one formats some
   # constructs the other way, so skip the check there
   if("$ENV{ROS_DISTRO}" STREQUAL "humble")
@@ -255,7 +248,14 @@ if(BUILD_TESTING)
   set(ament_cmake_cppcheck_ADDITIONAL_EXCLUDE "*/inja/inja.hpp")
   # clang-tidy runs only on Linux, with the settings below rather than its lint hook's defaults
   list(APPEND AMENT_LINT_AUTO_EXCLUDE ament_cmake_clang_tidy)
+  # cpplint runs below, with a filter, rather than with its lint hook's defaults
+  list(APPEND AMENT_LINT_AUTO_EXCLUDE ament_cmake_cpplint)
   ament_lint_auto_find_test_dependencies()
+
+  # cpplint, except runtime/int: the C types short and long are those of the APIs used
+  # (libsndfile's sf_read_short, ALSA's and curl's long, the backends' delay_frames())
+  find_package(ament_cmake_cpplint REQUIRED)
+  ament_cpplint(FILTERS "-runtime/int" EXCLUDE "include/inja/inja.hpp")
 
   # clang-tidy, with the checks in the repository's .clang-tidy. ament_clang_tidy checks the
   # sources in the compilation database except those in test/, and the headers of include/ and

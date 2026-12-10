@@ -1,5 +1,19 @@
-#ifndef AUDIO2_STREAM_CONFIG_HPP
-#define AUDIO2_STREAM_CONFIG_HPP
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef AUDIO2_STREAM__CONFIG_HPP_
+#define AUDIO2_STREAM__CONFIG_HPP_
 
 #include "audio2_stream/sample_format.hpp"
 #include <sndfile.hh>
@@ -31,9 +45,7 @@ const int STREAM_QUEUE_FRAMES = 480;
 const int DEVICE_PERIOD_SIZE = 1024;
 const int DEVICE_BUFFER_PERIODS = 4;
 const long unsigned int DEVICE_BUFFER_SIZE = DEVICE_PERIOD_SIZE * DEVICE_BUFFER_PERIODS;
-//#define DEFAULT_DEVICE_NAME "plughw:CARD=sofhdadsp,DEV=0"
-//#define DEFAULT_DEVICE_NAME "speaker_plug"
-// TODO: this is locking out pipewire, and vice versa when pipewire is active.
+// TODO(rkent): this is locking out pipewire, and vice versa when pipewire is active.
 //   The issue is that in Docker, I am not connecting to pipewire, but
 //   to a dmixer device. Apparently I can't do that.
 // "default" selects the system default device (ALSA) or default endpoint (WASAPI)
@@ -61,4 +73,4 @@ const int SF_FORMAT_DEFAULT = (SF_FORMAT_WAV | SF_FORMAT_FLOAT);
 // QOS settings for audio chunk message publishers and subscribers
 const int AUDIO_CHUNK_QOS = 100;
 
-#endif // AUDIO2_STREAM_CONFIG_HPP
+#endif  // AUDIO2_STREAM__CONFIG_HPP_

@@ -1,26 +1,40 @@
+// Copyright (c) 2025 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 #include "audio2_stream/buffer_file.hpp"
 
 #include <algorithm>
 #include <limits>
-#include <sndfile.hh>
 #include <cstring>
 #include <ios>
 #include <fstream>
 #include <cstdio>
 
+#include <sndfile.hh>
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/logging.hpp"
 
 // Virtual I/O callbacks
 static sf_count_t vio_get_filelen(void *user_data)
 {
-  VIO_DATA *vio = (VIO_DATA *)user_data;
+  VIO_DATA *vio = static_cast<VIO_DATA *>(user_data);
   return vio->length;
 }
 
 static sf_count_t vio_seek(sf_count_t offset, int whence, void *user_data)
 {
-  VIO_DATA *vio = (VIO_DATA *)user_data;
+  VIO_DATA *vio = static_cast<VIO_DATA *>(user_data);
   switch (whence) {
     case SEEK_SET:
       vio->offset = offset;
@@ -41,7 +55,7 @@ static sf_count_t vio_seek(sf_count_t offset, int whence, void *user_data)
 
 static sf_count_t vio_read(void *ptr, sf_count_t count, void *user_data)
 {
-  VIO_DATA *vio = (VIO_DATA *)user_data;
+  VIO_DATA *vio = static_cast<VIO_DATA *>(user_data);
   sf_count_t available = vio->length - vio->offset;
   sf_count_t to_read = (count < available) ? count : available;
   memcpy(ptr, vio->data + vio->offset, to_read);
@@ -51,12 +65,12 @@ static sf_count_t vio_read(void *ptr, sf_count_t count, void *user_data)
 
 static sf_count_t vio_write(const void *ptr, sf_count_t count, void *user_data)
 {
-  VIO_DATA *vio = (VIO_DATA *)user_data;
+  VIO_DATA *vio = static_cast<VIO_DATA *>(user_data);
   sf_count_t available = vio->capacity - vio->offset;
   sf_count_t to_write = (count < available) ? count : available;
 
   if (to_write > 0) {
-    memcpy((void *)(vio->data + vio->offset), ptr, to_write);
+    memcpy(vio->data + vio->offset, ptr, to_write);
     vio->offset += to_write;
         // Update length if we've written past the current end
     if (vio->offset > vio->length) {
@@ -68,7 +82,7 @@ static sf_count_t vio_write(const void *ptr, sf_count_t count, void *user_data)
 
 static sf_count_t vio_tell(void *user_data)
 {
-  VIO_DATA *vio = (VIO_DATA *)user_data;
+  VIO_DATA *vio = static_cast<VIO_DATA *>(user_data);
   return vio->offset;
 }
 
@@ -119,7 +133,7 @@ std::optional<std::string> ropen_vio_from_vector(
   VIO_SOUNDFILE_HANDLE & vio_sndfileh
 )
 {
-    // TODO: Standardize types to avoid monstrosities like this
+    // TODO(rkent): Standardize types to avoid monstrosities like this
   vio_sndfileh.vio_data.data = const_cast<char *>(reinterpret_cast<const char *>(vector.data()));
   vio_sndfileh.vio_data.length = static_cast<sf_count_t>(vector.size());
   vio_sndfileh.vio_data.offset = 0;
@@ -329,8 +343,7 @@ scale_data(
   int readcount, SampleFormat read_format, SampleFormat alsa_format,
   void * r_buffer, void * w_buffer, float scale)
 {
-    // TODO: return r_buffer directly if same data type
-    // printf("Scaling data: readcount=%d, read_format=%x, alsa_format=%x, scale=%f\n", readcount, read_format, alsa_format, scale) ;
+    // TODO(rkent): return r_buffer directly if same data type
   for (int i = 0; i < readcount; ++i) {
     if (read_format == SampleFormat::S32) {
       if (alsa_format == SampleFormat::S32) {
@@ -434,7 +447,7 @@ std::optional<std::string> create_convert_vectors(
     "w_sample_size=%d, r_buffer_size=%d, w_buffer_size=%d",
     sfg_format_to_string(r_format), sfg_format_to_string(w_format), samples, r_sample_size,
     w_sample_size, r_buffer_size, w_buffer_size);
-  // TODO: I think this should be reserve, not resize
+  // TODO(rkent): I think this should be reserve, not resize
   r_buffer.resize(r_buffer_size);
   w_buffer.resize(w_buffer_size);
   return std::nullopt;
@@ -480,8 +493,6 @@ int convert_types(
             out_short[i] = in_short[i];
             break;
           case SFG_INT:
-                    //if (!(i%100))
-                    //    printf("i = %d\n", i);
             out_int[i] = static_cast<int>(in_short[i]) << 16;
             break;
           case SFG_FLOAT:

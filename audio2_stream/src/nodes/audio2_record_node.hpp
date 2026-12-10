@@ -1,10 +1,25 @@
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 // The audio2_record_node node: records audio streamed as AudioChunk messages to sound files
-#ifndef AUDIO2_STREAM__NODES__AUDIO2_RECORD_NODE_HPP_
-#define AUDIO2_STREAM__NODES__AUDIO2_RECORD_NODE_HPP_
+#ifndef NODES__AUDIO2_RECORD_NODE_HPP_
+#define NODES__AUDIO2_RECORD_NODE_HPP_
 
 #include <chrono>
 #include <map>
 #include <memory>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -43,7 +58,8 @@ public:
     param_desc.description = "File name pattern for recordings";
     param_desc.additional_constraints =
       "Placeholders {time}, {description}, {uuid}, {n}. Ends in .wav, .flac, .ogg, .opus or "
-      ".mp3, which chooses the format. Directories are created; a leading ~/ is the home directory.";
+      ".mp3, which chooses the format. Directories are created; a leading ~/ is the home "
+      "directory.";
     param_desc.read_only = true;
     this->declare_parameter<std::string>("file_pattern",
       "audio2_recordings/{time}_{description}.wav", param_desc);
@@ -211,4 +227,4 @@ private:
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
 };
 
-#endif  // AUDIO2_STREAM__NODES__AUDIO2_RECORD_NODE_HPP_
+#endif  // NODES__AUDIO2_RECORD_NODE_HPP_

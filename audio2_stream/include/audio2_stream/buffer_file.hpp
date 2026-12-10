@@ -1,9 +1,20 @@
-#ifndef SNDPLAY_BUFFER_FILE_HPP
-#define SNDPLAY_BUFFER_FILE_HPP
+// Copyright (c) 2025 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
-#include "audio2_stream/config.hpp"
-#include "audio2_stream/visibility_control.hpp"
-#include <sndfile.hh>
+#ifndef AUDIO2_STREAM__BUFFER_FILE_HPP_
+#define AUDIO2_STREAM__BUFFER_FILE_HPP_
+
 #include <chrono>
 #include <thread>
 #include <cstring>
@@ -12,6 +23,10 @@
 #include <atomic>
 #include <optional>
 #include <string>
+
+#include <sndfile.hh>
+#include "audio2_stream/config.hpp"
+#include "audio2_stream/visibility_control.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 
 // MP3, added in libsndfile 1.1.0. These are its values, so this builds against older
@@ -177,4 +192,4 @@ wopen_vio_to_vector(
   int sample_rate,
   int frames);
 
-#endif // SNDPLAY_BUFFER_FILE_HPP
+#endif  // AUDIO2_STREAM__BUFFER_FILE_HPP_

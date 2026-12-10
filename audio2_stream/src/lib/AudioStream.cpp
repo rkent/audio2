@@ -1,11 +1,26 @@
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 #include <algorithm>
 #include <cmath>
-#include <sndfile.hh>
 #include <cstring>
 #include <ios>
 #include <iterator>
 #include <fstream>
 #include <cstdio>
+
+#include <sndfile.hh>
 #include "format.hpp"
 #include <audio2_stream/IAudioDeviceProxy.hpp>
 #include <audio2_stream/AudioStream.hpp>
@@ -456,7 +471,7 @@ void DeviceSource::run(AudioStream * audio_stream)
     }
     if (audio_stream->queue_.write_available() == 0) {
             // Queue is full, wait briefly
-            // TODO: How to handle this?
+            // TODO(rkent): How to handle this?
       RCLCPP_DEBUG(alog::frames(), "DeviceSource waiting for space in the audio queue");
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
@@ -653,8 +668,7 @@ std::optional<std::string> SndFileSource::open()
   config_ranges_->samplerate_values = {sf_samplerate};
   config_ranges_->channel_values = {sf_channels};
   are_parms_bound_ = true;
-      // TODO: no need to limit the format here.
-  //config_ranges_->format_values = {sfg_format_from_sndfile_format(sndfile_format)};
+      // TODO(rkent): no need to limit the format here.
   RCLCPP_DEBUG(alog::stream(), "Opened file %s: channels=%d, samplerate=%d, format=0x%X",
     file_path_.c_str(), sf_channels, sf_samplerate, sndfile_format);
 
@@ -701,7 +715,7 @@ void MessageSink::run(AudioStream * audio_stream)
   std::vector<uint8_t> audio_data;    // to hold popped audio data
 
     // snd_file_write is used to hold the serialized audio chunk including header
-    // TODO: determine appropriate buffer size
+    // TODO(rkent): determine appropriate buffer size
   std::vector<unsigned char> snd_file_write;
   auto bytes_per_chunk = audio_stream->queue_frames_ * audio_stream->channels_ *
     sample_size_from_sfg_format(SFG_RW_FORMAT);
@@ -860,11 +874,12 @@ void MessageSource::callback(
 
         // Try to push to the queue without blocking.
         // If the queue is full, drop this chunk to avoid blocking the ROS2 executor.
-        // Blocking here would prevent other callbacks from running and cause message delivery delays.
+        // Blocking here would prevent other callbacks from running and cause message delivery
+        // delays.
     if (!audio_stream->queue_.push(w_buffer)) {
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
         "Audio queue is full, dropping audio chunk of <%s>", audio_stream->description_.c_str());
-            // TODO: move this to another thread to avoid blocking the callback?
+            // TODO(rkent): move this to another thread to avoid blocking the callback?
             // Still notify in case the consumer is waiting
       audio_stream->data_available_.store(true);
       audio_stream->data_available_.notify_one();
@@ -1046,7 +1061,7 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
     if (!queue_.push(w_buffer)) {
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
         "Audio queue is full, dropping audio chunk of <%s>", description_.c_str());
-            // TODO: move this to another thread to avoid blocking the callback?
+            // TODO(rkent): move this to another thread to avoid blocking the callback?
             // Still notify in case the consumer is waiting
       data_available_.store(true);
       data_available_.notify_one();
@@ -1058,7 +1073,6 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
     data_available_.notify_one();
     next_time += duration;
     std::this_thread::sleep_until(next_time);
-
   }
 }
 
