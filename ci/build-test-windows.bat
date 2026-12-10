@@ -1,16 +1,20 @@
 @echo off
 rem Build and test audio2 on Windows, as the CI workflow does, in the environment wini3 uses
-rem (its dev_env.bat): a pixi environment from ci\, Visual Studio's x64 tools, and a ROS 2
-rem binary release. Run it from the colcon workspace (the directory that holds src\):
-rem   src\audio2\ci\build-test-windows.bat windows-modern C:\ros2\ros2-windows
-rem Fails if the build or any test fails.
+rem (its dev_env.bat): a pixi environment, Visual Studio's x64 tools, and a ROS 2 binary
+rem release. Run it from the colcon workspace (the directory that holds src\), giving the pixi
+rem project directory, the ROS 2 directory and, if not Visual Studio's, the CMake generator:
+rem   src\audio2\ci\build-test-windows.bat C:\pixi_ws C:\pixi_ws\ros2-windows
+rem   src\audio2\ci\build-test-windows.bat C:\pixi_ws C:\pixi_ws\ros2-windows Ninja
+rem The ROS 2 release's Python tools, such as the ament linters, start Python from
+rem C:\pixi_ws\.pixi\envs\default, so the pixi project must be C:\pixi_ws, as the ROS 2 install
+rem instructions have it. Fails if the build or any test fails.
 setlocal
-set "CI_DIR=%~dp0"
-set "ENVIRONMENT=%~1"
+set "PIXI_DIR=%~1"
 set "ROS2_DIR=%~2"
-if "%ROS2_DIR%"=="" (echo Give the environment and the ROS 2 directory & exit /b 2)
+set "GENERATOR=%~3"
+if "%ROS2_DIR%"=="" (echo Give the pixi project directory and the ROS 2 directory & exit /b 2)
 
-pixi shell-hook --manifest-path "%CI_DIR%%ENVIRONMENT%\pixi.toml" -s cmd > "%TEMP%\pixi_hook.bat" || exit /b 1
+pixi shell-hook --manifest-path "%PIXI_DIR%\pixi.toml" -s cmd > "%TEMP%\pixi_hook.bat" || exit /b 1
 call "%TEMP%\pixi_hook.bat"
 del "%TEMP%\pixi_hook.bat"
 
@@ -20,7 +24,12 @@ if "%VS_DIR%"=="" (echo No Visual Studio with the x64 C++ tools & exit /b 1)
 call "%VS_DIR%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
 call "%ROS2_DIR%\setup.bat" || exit /b 1
 
-colcon build || exit /b 1
+rem A single-configuration generator such as Ninja builds Release, as colcon does with Visual Studio
+if "%GENERATOR%"=="" (
+  colcon build || exit /b 1
+) else (
+  colcon build --cmake-args -G "%GENERATOR%" -DCMAKE_BUILD_TYPE=Release || exit /b 1
+)
 colcon test || exit /b 1
 rem Lists the failures, and exits non-zero if there are any
 colcon test-result --verbose || exit /b 1

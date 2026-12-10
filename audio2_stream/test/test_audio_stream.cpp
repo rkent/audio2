@@ -316,6 +316,23 @@ TEST_F(AudioStreamTest, SndFileSourceOpenFailure)
 }
 
 /**
+ * Wait until done() is true, checking every 10 ms, for at most timeout. Tests wait this way,
+ * not for a set time, so that they pass on slow or busy machines. True if done() became true.
+ */
+template<typename Done>
+static bool wait_for(Done done, std::chrono::milliseconds timeout = std::chrono::seconds(10))
+{
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (!done()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return true;
+}
+
+/**
  * Test SndFileSource reads and pushes data to queue.
  */
 TEST_F(AudioStreamTest, SndFileSourceRead)
@@ -334,11 +351,8 @@ TEST_F(AudioStreamTest, SndFileSourceRead)
 
     stream->start();
 
-    // Wait for some data to be read
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-    // Should have pushed data to queue
-    EXPECT_GT(stream->queued_chunks(), 0u);
+    // Should push data to the queue. Waits for it, as a busy machine may start the source late.
+    EXPECT_TRUE(wait_for([&] {return stream->queued_chunks() > 0;}));
 
     stream->shutdown();
 }
@@ -499,8 +513,10 @@ static void check_loop(const std::string & path)
   ASSERT_FALSE(source->open().has_value());
   AudioStream stream(std::move(source), nullptr, "loop_test", 300);
   ASSERT_FALSE(stream.start().has_value());
-  // Past two seams (the files play for 250 ms), but fewer chunks than the queue holds
-  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  // Past two seams (the files play for 250 ms), but fewer chunks than the queue holds. Waits
+  // for the chunks rather than a set time, as a busy machine may start the source late.
+  const size_t enough_chunks = static_cast<size_t>(2 * frames - fade) / 300 + 1;
+  EXPECT_TRUE(wait_for([&] {return stream.queued_chunks() >= enough_chunks;}));
   stream.shutdown();
 
   // With no sink, chunks are float

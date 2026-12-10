@@ -1,5 +1,7 @@
 # Builds and tests audio2 on a Windows runner, as wini3 does: a ROS 2 binary release, a pixi
-# environment from ci/ for its dependencies, and Visual Studio's x64 tools.
+# environment from ci/ for its dependencies, and Visual Studio's x64 tools. Both go in
+# C:\pixi_ws, as the ROS 2 install instructions have them: the release's Python tools start
+# Python from C:\pixi_ws\.pixi\envs\default.
 # Called by macos-windows.yml.
 name: Build on Windows
 
@@ -24,6 +26,10 @@ on:
         description: URL of the ROS 2 Windows release zip
         type: string
         required: true
+      cmake-generator:
+        description: The CMake generator, if not the one for the runner's Visual Studio
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -45,21 +51,24 @@ jobs:
         shell: pwsh
         env:
           ROS2_ZIP: ${{ inputs.ros2-zip }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
+          New-Item -ItemType Directory C:\pixi_ws > $null
+          Copy-Item "ws\src\audio2\ci\$env:ENVIRONMENT\pixi.*" C:\pixi_ws
           curl.exe -fsSL -o "$env:RUNNER_TEMP\ros2.zip" "$env:ROS2_ZIP"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          7z x "$env:RUNNER_TEMP\ros2.zip" -oC:\ros2 -y > $null
+          7z x "$env:RUNNER_TEMP\ros2.zip" -oC:\pixi_ws -y > $null
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Remove-Item "$env:RUNNER_TEMP\ros2.zip"
           # The zip holds one folder, ros2-windows in the releases so far
-          $dir = (Get-ChildItem C:\ros2 -Directory | Select-Object -First 1).FullName
+          $dir = (Get-ChildItem C:\pixi_ws -Directory | Select-Object -First 1).FullName
           if (-not (Test-Path "$dir\setup.bat")) { Write-Error "No setup.bat in $dir"; exit 1 }
           "ROS2_DIR=$dir" >> $env:GITHUB_ENV
 
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           pixi-version: ${{ inputs.pixi-version }}
-          manifest-path: ws/src/audio2/ci/${{ inputs.environment }}/pixi.toml
+          manifest-path: C:\pixi_ws\pixi.toml
           frozen: ${{ inputs.frozen }}
           locked: false
           cache: ${{ inputs.frozen }}
@@ -69,8 +78,8 @@ jobs:
         working-directory: ws
         shell: cmd
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-        run: call src\audio2\ci\build-test-windows.bat %ENVIRONMENT% "%ROS2_DIR%"
+          GENERATOR: ${{ inputs.cmake-generator }}
+        run: call src\audio2\ci\build-test-windows.bat C:\pixi_ws "%ROS2_DIR%" "%GENERATOR%"
 
       - name: Upload logs and test results
         if: always()

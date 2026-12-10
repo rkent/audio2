@@ -7,7 +7,10 @@ set -euo pipefail
 
 CI_DIR="$(cd "$(dirname "$0")" && pwd)"
 ENVIRONMENT="${1:?give the environment, a directory in ci/, such as macos-modern}"
+# Conda's activation scripts read variables that may be unset, such as AR, so -u is off for them
+set +u
 eval "$(pixi shell-hook --manifest-path "$CI_DIR/$ENVIRONMENT/pixi.toml")"
+set -u
 
 # ament_cmake_gtest compiles gtest_vendor's sources, but conda's clang searches the environment's
 # include/ first, where the conda-forge gtest that RoboStack is built against has its headers, and
