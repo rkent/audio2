@@ -262,11 +262,19 @@ public:
   std::optional<std::string> open(AudioDirection direction, AudioStream * audio_stream);
 
   std::string device_name_;
+  // The device's sample format, once open() has opened it. The stream's audio is always float;
+  // a device that cannot take float gets its audio converted to this format.
   SampleFormat sample_format_;
   std::unique_ptr<IAudioDeviceProxy> proxy_;
   bool are_parms_fixed_;
 
   void close();
+
+protected:
+  // sample_format_ as a format to convert the stream's float audio to and from; set by open()
+  SfgRwFormat device_rw_format_ = SFG_FLOAT;
+  // Audio in the device's format, when it is not float
+  std::vector<uint8_t> device_buffer_;
 };
 
 class AUDIO2_STREAM_PUBLIC DeviceSink : public DeviceTerminal
@@ -289,12 +297,14 @@ private:
   // End the stream's sound with a fade instead of a step to silence. If stopped, the next
   // queued chunk is faded out; otherwise, or if none is queued, the last frame written is.
   void fade_out(AudioStream * audio_stream, bool stopped);
+  // Write samples samples of float audio to the device, converted to its format. Returns the
+  // number of samples written, or a negative error code.
+  int write_float(const float * data, int samples, int channels);
   // Add samples samples just written to the device to the echo reference, if there is one
-  void tap_echo_reference(AudioStream * audio_stream, const void * data, int samples);
+  void tap_echo_reference(AudioStream * audio_stream, const float * data, int samples);
   // The last frame written to the device, for fade_out(); empty until a frame is written
   std::vector<float> last_frame_;
   std::unique_ptr<audio2_stream::EchoReferenceTap> echo_tap_;
-  bool echo_format_warned_ = false;
 };
 
 class AUDIO2_STREAM_PUBLIC DeviceSource : public DeviceTerminal

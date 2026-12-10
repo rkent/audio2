@@ -13,6 +13,9 @@
 #include <fstream>
 #include <memory>
 #include <functional>
+#include <chrono>
+#include <mutex>
+#include <optional>
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
@@ -22,10 +25,15 @@
 #include "boost/lockfree/spsc_queue.hpp"
 
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
+#include "std_srvs/srv/trigger.hpp"
 
 class Audio2CaptureNode : public rclcpp::Node {
 public:
   static inline const rclcpp::Logger rcl_logger = rclcpp::get_logger("audio2_capture");
+  using Clock = std::chrono::steady_clock;
+  // Capture that could not start, or that stopped by itself (such as when its device was
+  // unplugged), is tried again this often until it starts or ~/stop_capture is called
+  static constexpr std::chrono::seconds RETRY_INTERVAL{2};
 
   // with_echo_reference: make an echo reference (see echo_reference()) for a play node in the
   // same process, and cancel the echo of what it plays from the captured audio
@@ -81,7 +89,8 @@ public:
     this->declare_parameter<int>("handle", 0, param_desc);
 
     param_desc.description = "Auto-start capturing on node initialization";
-    param_desc.additional_constraints = "Boolean value (true/false).";
+    param_desc.additional_constraints =
+      "Boolean value (true/false). If false, call the ~/start_capture service to start.";
     param_desc.read_only = false;
     this->declare_parameter<bool>("auto_start", true, param_desc);
 
@@ -143,14 +152,27 @@ public:
         this->stop_streams_callback();
             });
 
-        // Timer to check and clean up finished streams
+        // Timer to check and clean up finished streams, and to retry capture
     timer_ = this->create_wall_timer(
             std::chrono::milliseconds(20),
             std::bind(&Audio2CaptureNode::check_streams_callback, this));
 
+    start_service_ = create_service<std_srvs::srv::Trigger>("~/start_capture",
+        [this](const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+        std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
+          start_capture_callback(*response);
+        });
+    stop_service_ = create_service<std_srvs::srv::Trigger>("~/stop_capture",
+        [this](const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+        std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
+          stop_capture_callback(*response);
+        });
+
         // Auto-start if configured
     if (get_parameter("auto_start").as_bool()) {
-      start_capture();
+      std::lock_guard<std::mutex> lock(streams_mutex_);
+      capture_wanted_ = true;
+      try_start_capture();
     }
 
     RCLCPP_INFO(rcl_logger, "Audio2CaptureNode initialized.");
@@ -169,29 +191,125 @@ public:
     return echo_reference_;
   }
 
+  // Whether the node is capturing
+  bool capturing()
+  {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    return capture_stream_ != nullptr;
+  }
+
   void check_streams_callback()
   {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    // Capture that ended without being stopped: its device failed
+    if (capture_stream_ && capture_stream_->source_done_.load() &&
+      !capture_stream_->shutdown_flag_.load())
+    {
+      RCLCPP_ERROR(rcl_logger, "Audio capture from %s stopped unexpectedly; trying to start it "
+        "again every %lld s", capture_device().c_str(),
+        static_cast<long long>(RETRY_INTERVAL.count()));
+      stop_streams();
+      retry_at_ = Clock::now() + RETRY_INTERVAL;
+      ++failures_;
+    }
     std::erase_if(audio_streams_, [](const std::unique_ptr<AudioStream> & stream) {
         return stream->shutdown_complete_.load();
         });
+    if (capture_wanted_ && !capture_stream_ && Clock::now() >= retry_at_) {
+      try_start_capture();
+    }
   }
 
+  // At shutdown: stop capturing, and do not start again
   void stop_streams_callback()
+  {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    capture_wanted_ = false;
+    stop_streams();
+  }
+
+  void start_capture_callback(std_srvs::srv::Trigger::Response & response)
+  {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    capture_wanted_ = true;
+    if (capture_stream_) {
+      response.success = true;
+      response.message = "Already capturing";
+      return;
+    }
+    failures_ = 0;
+    if (auto error = try_start_capture()) {
+      response.success = false;
+      response.message = *error + "; trying again every " +
+        std::to_string(RETRY_INTERVAL.count()) + " s until ~/stop_capture is called";
+      return;
+    }
+    response.success = true;
+    response.message = "Capture started";
+  }
+
+  void stop_capture_callback(std_srvs::srv::Trigger::Response & response)
+  {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    const bool was_capturing = capture_stream_ != nullptr;
+    capture_wanted_ = false;
+    stop_streams();
+    RCLCPP_INFO(rcl_logger, "Audio capture stopped by service call");
+    response.success = true;
+    response.message = was_capturing ? "Capture stopped" : "Not capturing";
+  }
+
+private:
+  std::string capture_device()
+  {
+    return get_parameter("device_name").as_string();
+  }
+
+  // Stop and remove all streams. Called with streams_mutex_ held.
+  void stop_streams()
   {
     RCLCPP_DEBUG(rcl_logger, "Stopping %zu audio streams", audio_streams_.size());
     for (auto & stream : audio_streams_) {
       stream->shutdown();
     }
     audio_streams_.clear();
+    copy_publishers_.clear();
+    capture_stream_ = nullptr;
   }
 
-  void start_capture()
+  // Start capture, or schedule another try if it cannot start. The first failure in a row is
+  // logged as an error, later ones only at debug level, so a missing device does not flood the
+  // log. Called with streams_mutex_ held. Returns why capture could not start.
+  std::optional<std::string> try_start_capture()
+  {
+    auto error = start_capture();
+    if (!error) {
+      if (failures_ > 0) {
+        RCLCPP_INFO(rcl_logger, "Audio capture from %s started again",
+          capture_device().c_str());
+      }
+      failures_ = 0;
+      return std::nullopt;
+    }
+    if (failures_ == 0) {
+      RCLCPP_ERROR(rcl_logger, "%s; trying again every %lld s", error->c_str(),
+        static_cast<long long>(RETRY_INTERVAL.count()));
+    } else {
+      RCLCPP_DEBUG(rcl_logger, "%s", error->c_str());
+    }
+    ++failures_;
+    retry_at_ = Clock::now() + RETRY_INTERVAL;
+    return error;
+  }
+
+  // Start capturing. Called with streams_mutex_ held. Returns why capture could not start.
+  std::optional<std::string> start_capture()
   {
     int channels = get_parameter("channels").as_int();
     int samplerate = get_parameter("samplerate").as_int();
     std::string audio_topic = get_parameter("audio_topic").as_string();
 
-    RCLCPP_INFO(rcl_logger, "Starting audio capture: channels=%d, samplerate=%d, topic=%s",
+    RCLCPP_DEBUG(rcl_logger, "Starting audio capture: channels=%d, samplerate=%d, topic=%s",
             channels, samplerate, audio_topic.c_str());
 
         // Create the DeviceSource for capturing audio, using the platform's default backend
@@ -243,9 +361,7 @@ public:
 
     auto open_result = device_source_raw->open(AudioDirection::Capture, audio_stream.get());
     if (open_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "Cannot open audio device for capture: %s",
-        open_result->c_str());
-      return;
+      return "Cannot open audio device for capture: " + *open_result;
     }
 
     // Copies for comparison and diagnosis, if asked for: the microphone before echo
@@ -283,19 +399,20 @@ public:
 
     auto start_result = audio_stream->start();
     if (start_result.has_value()) {
-      RCLCPP_ERROR(rcl_logger, "Cannot start audio stream: %s", start_result->c_str());
       for (auto & stream : copy_streams) {
         stream->shutdown();
       }
-      return;
+      return "Cannot start audio stream: " + *start_result;
     }
     // The capture stream first, so stopping it (which ends the copies) comes first
+    capture_stream_ = audio_stream.get();
     audio_streams_.push_back(std::move(audio_stream));
     for (auto & stream : copy_streams) {
       audio_streams_.push_back(std::move(stream));
     }
 
     RCLCPP_INFO(rcl_logger, "Audio capture started on topic '%s'", audio_topic.c_str());
+    return std::nullopt;
   }
 
   // A started stream that publishes audio queued to it (by DeviceSource::set_raw_output() or
@@ -330,8 +447,20 @@ public:
     return stream;
   }
 
-private:
+  // Guards the streams and the capture state below: the pre-shutdown callback runs in another
+  // thread than the executor's callbacks
+  std::mutex streams_mutex_;
   std::vector<std::unique_ptr<AudioStream>> audio_streams_;
+  // The capture stream, in audio_streams_, or nullptr if not capturing
+  AudioStream * capture_stream_ = nullptr;
+  // Whether capture should run: set by auto_start or ~/start_capture, cleared by ~/stop_capture
+  bool capture_wanted_ = false;
+  // When to try again to start capture
+  Clock::time_point retry_at_{};
+  // Failed starts in a row, or unexpected stops followed by them
+  int failures_ = 0;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr start_service_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr stop_service_;
   std::vector<rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr> copy_publishers_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;

@@ -2,7 +2,7 @@
 
 ## Description
 
-ROS2 node for capturing audio from an audio device (ALSA on Linux, WASAPI on Windows) and publishing it as audio chunks on a ROS2 topic. The node supports configurable audio format, sample rate, and channels. Audio capture can be started automatically on initialization or triggered programmatically.
+ROS2 node for capturing audio from an audio device (ALSA on Linux, WASAPI on Windows) and publishing it as audio chunks on a ROS2 topic. The node supports configurable audio format, sample rate, and channels. Audio capture starts when the node starts (`auto_start`), or when `~/start_capture` is called. If the device cannot be opened, or capture stops by itself (for example, because a USB microphone was unplugged), the node logs an error, publishes the end of the stream, and tries to start capture again every 2 seconds until it succeeds or `~/stop_capture` is called.
 
 ## Publishers
 
@@ -14,6 +14,8 @@ ROS2 node for capturing audio from an audio device (ALSA on Linux, WASAPI on Win
 
 | Service | Service Type | Description |
 |---------|--------------|-------------|
+| `~/start_capture` | `std_srvs/srv/Trigger` | Starts capturing. If the device cannot be opened, replies with `success` false and the reason, and keeps trying every 2 seconds |
+| `~/stop_capture` | `std_srvs/srv/Trigger` | Stops capturing, publishing the end of the stream, and stops any retries |
 | `~/shutdown` | `std_srvs/srv/Empty` | Stops the node, with the same cleanup as Ctrl-C |
 
 A launch file that ends on its own can call `~/shutdown` before its `Shutdown` action: launch stops nodes with SIGINT, which Windows does not support, so there it kills them instead, skipping their cleanup (see `echo_test.launch.py` in the audio2 package).
@@ -28,7 +30,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `samplerate` | integer | `48000` | Sample rate for audio capture (Hz) |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
 | `audio_topic` | string | `"audio_stream_chunks"` (`"captured_audio_chunks"` in `audio2_node`) | Topic name for publishing captured audio chunks |
-| `auto_start` | bool | `true` | Auto-start capturing on node initialization |
+| `auto_start` | bool | `true` | Start capturing when the node starts. If `false`, call `~/start_capture` to start |
 | `handle` | integer | `0` | `StreamHeader.HANDLE_*` value sent in each chunk, telling players how to handle the captured stream relative to other streams (0 = mix, 1 = mute others, 2 = queue, 3 = cancel others, 4 = ignore if others are playing) |
 | `echo_cancel` | bool | `false` (`true` in `audio2_node`) | Cancel the echo of audio played in the same process. Works only in [`audio2_node`](audio2_node.md); the standalone node warns and captures without it |
 | `echo_tail_ms` | integer | `200` | Length of the echo to cancel, in milliseconds. See [audio2_node.md](audio2_node.md#parameters) |
@@ -54,14 +56,17 @@ ros2 run audio2_stream audio2_capture_node --ros-args \
   -p samplerate:=44100 \
   -p audio_topic:="microphone_audio"
 
-# Run without auto-start
+# Run without auto-start, then start and stop capture with its services
 ros2 run audio2_stream audio2_capture_node --ros-args \
   -p auto_start:=false
+ros2 service call /audio2_capture_node/start_capture std_srvs/srv/Trigger
+ros2 service call /audio2_capture_node/stop_capture std_srvs/srv/Trigger
 ```
 
 ## Notes
 
 - On Windows, WASAPI shared mode converts the device's audio to the requested sample rate and channel count. An unknown `device_name` logs the available device names
 - The `sample_format` parameter is a `SampleFormat` value (`sample_format.hpp`), numbered like ALSA's `snd_pcm_format_t` (14 = `SampleFormat::Float`)
+- Audio is captured as float. A device that cannot capture float is opened with 32-bit or 16-bit integer samples instead, which are converted to float
 - Audio chunks are published with a UUID that identifies the audio stream
 - The node automatically cleans up finished audio streams

@@ -84,7 +84,7 @@ ROS parameters:
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `host` | `0.0.0.0` | Address to listen on |
+| `host` | `127.0.0.1` | Address to listen on. The default serves only this computer; `0.0.0.0` serves the network, to anyone who can reach it (there is no authentication) |
 | `port` | `5003` | Port to listen on |
 | `program` | `''` | As the worker's `--program` |
 | `voice` | `''` | As the worker's `--voice` |

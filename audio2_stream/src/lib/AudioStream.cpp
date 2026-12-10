@@ -32,6 +32,24 @@ constexpr int CLIP_WARN_THROTTLE_MS = 5000;
 // bursts (such as while a device hands over audio buffered before capture started)
 constexpr int JUMP_WARN_THROTTLE_MS = 5000;
 
+// The format to convert float audio to and from for a device using format, or SFG_INVALID if
+// there is no conversion for it
+SfgRwFormat sfg_format_from_device(SampleFormat format)
+{
+  switch (format) {
+    case SampleFormat::Float:
+      return SFG_FLOAT;
+    case SampleFormat::Float64:
+      return SFG_DOUBLE;
+    case SampleFormat::S16:
+      return SFG_SHORT;
+    case SampleFormat::S32:
+      return SFG_INT;
+    default:
+      return SFG_INVALID;
+  }
+}
+
 }  // namespace
 
 std::set<int> AudioStream::combine_samplerates()
@@ -169,6 +187,17 @@ std::optional<std::string> DeviceTerminal::open(
   }
     // proxy_->open may change the format if original is not supported.
   sample_format_ = proxy_->get_format();
+  device_rw_format_ = sfg_format_from_device(sample_format_);
+  if (device_rw_format_ == SFG_INVALID) {
+    proxy_->close();
+    return audio2_stream::format("The audio device opened with sample format {}, which audio2 "
+             "cannot convert to or from", static_cast<int>(sample_format_));
+  }
+  if (sample_format_ != SampleFormat::Float) {
+    RCLCPP_INFO(alog::stream(), "Audio device %s does not take float audio; converting <%s> "
+      "to and from its sample format %d", params.device.c_str(),
+      audio_stream->description_.c_str(), static_cast<int>(sample_format_));
+  }
   if (audio_stream->samplerate_ != static_cast<int>(params.samplerate)) {
     char buffer[256];
     snprintf(buffer, sizeof(buffer), "Error: Requested samplerate %u, got %u from audio device.",
@@ -270,21 +299,18 @@ void DeviceSink::run(AudioStream * audio_stream)
       }
       RCLCPP_DEBUG(alog::frames(), "DeviceSink writing %zu bytes, %zu chunks left in queue",
         audio_data.size(), audio_stream->queue_.read_available());
-      int bytes_per_sample = sample_format_bytes(sample_format_);
-      int write_result = proxy_->write(
-                static_cast<int>(audio_data.size() / bytes_per_sample),
-                audio_data.data(),
-                audio_stream->channels_, // channels
-                nullptr  // shutdown flag
-      );
+      // The queue holds float audio (rw_format_)
+      const auto * samples = reinterpret_cast<const float *>(audio_data.data());
+      int write_result = write_float(samples,
+          static_cast<int>(audio_data.size() / sizeof(float)), audio_stream->channels_);
       if (write_result < 0) {
         RCLCPP_ERROR(alog::stream(), "Error writing to audio device: %s",
           proxy_->get_error().c_str());
       } else {
-        tap_echo_reference(audio_stream, audio_data.data(), write_result);
+        tap_echo_reference(audio_stream, samples, write_result);
       }
       const std::size_t frame_bytes = audio_stream->channels_ * sizeof(float);
-      if (sample_format_ == SampleFormat::Float && audio_data.size() >= frame_bytes) {
+      if (audio_data.size() >= frame_bytes) {
         last_frame_.resize(audio_stream->channels_);
         std::memcpy(last_frame_.data(), audio_data.data() + audio_data.size() - frame_bytes,
           frame_bytes);
@@ -295,17 +321,12 @@ void DeviceSink::run(AudioStream * audio_stream)
     fade_out(audio_stream, !done);
   }
     // Push silence to fill the buffer before closing
-  const int bytes_per_sample = sample_format_bytes(sample_format_);
   int silence_frames = DEVICE_BUFFER_SIZE;
-  const int silence_size = silence_frames * audio_stream->channels_ * bytes_per_sample;
-  std::vector<uint8_t> silence_buffer(silence_size, 0);
-  while (silence_frames > 0) {
-    int written = proxy_->write(
-            silence_frames * audio_stream->channels_,
-            silence_buffer.data(),
-            audio_stream->channels_,
-            nullptr  // no shutdown flag so we can finish writing silence
-    );
+  std::vector<float> silence_buffer(
+    static_cast<std::size_t>(silence_frames) * std::max(audio_stream->channels_, 0), 0.0f);
+  while (silence_frames > 0 && audio_stream->channels_ > 0) {
+    int written = write_float(silence_buffer.data(), silence_frames * audio_stream->channels_,
+        audio_stream->channels_);
     // The backends return 0 for unrecoverable errors (e.g. a removed device), so stop on
     // that too, or this loops forever and the stream never completes shutdown.
     if (written <= 0) {
@@ -325,8 +346,8 @@ void DeviceSink::run(AudioStream * audio_stream)
 
 void DeviceSink::fade_out(AudioStream * audio_stream, bool stopped)
 {
-  if (sample_format_ != SampleFormat::Float || last_frame_.empty()) {
-    return;  // Not float audio, or nothing was written
+  if (last_frame_.empty()) {
+    return;  // Nothing was written
   }
   const int channels = audio_stream->channels_;
   std::vector<float> fade;
@@ -361,7 +382,7 @@ void DeviceSink::fade_out(AudioStream * audio_stream, bool stopped)
     }
   }
   RCLCPP_DEBUG(alog::stream(), "DeviceSink fading out over %zu frames", fade.size() / channels);
-  const int written = proxy_->write(static_cast<int>(fade.size()), fade.data(), channels, nullptr);
+  const int written = write_float(fade.data(), static_cast<int>(fade.size()), channels);
   if (written < 0) {
     RCLCPP_ERROR(alog::stream(), "Error writing fade out to audio device: %s",
       proxy_->get_error().c_str());
@@ -377,20 +398,29 @@ void DeviceSink::set_echo_reference(std::shared_ptr<audio2_stream::EchoReference
     std::make_unique<audio2_stream::EchoReferenceTap>(std::move(reference)) : nullptr;
 }
 
-void DeviceSink::tap_echo_reference(AudioStream * audio_stream, const void * data, int samples)
+int DeviceSink::write_float(const float * data, int samples, int channels)
+{
+  if (device_rw_format_ == SFG_FLOAT) {
+    return proxy_->write(samples, const_cast<float *>(data), channels,
+      nullptr);  // No shutdown flag, so that what is written is played out
+  }
+  device_buffer_.resize(static_cast<std::size_t>(std::max(samples, 0)) *
+    sample_size_from_sfg_format(device_rw_format_));
+  if (convert_types(SFG_FLOAT, device_rw_format_, data, device_buffer_.data(), samples) !=
+    samples)
+  {
+    RCLCPP_ERROR(alog::stream(), "Cannot convert audio to the device's sample format %d",
+      static_cast<int>(sample_format_));
+    return -1;
+  }
+  return proxy_->write(samples, device_buffer_.data(), channels, nullptr);
+}
+
+void DeviceSink::tap_echo_reference(AudioStream * audio_stream, const float * data, int samples)
 {
   const int channels = audio_stream->channels_;
   const int samplerate = audio_stream->samplerate_;
   if (!echo_tap_ || samples <= 0 || channels <= 0 || samplerate <= 0) {
-    return;
-  }
-  if (sample_format_ != SampleFormat::Float) {
-    if (!echo_format_warned_) {
-      RCLCPP_WARN(alog::stream(),
-        "<%s> plays in sample format %d, not float, so echo cancellation cannot use it",
-        audio_stream->description_.c_str(), static_cast<int>(sample_format_));
-      echo_format_warned_ = true;
-    }
     return;
   }
   const std::size_t frames = static_cast<std::size_t>(samples / channels);
@@ -404,7 +434,7 @@ void DeviceSink::tap_echo_reference(AudioStream * audio_stream, const void * dat
     play_time += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
       std::chrono::duration<double>(seconds));
   }
-  echo_tap_->add(static_cast<const float *>(data), frames, channels, samplerate, play_time);
+  echo_tap_->add(data, frames, channels, samplerate, play_time);
 }
 
 void DeviceSource::run(AudioStream * audio_stream)
@@ -431,15 +461,27 @@ void DeviceSource::run(AudioStream * audio_stream)
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
-    auto read_result = proxy_->read(
-            audio_stream->queue_frames_ * audio_stream->channels_,
-            audio_data.data(),
-            audio_stream->channels_,
-            &audio_stream->shutdown_flag_);
+    // Read float audio straight into the chunk; other formats are converted to float
+    const int chunk_samples = audio_stream->queue_frames_ * audio_stream->channels_;
+    void * read_buffer = audio_data.data();
+    if (device_rw_format_ != SFG_FLOAT) {
+      device_buffer_.resize(static_cast<std::size_t>(chunk_samples) *
+        sample_size_from_sfg_format(device_rw_format_));
+      read_buffer = device_buffer_.data();
+    }
+    auto read_result = proxy_->read(chunk_samples, read_buffer, audio_stream->channels_,
+        &audio_stream->shutdown_flag_);
     if (read_result < 0) {
-      RCLCPP_ERROR(alog::stream(), "Error reading from audio device: %s",
-        proxy_->get_error().c_str());
-            // TODO: handle error. Stop rather than resize the buffer to a negative size.
+      RCLCPP_ERROR(alog::stream(), "Error reading from audio device of <%s>: %s",
+        audio_stream->description_.c_str(), proxy_->get_error().c_str());
+      break;
+    }
+    if (device_rw_format_ != SFG_FLOAT &&
+      convert_types(device_rw_format_, SFG_FLOAT, device_buffer_.data(), audio_data.data(),
+      read_result) != read_result)
+    {
+      RCLCPP_ERROR(alog::stream(), "Cannot convert audio from the device's sample format %d",
+        static_cast<int>(sample_format_));
       break;
     }
     audio_data.resize(read_result * sample_size_from_sfg_format(SFG_RW_FORMAT));
@@ -465,6 +507,9 @@ void DeviceSource::run(AudioStream * audio_stream)
     audio_stream->data_available_.notify_one();
   }
 
+  // End the stream, whether capture was stopped or failed, so its sink finishes (a MessageSink
+  // publishes the end of stream) rather than waiting forever for audio
+  audio_stream->push_empty_to_queue();
   for (auto * output : {&raw_output_, &reference_output_}) {
     if (output->stream) {
       output->stream->push_empty_to_queue();
@@ -504,14 +549,14 @@ std::optional<std::string> DeviceSource::set_echo_canceller(
 void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::size_t frames)
 {
   const auto & options = echo_canceller_->options();
-  if (sample_format_ != SampleFormat::Float || audio_stream->samplerate_ != options.samplerate ||
+  if (audio_stream->samplerate_ != options.samplerate ||
     audio_stream->channels_ != options.channels)
   {
     RCLCPP_ERROR(alog::stream(),
-      "Echo cancellation for <%s> expects float audio at %d Hz with %d channels, but the "
-      "device gives format %d at %d Hz with %d channels; capturing without it",
+      "Echo cancellation for <%s> expects audio at %d Hz with %d channels, but the device "
+      "gives %d Hz with %d channels; capturing without it",
       audio_stream->description_.c_str(), options.samplerate, options.channels,
-      static_cast<int>(sample_format_), audio_stream->samplerate_, audio_stream->channels_);
+      audio_stream->samplerate_, audio_stream->channels_);
     echo_canceller_.reset();
     echo_reference_.reset();
     return;

@@ -106,9 +106,10 @@ def run_server(node_name: str, default_port: int, setup: Callable[[Any], Any],
     """
     Run an HTTP server node until it is stopped.
 
-    The node has the parameters host (default 0.0.0.0), port (default default_port) and debug
-    (log at debug level). setup(node) declares the node's other parameters, creates the
-    engine, and returns the app (from create_app) to serve.
+    The node has the parameters host (default 127.0.0.1, which serves only this computer; 0.0.0.0
+    serves the network), port (default default_port) and debug (log at debug level). setup(node)
+    declares the node's other parameters, creates the engine, and returns the app (from
+    create_app) to serve.
     """
     import rclpy
     from rclpy.node import Node
@@ -116,7 +117,7 @@ def run_server(node_name: str, default_port: int, setup: Callable[[Any], Any],
     rclpy.init(args=args)
     node = Node(node_name)
     try:
-        host = node.declare_parameter('host', '0.0.0.0').value
+        host = node.declare_parameter('host', '127.0.0.1').value
         port = node.declare_parameter('port', default_port).value
         debug = node.declare_parameter('debug', False).value
         logging.basicConfig(level=logging.DEBUG if debug else logging.INFO)

@@ -26,6 +26,7 @@ The canceller takes a few seconds to adapt after it starts, and again after the 
 | Service | Service Type | Description |
 |---------|--------------|-------------|
 | `audio2_play_node/shutdown`, `audio2_capture_node/shutdown` | `std_srvs/srv/Empty` | Either one stops the process, with the same cleanup as Ctrl-C |
+| `audio2_capture_node/start_capture`, `audio2_capture_node/stop_capture` | `std_srvs/srv/Trigger` | Start and stop capturing; see [audio2_capture_node.md](audio2_capture_node.md#services) |
 
 A launch file that ends on its own can call `~/shutdown` before its `Shutdown` action: launch stops nodes with SIGINT, which Windows does not support, so there it kills them instead, skipping their cleanup (see `echo_test.launch.py` in the audio2 package).
 

@@ -8,7 +8,7 @@ ROS2 node that runs the Piper TTS (Text-to-Speech) HTTP server using ROS paramet
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `host` | string | `"0.0.0.0"` | Host address for the HTTP server |
+| `host` | string | `"127.0.0.1"` | Host address for the HTTP server. The default serves only this computer; `"0.0.0.0"` serves the network, to anyone who can reach it (there is no authentication) |
 | `port` | integer | `5000` | Port number for the HTTP server |
 | `model` | string | `"en_US-joe-medium"` | Default voice model to use for TTS |
 | `speaker` | integer | `-1` | Speaker ID for multi-speaker models, for requests that name none (-1: the first speaker) |

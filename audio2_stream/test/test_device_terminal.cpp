@@ -511,6 +511,153 @@ TEST(DeviceSourceRaw, CopiesAreUncancelledAndAligned)
   EXPECT_TRUE(std::all_of(reference->begin(), reference->end(), [](float v) {return v == 0.0f;}));
 }
 
+// A playback device that only takes S16 audio, and records the samples written to it
+class S16RecordingProxy : public IAudioDeviceProxy
+{
+public:
+  std::optional<std::string> open(DeviceParams & params, AudioDirection) override
+  {
+    params.format = SampleFormat::S16;
+    return std::nullopt;
+  }
+  void close() override {}
+  int write(int samples, void * data, int, std::atomic<bool> *) override
+  {
+    const int16_t * values = static_cast<const int16_t *>(data);
+    std::lock_guard<std::mutex> lock(mutex_);
+    written_.insert(written_.end(), values, values + samples);
+    return samples;
+  }
+  int read(int, void *, int, std::atomic<bool> *) override {return -1;}
+  bool is_open() const override {return true;}
+  std::string device_name() const override {return "s16";}
+  std::string get_error() const override {return "";}
+  SampleFormat get_format() const override {return SampleFormat::S16;}
+
+  std::vector<int16_t> written()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return written_;
+  }
+
+private:
+  std::vector<int16_t> written_;
+  std::mutex mutex_;
+};
+
+// A capture device that only gives S16 audio: limit samples of value, then a read error, as
+// when the device is unplugged
+class S16CaptureProxy : public IAudioDeviceProxy
+{
+public:
+  S16CaptureProxy(std::size_t limit, int16_t value)
+  : limit_(limit), value_(value) {}
+
+  std::optional<std::string> open(DeviceParams & params, AudioDirection) override
+  {
+    params.format = SampleFormat::S16;
+    return std::nullopt;
+  }
+  void close() override {}
+  int write(int, void *, int, std::atomic<bool> *) override {return -1;}
+  int read(int samples, void * data, int, std::atomic<bool> *) override
+  {
+    if (next_ >= limit_) {
+      return -1;
+    }
+    samples = static_cast<int>(std::min<std::size_t>(samples, limit_ - next_));
+    std::fill_n(static_cast<int16_t *>(data), samples, value_);
+    next_ += samples;
+    return samples;
+  }
+  bool is_open() const override {return true;}
+  std::string device_name() const override {return "s16 capture";}
+  std::string get_error() const override {return next_ >= limit_ ? "device removed" : "";}
+  SampleFormat get_format() const override {return SampleFormat::S16;}
+
+private:
+  std::size_t limit_;
+  int16_t value_;
+  std::size_t next_ = 0;
+};
+
+/**
+ * Test that a sink whose device takes only S16 gets the stream's float audio converted, with
+ * full scale and beyond clamped rather than wrapped around.
+ */
+TEST(DeviceFormat, SinkConvertsFloatToS16)
+{
+  if (!rclcpp::ok()) {
+    rclcpp::init(0, nullptr);
+  }
+  constexpr int FRAMES = 480;
+  auto proxy = std::make_unique<S16RecordingProxy>();
+  S16RecordingProxy * recording = proxy.get();
+  auto sink = std::make_unique<DeviceSink>("s16", std::move(proxy));
+  sink->config_ranges_->samplerate_values = {16000};
+  sink->config_ranges_->channel_values = {1};
+  AudioStream stream(nullptr, std::move(sink), "s16 sink", FRAMES);
+  ASSERT_FALSE(stream.fix_parms().has_value());
+  StreamShutdownGuard guard{&stream};
+  ASSERT_FALSE(stream.start().has_value());
+  for (float value : {0.5f, 1.0f, -1.5f}) {
+    std::vector<float> samples(FRAMES, value);
+    std::vector<uint8_t> chunk(samples.size() * sizeof(float));
+    std::memcpy(chunk.data(), samples.data(), chunk.size());
+    ASSERT_TRUE(stream.queue_.push(chunk));
+  }
+  stream.push_empty_to_queue();
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!stream.shutdown_complete_.load() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_TRUE(stream.shutdown_complete_.load());
+
+  const auto written = recording->written();
+  ASSERT_GE(written.size(), 3u * FRAMES);
+  EXPECT_EQ(written[0], 16384);
+  EXPECT_EQ(written[FRAMES - 1], 16384);
+  EXPECT_EQ(written[FRAMES], 32767);
+  EXPECT_EQ(written[2 * FRAMES], -32768);
+}
+
+/**
+ * Test that a source whose device gives only S16 queues it as float, and that when the device
+ * fails the stream ends by itself: its sink plays out what was captured and finishes.
+ */
+TEST(DeviceFormat, SourceConvertsS16AndEndsStreamOnError)
+{
+  if (!rclcpp::ok()) {
+    rclcpp::init(0, nullptr);
+  }
+  constexpr std::size_t CAPTURED = 1600;
+  auto written = std::make_shared<std::vector<float>>();
+  auto source = std::make_unique<DeviceSource>("s16 capture",
+      std::make_unique<S16CaptureProxy>(CAPTURED, 8192));
+  source->config_ranges_->samplerate_values = {16000};
+  source->config_ranges_->channel_values = {1};
+  DeviceSource * source_ptr = source.get();
+  auto recording = std::make_unique<RecordingProxy>(written);
+  RecordingProxy * recording_ptr = recording.get();
+  AudioStream stream(std::move(source),
+    std::make_unique<DeviceSink>("recording", std::move(recording)), "s16 capture", 160);
+  StreamShutdownGuard guard{&stream};
+  ASSERT_FALSE(source_ptr->open(AudioDirection::Capture, &stream).has_value());
+  ASSERT_FALSE(stream.start().has_value());
+  // Not shut down by the test: the end of capture must end the stream
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!stream.shutdown_complete_.load() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_TRUE(stream.shutdown_complete_.load()) << "The stream did not end after a read error";
+  EXPECT_TRUE(stream.source_done_.load());
+
+  ASSERT_GE(recording_ptr->size(), CAPTURED);
+  for (std::size_t i = 0; i < CAPTURED; ++i) {
+    ASSERT_FLOAT_EQ((*written)[i], 0.25f) << "sample " << i;
+  }
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

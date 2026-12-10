@@ -1,6 +1,7 @@
 #include "audio2_stream/buffer_file.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <sndfile.hh>
 #include <cstring>
 #include <ios>
@@ -439,6 +440,22 @@ std::optional<std::string> create_convert_vectors(
   return std::nullopt;
 }
 
+namespace
+{
+
+// A float sample (full scale +-1) as a signed integer sample, clamped to the integer's range.
+// Full scale, or beyond it, would otherwise overflow: wrapping around is heard as a loud click.
+template<typename Int>
+Int float_to_int(double value)
+{
+  constexpr double scale = static_cast<double>(std::numeric_limits<Int>::max()) + 1.0;
+  const double scaled = std::clamp(value * scale,
+      static_cast<double>(std::numeric_limits<Int>::min()),
+      static_cast<double>(std::numeric_limits<Int>::max()));
+  return static_cast<Int>(scaled);
+}
+
+}  // namespace
 
 // Convert audio data between different SfgRwFormat types.
 int convert_types(
@@ -498,10 +515,10 @@ int convert_types(
       case SFG_FLOAT:
         switch(to_format) {
           case SFG_SHORT:
-            out_short[i] = static_cast<short>(in_float[i] * SCALE_S16);
+            out_short[i] = float_to_int<short>(in_float[i]);
             break;
           case SFG_INT:
-            out_int[i] = static_cast<int>(in_float[i] * SCALE_S32);
+            out_int[i] = float_to_int<int>(in_float[i]);
             break;
           case SFG_FLOAT:
             out_float[i] = in_float[i];
@@ -516,10 +533,10 @@ int convert_types(
       case SFG_DOUBLE:
         switch(to_format) {
           case SFG_SHORT:
-            out_short[i] = static_cast<short>(in_double[i] * static_cast<double>(SCALE_S16));
+            out_short[i] = float_to_int<short>(in_double[i]);
             break;
           case SFG_INT:
-            out_int[i] = static_cast<int>(in_double[i] * static_cast<double>(SCALE_S32));
+            out_int[i] = float_to_int<int>(in_double[i]);
             break;
           case SFG_FLOAT:
             out_float[i] = static_cast<float>(in_double[i]);
