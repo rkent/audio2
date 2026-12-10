@@ -41,10 +41,12 @@ class AlsaGainNode(Node):
         # empty) chooses the device's main volume control, e.g. Master or Speaker.
         self.declare_parameter('control', 'auto')
         self.declare_parameter('device', 'default')
-        self.declare_parameter('publish_rate', 5.0)  # in seconds
+        self.declare_parameter('publish_period', 5.0)  # seconds between publications
         self.control = self.get_parameter('control').value
         self.device = self.get_parameter('device').value
-        publish_rate = self.get_parameter('publish_rate').value
+        publish_period = self.get_parameter('publish_period').value
+        if publish_period <= 0.0:
+            raise ValueError(f'publish_period must be positive, not {publish_period}')
 
         self.get_logger().info(
             f'Using mixer control={self.control}, device={self.device}'
@@ -57,8 +59,8 @@ class AlsaGainNode(Node):
         self.thread = threading.Thread(target=self.mixer_thread.run)
         self.thread.start()
 
-        # Set up a timer to publish gain information at the specified rate
-        self.timer = self.create_timer(publish_rate, self.publish_gain)
+        # Publish the gain every publish_period seconds, as well as when it changes
+        self.timer = self.create_timer(publish_period, self.publish_gain)
 
     def handle_set_gain(self, msg: AlsaGain):
         if not self.mixer_thread.ready:

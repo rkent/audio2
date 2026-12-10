@@ -70,7 +70,7 @@ def generate_launch_description():
             default_value='false',
             description='Whether to mute the control, when percent is given'),
         DeclareLaunchArgument(
-            'publish_rate',
+            'publish_period',
             default_value='2.0',
             description='Seconds between publications of the gain'),
     ]
@@ -81,7 +81,8 @@ def generate_launch_description():
         parameters=[{
             'control': ParameterValue(control, value_type=str),
             'device': ParameterValue(device, value_type=str),
-            'publish_rate': ParameterValue(LaunchConfiguration('publish_rate'), value_type=float),
+            'publish_period': ParameterValue(LaunchConfiguration('publish_period'),
+                                             value_type=float),
         }],
         output='screen',
         emulate_tty=True,

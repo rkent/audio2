@@ -22,7 +22,7 @@ ROS2 node for monitoring and controlling ALSA mixer volume levels. This node pub
 |-----------|------|---------|-------------|
 | `control` | string | `"auto"` | Name of the ALSA mixer control to monitor/control, or `"auto"` (or empty) to choose the device's main volume control (see below) |
 | `device` | string | `"default"` | ALSA device identifier |
-| `publish_rate` | double | `5.0` | Rate (in seconds) at which to publish gain information |
+| `publish_period` | double | `5.0` | Seconds between publications of the gain, which is also published whenever it changes. Must be positive |
 
 ## Example Usage
 
@@ -34,10 +34,10 @@ ros2 run alsa_gain alsa_gain
 ros2 run alsa_gain alsa_gain --ros-args \
   -p control:="PCM"
 
-# Run with custom device and faster publish rate
+# Run with custom device, publishing every 2 seconds
 ros2 run alsa_gain alsa_gain --ros-args \
   -p device:="hw:0" \
-  -p publish_rate:=2.0
+  -p publish_period:=2.0
 ```
 
 ## Choosing the control automatically
