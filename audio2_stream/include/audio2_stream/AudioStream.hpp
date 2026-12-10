@@ -279,9 +279,6 @@ private:
   std::set<int> combine_samplerates();
   std::set<int> combine_channels();
   std::optional<std::string> merge_parms();
-  // Queue all of audio_data (interleaved samples in r_format), paced to play in real time.
-  // Does not push the end marker.
-  void process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format);
   // Play fileh over and over until shutdown is requested, crossfading its end into its start
   void loop_fileh(SndfileHandle & fileh);
   // Convert samples samples in r_format to the sink's format, queue them and wait until

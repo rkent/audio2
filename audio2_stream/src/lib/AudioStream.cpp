@@ -1137,31 +1137,6 @@ void AudioStream::loop_fileh(SndfileHandle & fileh)
   }
 }
 
-void AudioStream::process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format)
-{
-  RCLCPP_DEBUG(alog::stream(), "Queueing %zu bytes of raw audio for <%s>", audio_data.size(),
-    description_.c_str());
-  if (!parms_fixed()) {
-    auto fix_result = fix_parms();
-    if (fix_result.has_value()) {
-      RCLCPP_ERROR(alog::stream(), "Error fixing audio parameters for raw source: %s",
-        fix_result->c_str());
-      return;
-    }
-  }
-  // A trailing partial frame is dropped
-  std::size_t frame_bytes = static_cast<std::size_t>(channels_) *
-    sample_size_from_sfg_format(r_format);
-  auto result = push_source_audio(audio_data.data(), audio_data.size() / frame_bytes, r_format);
-  if (!result) {
-    result = flush_source_audio();
-  }
-  if (result) {
-    RCLCPP_ERROR(alog::stream(), "Error queueing raw audio for <%s>: %s", description_.c_str(),
-      result->c_str());
-  }
-}
-
 std::optional<std::string> AudioStream::push_source_audio(
   const void * data, std::size_t frames,
   SfgRwFormat r_format)

@@ -20,49 +20,20 @@
 
 #include "audio2_stream/AudioStream.hpp"
 
-// What tests do to a stream that its own interface does not offer: set its state or format
-// directly, run its source on the test's thread, and queue audio without waking the sink
+// What tests do to a stream that its own interface does not offer
 struct AudioStreamTestAccess
 {
-  static void set_stopping(AudioStream & stream, bool stopping)
-  {
-    stream.shutdown_flag_.store(stopping);
-  }
-
-  static void set_format(AudioStream & stream, int samplerate, int channels)
-  {
-    stream.samplerate_ = samplerate;
-    stream.channels_ = channels;
-  }
-
-  // Wake the sink as if audio had been queued
-  static void wake(AudioStream & stream)
-  {
-    stream.data_available_.store(true);
-    stream.data_available_.notify_one();
-  }
-
-  static bool data_available(const AudioStream & stream)
-  {
-    return stream.data_available_.load();
-  }
-
-  // Queue a chunk without waking the sink
+  // Queue a chunk without waking the sink, so that it is still queued when the test next acts
+  // on the stream (stops it, say)
   static bool push_quietly(AudioStream & stream, const std::vector<uint8_t> & chunk)
   {
     return stream.queue_.push(chunk);
   }
 
+  // The stream's source, to run on the test's thread without starting the stream
   static AudioTerminal & source(AudioStream & stream)
   {
     return *stream.source_;
-  }
-
-  static void process_raw(
-    AudioStream & stream, std::vector<uint8_t> & audio_data,
-    SfgRwFormat r_format)
-  {
-    stream.process_raw(audio_data, r_format);
   }
 };
 

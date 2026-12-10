@@ -23,7 +23,6 @@
 
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/stream_policy.hpp"
-#include "stream_test_access.hpp"
 
 using SH = audio2_stream_msgs::msg::StreamHeader;
 
@@ -118,13 +117,13 @@ TEST(UpdateMutes, UnmuteWhenMuteStreamStops)
   ASSERT_TRUE(mix->muted());
 
   // Stopping (e.g. cancelled) no longer mutes
-  AudioStreamTestAccess::set_stopping(*mute, true);
+  mute->request_shutdown();
   update_mutes({mix.get(), mute.get()});
   EXPECT_FALSE(mix->muted());
 
   // Finished and removed from the list
-  AudioStreamTestAccess::set_stopping(*mute, false);
-  update_mutes({mix.get(), mute.get()});
+  auto mute2 = make_stream(SH::HANDLE_MUTE);
+  update_mutes({mix.get(), mute2.get()});
   ASSERT_TRUE(mix->muted());
   update_mutes({mix.get()});
   EXPECT_FALSE(mix->muted());
@@ -243,8 +242,7 @@ TEST(DeviceSinkStop, ShutdownDiscardsQueuedAudio)
   int chunks = 0;
   auto stream = make_paced_stream(audio_writes, chunks);
   ASSERT_GT(chunks, 50);
-  ASSERT_FALSE(stream->start().has_value());
-  AudioStreamTestAccess::wake(*stream);
+  ASSERT_FALSE(stream->start().has_value());  // The queued chunks wake the sink
   std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
   stream->request_shutdown();

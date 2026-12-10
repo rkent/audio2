@@ -373,7 +373,7 @@ TEST(DeviceSinkFade, EndedStreamRampsToSilence)
 {
   FadeFixture f;
   f.stream->start();
-  f.push(0.5f, false);
+  f.push(0.5f);
   ASSERT_TRUE(f.stream->push_chunk(std::vector<uint8_t>()));  // End of stream
   const std::size_t chunk_samples = f.chunk_frames * f.stream->channels();
   const std::size_t ramp_frames = f.stream->samplerate() * FADE_OUT_MS / 1000;

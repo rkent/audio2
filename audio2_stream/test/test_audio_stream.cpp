@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <memory>
 #include <vector>
 #include <thread>
@@ -25,7 +26,6 @@
 
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/buffer_file.hpp"
-#include "stream_test_access.hpp"
 
 /**
  * Test fixture for AudioStream unit tests.
@@ -81,7 +81,6 @@ TEST_F(AudioStreamTest, ConstructDestruct)
     );
 
     EXPECT_FALSE(stream->stopping());
-    EXPECT_FALSE(AudioStreamTestAccess::data_available(*stream));
     EXPECT_EQ(stream->description(), "test_stream");
 }
 
@@ -173,8 +172,25 @@ TEST_F(AudioStreamTest, Shutdown)
     stream->shutdown();
 
     EXPECT_TRUE(stream->stopping());
-    EXPECT_TRUE(AudioStreamTestAccess::data_available(*stream));
     EXPECT_TRUE(stream->finished());
+}
+
+/**
+ * Test that a shutdown request wakes a sink waiting for audio.
+ */
+TEST_F(AudioStreamTest, RequestShutdownWakesWaitingSink)
+{
+  auto stream = std::make_unique<AudioStream>(nullptr, nullptr, "test_stream");
+  std::atomic<bool> woke{false};
+  std::thread sink([&] {
+      stream->wait_for_data();
+      woke.store(true);
+    });
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  EXPECT_FALSE(woke.load()) << "nothing has been queued";
+  stream->request_shutdown();
+  sink.join();  // Hangs, and the test times out, if the sink is not woken
+  EXPECT_TRUE(woke.load());
 }
 
 /**
@@ -441,38 +457,6 @@ TEST_F(AudioStreamTest, SndFileSourceLoopsOggVorbis)
   write_loop_file(path, SF_FORMAT_OGG | SF_FORMAT_VORBIS);
   check_loop(path);
   std::remove(path.c_str());
-}
-
-/**
- * Test that push_source_audio() keeps real time when the source takes a little time per chunk:
- * lateness under SOURCE_RESCHEDULE_MS is caught up, not lost on every chunk, which would run
- * the source slower than the device plays and drain its buffer.
- */
-TEST_F(AudioStreamTest, PushSourceAudioKeepsRealTime)
-{
-  const int samplerate = 48000;
-  const int chunk_frames = 480;  // 10 ms
-  const int chunks = 50;
-  AudioStream stream(nullptr, nullptr, "pacing_test", chunk_frames);
-  AudioStreamTestAccess::set_format(stream, samplerate, 1);
-  std::vector<float> chunk(chunk_frames, 0.0f);
-
-  auto start = std::chrono::steady_clock::now();
-  for (int i = 0; i < chunks; ++i) {
-    // The source's work per chunk. Busy-wait rather than sleep: a sleep can take much longer
-    // than asked (about 15.6 ms on Windows' default timer), more than a chunk lasts.
-    const auto work_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1);
-    while (std::chrono::steady_clock::now() < work_end) {
-    }
-    ASSERT_FALSE(stream.push_source_audio(chunk.data(), chunk_frames, SFG_FLOAT).has_value());
-  }
-  auto elapsed = std::chrono::duration<double, std::milli>(
-    std::chrono::steady_clock::now() - start).count();
-
-  // Real time is 500 ms; losing the 1 ms of work on every chunk would take 550 ms or more
-  EXPECT_LT(elapsed, 500.0 + 25.0);
-  EXPECT_GE(elapsed, 500.0 - 15.0);
-  EXPECT_EQ(stream.queued_chunks(), static_cast<size_t>(chunks));
 }
 
 /**
@@ -862,6 +846,40 @@ TEST_F(AudioStreamTest, PushSourceAudioFormatChange)
 }
 
 /**
+ * Test that push_source_audio() keeps real time when the source takes a little time per chunk:
+ * lateness under SOURCE_RESCHEDULE_MS is caught up, not lost on every chunk, which would run
+ * the source slower than the device plays and drain its buffer.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioKeepsRealTime)
+{
+  const int samplerate = 48000;
+  const int chunk_frames = 480;  // 10 ms
+  const int chunks = 50;
+  AudioStream stream(
+    std::make_unique<FixedTerminal>(samplerate, 1, SFG_FLOAT),
+    std::make_unique<FixedTerminal>(samplerate, 1, SFG_FLOAT),
+    "pacing_test", chunk_frames);
+  std::vector<float> chunk(chunk_frames, 0.0f);
+
+  auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < chunks; ++i) {
+    // The source's work per chunk. Busy-wait rather than sleep: a sleep can take much longer
+    // than asked (about 15.6 ms on Windows' default timer), more than a chunk lasts.
+    const auto work_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1);
+    while (std::chrono::steady_clock::now() < work_end) {
+    }
+    ASSERT_FALSE(stream.push_source_audio(chunk.data(), chunk_frames, SFG_FLOAT).has_value());
+  }
+  auto elapsed = std::chrono::duration<double, std::milli>(
+    std::chrono::steady_clock::now() - start).count();
+
+  // Real time is 500 ms; losing the 1 ms of work on every chunk would take 550 ms or more
+  EXPECT_LT(elapsed, 500.0 + 25.0);
+  EXPECT_GE(elapsed, 500.0 - 15.0);
+  EXPECT_EQ(stream.queued_chunks(), static_cast<size_t>(chunks));
+}
+
+/**
  * Test that audio is discarded once the stream is shutting down.
  */
 TEST_F(AudioStreamTest, PushSourceAudioDiscardedAfterShutdown)
@@ -869,7 +887,7 @@ TEST_F(AudioStreamTest, PushSourceAudioDiscardedAfterShutdown)
   auto stream = make_raw_stream(1);
   auto samples = ramp(1000);
   ASSERT_FALSE(stream->push_source_audio(samples.data(), 100, SFG_SHORT));
-  AudioStreamTestAccess::set_stopping(*stream, true);
+  stream->request_shutdown();
   ASSERT_FALSE(stream->push_source_audio(samples.data() + 100, 900, SFG_SHORT));
   ASSERT_FALSE(stream->flush_source_audio());
   EXPECT_EQ(pop_all(*stream).size(), 0u);
@@ -902,26 +920,6 @@ TEST_F(AudioStreamTest, PushSourceAudioNoBurstAfterStall)
   ASSERT_FALSE(stream->push_source_audio(samples.data() + RAW_CHUNK_FRAMES,
     5 * RAW_CHUNK_FRAMES, SFG_SHORT));
   EXPECT_GE(elapsed_ms(start), 45.0);
-}
-
-/**
- * Test that process_raw queues all of its audio, and leaves the end marker to its caller.
- */
-TEST_F(AudioStreamTest, ProcessRawQueuesAllAudio)
-{
-  auto stream = make_raw_stream(1);
-  auto samples = ramp(1000);
-  std::vector<uint8_t> bytes(samples.size() * sizeof(int16_t));
-  std::memcpy(bytes.data(), samples.data(), bytes.size());
-  AudioStreamTestAccess::process_raw(*stream, bytes, SFG_SHORT);
-
-  auto chunks = pop_all(*stream);
-  ASSERT_EQ(chunks.size(), 7u);
-  for (const auto & chunk : chunks) {
-    EXPECT_FALSE(chunk.empty()) << "process_raw should not push the end marker";
-  }
-  EXPECT_EQ(join_floats(chunks), as_float(samples));
-  EXPECT_FALSE(stream->end_of_stream());
 }
 
 // Fill the stream's queue with one-sample chunks, so that the next push finds it full
@@ -971,7 +969,7 @@ TEST_F(AudioStreamTest, PushSourceAudioWaitEndsOnShutdown)
     });
   std::this_thread::sleep_for(std::chrono::milliseconds(30));
   auto start = std::chrono::steady_clock::now();
-  AudioStreamTestAccess::set_stopping(*stream, true);
+  stream->request_shutdown();
   producer.join();
   EXPECT_LT(elapsed_ms(start), 500.0);
   EXPECT_FALSE(result.has_value());
