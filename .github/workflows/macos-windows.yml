@@ -1,0 +1,72 @@
+# Builds and tests audio2 on GitHub-hosted macOS and Windows runners. It runs only when started
+# by hand (Actions > macOS and Windows > Run workflow), choosing which jobs to run.
+#
+# Two jobs repeat the test machines: macmini (Intel macOS, RoboStack Jazzy, its pixi lock) and
+# wini3 (Windows, VS 2022, ROS 2 Kilted binary, its pixi lock). Two build on what users are
+# likely to have, with ROS 2 Jazzy: macOS 26 on Apple silicon, and Windows Server 2025 (the
+# Windows 11 kernel) with the newest Visual Studio, resolving packages fresh.
+#
+# Hosted runners have no audio devices, so tests that need one skip.
+name: macOS and Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos_macmini:
+        description: macOS Intel, as macmini
+        type: boolean
+        default: true
+      macos_modern:
+        description: macOS 26 on Apple silicon, Jazzy
+        type: boolean
+        default: true
+      windows_wini3:
+        description: Windows with VS 2022 and Kilted, as wini3
+        type: boolean
+        default: true
+      windows_modern:
+        description: Windows Server 2025 with the newest VS, Jazzy
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos-macmini:
+    if: inputs.macos_macmini
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      runner: macos-15-intel
+      environment: macos-macmini
+      pixi-version: v0.86.0
+      frozen: true
+
+  macos-modern:
+    if: inputs.macos_modern
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      runner: macos-26
+      environment: macos-modern
+      pixi-version: latest
+      frozen: false
+
+  windows-wini3:
+    if: inputs.windows_wini3
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      runner: windows-2022
+      environment: windows-wini3
+      pixi-version: v0.81.0
+      frozen: true
+      ros2-zip: https://github.com/ros2/ros2/releases/download/release-kilted-20250728/ros2-kilted-20250728-windows-release-amd64.zip
+
+  windows-modern:
+    if: inputs.windows_modern
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      runner: windows-2025
+      environment: windows-modern
+      pixi-version: latest
+      frozen: false
+      ros2-zip: https://github.com/ros2/ros2/releases/download/release-jazzy-20260128/ros2-jazzy-20260128-windows-release-amd64.zip

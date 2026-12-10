@@ -1,0 +1,4 @@
+# pixi environments, and the lock files the modern environments make each time they resolve
+.pixi/
+macos-modern/pixi.lock
+windows-modern/pixi.lock

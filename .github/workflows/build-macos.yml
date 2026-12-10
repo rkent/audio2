@@ -1,0 +1,62 @@
+# Builds and tests audio2 on a macOS runner in one of the pixi environments in ci/.
+# Called by macos-windows.yml.
+name: Build on macOS
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      environment:
+        description: The environment, a directory in ci/
+        type: string
+        required: true
+      pixi-version:
+        type: string
+        required: true
+      frozen:
+        description: Install exactly the environment's pixi.lock
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ inputs.environment }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 150
+    env:
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ws/src/audio2
+          persist-credentials: false
+
+      - uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: ${{ inputs.pixi-version }}
+          manifest-path: ws/src/audio2/ci/${{ inputs.environment }}/pixi.toml
+          frozen: ${{ inputs.frozen }}
+          locked: false
+          cache: ${{ inputs.frozen }}
+          cache-write: ${{ inputs.frozen }}
+
+      - name: Build and test
+        working-directory: ws
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: src/audio2/ci/build-test-macos.sh "$ENVIRONMENT"
+
+      - name: Upload logs and test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.environment }}-logs
+          path: |
+            ws/log/
+            ws/build/*/test_results/
+          if-no-files-found: ignore

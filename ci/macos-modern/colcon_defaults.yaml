@@ -1,0 +1,6 @@
+# colcon settings for this environment (its pixi.toml points COLCON_DEFAULTS_FILE here). The
+# cmake arguments, which need this checkout's paths, are in ci/build-test-macos.sh.
+build:
+  symlink-install: true
+test:
+  event-handlers: ["console_direct-"]
