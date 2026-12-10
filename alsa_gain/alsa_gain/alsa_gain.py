@@ -22,7 +22,11 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
-from .mixer_thread import is_auto, MixerThread
+from .mixer_thread import is_auto, MixerThread, volume_to_set
+
+
+class MixerFailed(Exception):
+    """The mixer control could not be opened; the reason has been logged."""
 
 
 class AlsaGainNode(Node):
@@ -47,7 +51,9 @@ class AlsaGainNode(Node):
         self.device = self.get_parameter('device').value
         publish_period = self.get_parameter('publish_period').value
         if publish_period <= 0.0:
-            raise ValueError(f'publish_period must be positive, not {publish_period}')
+            message = f'publish_period must be positive, not {publish_period}'
+            self.get_logger().error(message)
+            raise ValueError(message)
 
         self.get_logger().info(
             f'Using mixer control={self.control}, device={self.device}'
@@ -68,33 +74,23 @@ class AlsaGainNode(Node):
         if not self.mixer_thread.ready:
             self.get_logger().warning('Mixer not ready yet, cannot set gain.')
             return
-        percent = msg.percent
-        muted = msg.muted
         if msg.device != self.device or not self.is_our_control(msg.control):
             return
-        if percent is None or muted is None:
-            self.get_logger().warning(
-                'Invalid gain info received, ignoring set request.'
-            )
-            return
+        percent = list(msg.percent)
+        muted = msg.muted
         self.get_logger().info(
             f'Received Set Gain Request: percent: {percent}, muted: {muted}'
         )
         # Only set changes to prevent excessive ALSA calls and ROS messages
-        percent = [int(val) for val in percent]
-        s_percent = self.mixer_thread.volume
-        percent_changed = False
-        if len(s_percent) == len(percent) and s_percent != percent:
-            percent_changed = True
-        elif len(percent) == 1 and any(s_percent[i] != percent[0] for i in range(len(s_percent))):
-            percent_changed = True
-        if percent_changed:
-            self.mixer_thread.volume = percent
+        try:
+            volume = volume_to_set(self.mixer_thread.volume, percent)
+        except ValueError as e:
+            self.get_logger().warning(f'Ignoring the request: {e}')
+            return
+        if volume is not None:
+            self.mixer_thread.volume = volume
         s_muted = self.mixer_thread.muted
-        muted_changed = False
         if s_muted != muted:
-            muted_changed = True
-        if muted_changed:
             self.get_logger().debug(f'Setting muted to {muted}, from {s_muted}')
             self.mixer_thread.muted = muted
 
@@ -110,32 +106,37 @@ class AlsaGainNode(Node):
         return is_auto(self.control) and is_auto(control)
 
     def publish_gain(self):
+        if self.mixer_thread.failed:
+            raise MixerFailed()
         if not self.mixer_thread.ready:
-            self.get_logger().warning('Mixer not ready yet, skipping publish.')
+            self.get_logger().debug('Mixer not ready yet, skipping publish.')
             return
         msg = AlsaGain()
         msg.control = self.mixer_thread.control
         msg.device = self.device
-        percent = self.mixer_thread.volume
-        muted = self.mixer_thread.muted
-        if None in [percent, muted]:
-            self.get_logger().warning('Invalid gain info, skipping publish.')
-            return
-        msg.percent = percent
-        msg.muted = muted
+        msg.percent = self.mixer_thread.volume
+        msg.muted = self.mixer_thread.muted
         self.publisher.publish(msg)
         self.get_logger().debug(f'Published gain: {list(msg.percent)}%, muted: {msg.muted}')
 
 
 def main(args=None):
+    """Run alsa_gain_node. Return 1 if its parameters are invalid or the mixer cannot open."""
     # rclpy.init() is a context manager only from Kilted on, so shut down explicitly
     rclpy.init(args=args)
     node = None
+    result = 0
     try:
         node = AlsaGainNode()
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except ValueError:
+        result = 1  # Invalid parameters, already logged
+    except MixerFailed:
+        node.get_logger().error(
+            f"Cannot use control '{node.control}' on device '{node.device}', exiting")
+        result = 1
     finally:
         if node is not None:
             # After Ctrl-C the ROS context is already shut down, and the node's logger can no
@@ -145,3 +146,4 @@ def main(args=None):
             node.thread.join()
             node.destroy_node()
         rclpy.try_shutdown()
+    return result

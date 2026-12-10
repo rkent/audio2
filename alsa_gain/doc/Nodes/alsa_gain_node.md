@@ -54,5 +54,8 @@ The node logs the control chosen and the device's controls (list them yourself w
 ## Notes
 
 - The node will only respond to `alsa_gain_set` messages that match the configured `device`, and whose `control` is the control's name or the configured `control`. So with `control` `"auto"`, a request may name `"auto"` (or leave it empty), or the control chosen
+- A request's `percent` is empty to leave the volume alone, one value for every channel, or a value per channel, each 0 to 100. The node ignores, with a warning, a request with another number of values or a value out of range
 - Volume changes are only applied if they differ from the current value to minimize ALSA calls
+- If the device or control cannot be opened, the node logs why and exits with status 1
+- Each publication is logged at DEBUG; run with `--ros-args --log-level alsa_gain_node:=debug` to see them
 - The node uses a separate thread to monitor mixer events and can publish changes immediately when they occur

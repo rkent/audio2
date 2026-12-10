@@ -106,4 +106,10 @@ def generate_launch_description():
     report_only = TimerAction(period=2.0, condition=UnlessCondition(set_gain),
                               actions=report_gain())
 
-    return LaunchDescription(arguments + [gain_node] + set_then_report + [report_only])
+    # alsa_gain_node exits if it cannot open the control; there is then no report to wait for
+    node_exit = RegisterEventHandler(OnProcessExit(
+        target_action=gain_node,
+        on_exit=[Shutdown(reason='alsa_gain_node exited')]))
+
+    return LaunchDescription(
+        arguments + [gain_node, node_exit] + set_then_report + [report_only])

@@ -19,7 +19,6 @@ import logging
 import os
 import selectors
 import threading
-import time
 
 import alsaaudio as aa
 
@@ -62,6 +61,28 @@ def choose_control(controls: list[str], volume_caps) -> str | None:
     return None
 
 
+def volume_to_set(current: list[int], requested) -> list[int] | None:
+    """
+    Choose the volume to set for a request, or None if the request changes nothing.
+
+    current is the control's volume, a percentage per channel. requested is the request's:
+    empty to leave the volume alone, one value for every channel, or a value per channel.
+    Raise ValueError for any other number of values, or a value outside 0 to 100.
+    """
+    requested = [int(value) for value in requested]
+    if not requested:
+        return None
+    if any(value < 0 or value > 100 for value in requested):
+        raise ValueError(f'volume {requested} is not between 0 and 100 percent')
+    if len(requested) == 1:
+        return None if all(value == requested[0] for value in current) else requested
+    if len(requested) != len(current):
+        raise ValueError(
+            f'volume {requested} has {len(requested)} values, but the control has '
+            f'{len(current)} channels')
+    return None if requested == current else requested
+
+
 def alsa_volume_caps(device: str):
     """Return a volume_caps function for choose_control that asks ALSA about the device."""
     def volume_caps(name: str) -> list[str]:
@@ -97,6 +118,7 @@ class MixerThread:
         self.read_fd, self.write_fd = os.pipe()
         self.shutdown_event = threading.Event()
         self.mute_warned = False
+        self._failed = False
 
     @property
     def control(self) -> str:
@@ -106,9 +128,15 @@ class MixerThread:
 
     @property
     def ready(self) -> bool:
-        """Indicate if the mixer is initialized and ready. Thread-safe."""
+        """Tell whether the mixer is open and its volume and mute state read. Thread-safe."""
         with self.lock:
-            return self.mixer is not None
+            return self.mixer is not None and self._volume is not None
+
+    @property
+    def failed(self) -> bool:
+        """Tell whether the mixer could not be opened, so it never will be. Thread-safe."""
+        with self.lock:
+            return self._failed
 
     @property
     def volume(self) -> list[int]:
@@ -183,15 +211,16 @@ class MixerThread:
         else:
             self.log.warning('Mixer object is not initialized.')
 
-    def register_mixer(self, control: str, device: str) -> None:
+    def register_mixer(self, control: str, device: str) -> bool:
         """
-        Initialize and register the ALSA Mixer object.
+        Open the ALSA mixer control and watch it for changes.
 
-        Use the appropriate control name for your system (e.g., 'Master', 'PCM').
+        Use the appropriate control name for your system (e.g., 'Master', 'PCM'). Return
+        whether the mixer was opened; if not, the reason has been logged.
         """
         if self.mixer is not None:
             self.log.warning('Mixer is already being monitored.')
-            return
+            return True
         # make sure the device is valid
         playback_devices = aa.pcms(aa.PCM_PLAYBACK)
         capture_devices = aa.pcms(aa.PCM_CAPTURE)
@@ -205,7 +234,7 @@ class MixerThread:
             self.log.info(
                 f'Available capture devices: {capture_devices}'
             )
-            return
+            return False
         # make sure the control is valid
         try:
             avail_controls = aa.mixers(device=device)
@@ -238,7 +267,7 @@ class MixerThread:
             self.log.info(
                 f'Devices with available mixer controls: {valid_devices}'
             )
-            return
+            return False
         if is_auto(control):
             chosen = choose_control(avail_controls, alsa_volume_caps(device))
             if chosen is None:
@@ -246,7 +275,7 @@ class MixerThread:
                     f"No control with a volume on device '{device}'. "
                     f'Its controls: {avail_controls}'
                 )
-                return
+                return False
             self.log.info(
                 f"Chose control '{chosen}' on device '{device}' "
                 f'from {avail_controls}'
@@ -269,10 +298,9 @@ class MixerThread:
                     f"Error retrieving available mixers, device '{device}': "
                     f'{e2}'
                 )
-            return
+            return False
         try:
-            with self.lock:
-                self.mixer = aa.Mixer(control=control, device=device)
+            mixer = aa.Mixer(control=control, device=device)
         except aa.ALSAAudioError as e:
             self.log.warning(f'Error opening mixer: {e}')
             try:
@@ -286,20 +314,15 @@ class MixerThread:
                     f"Error retrieving available mixers, device '{device}': "
                     f'{e2}'
                 )
-            return
+            return False
 
-        self.log.info(
-            f"Monitoring '{self.mixer.mixer()}' control on device "
-            f"'{device}'."
-        )
         # Get the pollable file descriptor and event mask
         # polldescriptors() returns a list of tuples: [(fd, event_mask), ...]
-        descriptors = self.mixer.polldescriptors()
+        descriptors = mixer.polldescriptors()
         if not descriptors:
-            self.log.warning(
-                'Could not get poll descriptors for the mixer. Exiting.'
-            )
-            return
+            self.log.warning('Could not get poll descriptors for the mixer.')
+            mixer.close()
+            return False
 
         # In most cases, there will be only one descriptor
         fd, event_mask = descriptors[0]
@@ -309,6 +332,10 @@ class MixerThread:
         mixer_data = {'params': None, 'callback': self.handle_mixer_event}
         self.sel.register(fd, selectors.EVENT_READ, data=mixer_data)
         self.log.debug('Registered mixer fd with selector.')
+        with self.lock:
+            self.mixer = mixer
+        self.log.info(f"Monitoring '{mixer.mixer()}' control on device '{device}'.")
+        return True
 
     def set_alsa_mute(self, mute: bool, channel: int | None = None) -> None:
         """Set ALSA mute state for channel or all channels."""
@@ -351,6 +378,8 @@ class MixerThread:
         if self.mixer:
             self.mixer.handleevents()
             self.update_mixer()
+        elif self.shutdown_event.is_set():
+            self.log.debug('Mixer event while closing, ignored.')
         else:
             self.log.warning('Mixer object is not initialized in event handler.')
 
@@ -420,7 +449,14 @@ class MixerThread:
         # Register the read pipe
         read_data = {'params': self.read_fd, 'callback': self.handle_message_event}
         self.sel.register(self.read_fd, selectors.EVENT_READ, data=read_data)
-        self.register_mixer(self._control, self.device)
+        if not self.register_mixer(self._control, self.device):
+            with self.lock:
+                self._failed = True
+            if self.publish_guard:
+                self.publish_guard.trigger()  # Let the owner see the failure now
+            self.sel.close()
+            os.close(self.read_fd)
+            return
         self.update_mixer()
 
         # Event loop
@@ -444,39 +480,10 @@ class MixerThread:
     def close(self):
         """Clean up resources. Callable from main thread."""
         self.log.debug('Closing MixerThread.')
+        # Set first, so that the thread knows a mixer event without a mixer is the closing
+        self.shutdown_event.set()
         if self.mixer:
             self.log.debug('Closing mixer.')
             with self.lock:
                 self.mixer = None
-        self.shutdown_event.set()
         os.close(self.write_fd)
-
-
-if __name__ == '__main__':
-    control = 'Speaker'
-    device = 'speaker'
-    mixer_thread = MixerThread(control, device)
-    thread = threading.Thread(target=mixer_thread.run)
-    thread.start()
-
-    print('Main thread started monitoring mixer. Sending commands...')
-
-    muted = False
-    count = 0
-    try:
-        while True:
-            logger.info('Main thread doing other work %d', count)
-            time.sleep(2)
-            count += 1
-            if count % 5 == 0:
-                base_volume = 50 + (count % 50)
-                mixer_thread.volume = [base_volume, base_volume + 5]
-            else:
-                muted = not muted
-                mixer_thread.muted = muted
-
-    except KeyboardInterrupt:
-        print('Main thread interrupted by user.')
-    finally:
-        mixer_thread.close()  # This will fire the thread selector to exit
-        thread.join()
