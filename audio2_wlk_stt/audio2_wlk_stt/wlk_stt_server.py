@@ -52,9 +52,9 @@ def ros_main(args: Any = None) -> None:
     node = Node('wlk_stt_server')
     status = 0
     try:
-        host = node.declare_parameter('host', '127.0.0.1').value
-        port = node.declare_parameter('port', DEFAULT_PORT).value
-        debug = node.declare_parameter('debug', False).value
+        host: str = node.declare_parameter('host', '127.0.0.1').value
+        port: int = node.declare_parameter('port', DEFAULT_PORT).value
+        debug: bool = node.declare_parameter('debug', False).value
         # A string array with no default; unset, it is None
         extra_args: Any = node.declare_parameter('extra_args', Parameter.Type.STRING_ARRAY).value
         argv = wlk_argv(
@@ -77,7 +77,7 @@ def ros_main(args: Any = None) -> None:
 
         from audio2_wlk_stt.engine import WlkTranscriber
         from audio2_wlk_stt.server import create_app
-        device = node.declare_parameter('device', 'cpu').value
+        device: str = node.declare_parameter('device', 'cpu').value
         node.get_logger().info(f'Loading WhisperLiveKit on {device} with: {" ".join(argv)}')
         transcriber = WlkTranscriber(argv, device)
         app = create_app(transcriber, info={'model': transcriber.model,
