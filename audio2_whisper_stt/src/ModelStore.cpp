@@ -1,3 +1,17 @@
+// Copyright (c) 2026 R. Kent James <kent@caspia.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 #include "ModelStore.hpp"
 
 #include <curl/curl.h>
@@ -278,7 +292,7 @@ std::optional<ModelEntry> look_up_model(
   curl_easy_setopt(curl.get(), CURLOPT_HEADERFUNCTION, read_header);
   curl_easy_setopt(curl.get(), CURLOPT_HEADERDATA, &headers);
   const CURLcode result = curl_easy_perform(curl.get());
-  long status = 0;
+  long status = 0;  // NOLINT(runtime/int): curl gives the response code as a long
   curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
 
   const std::string prefix = "cannot look up whisper model " + name + " at " + entry.url + ": ";
