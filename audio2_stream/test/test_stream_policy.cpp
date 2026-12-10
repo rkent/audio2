@@ -150,11 +150,10 @@ audio2_stream_msgs::msg::AudioChunk::SharedPtr make_eos_chunk()
 }  // namespace
 
 // End of stream queues the end marker for the sink instead of shutting down in the callback
-TEST(MessageSourceEos, PushesEndMarker)
+TEST(FeedChunkEos, PushesEndMarker)
 {
   auto stream = make_stream(SH::HANDLE_MIX);
-  MessageSource source("test");
-  source.callback(make_eos_chunk(), stream.get());
+  stream->feed_chunk(*make_eos_chunk());
 
   EXPECT_FALSE(stream->shutdown_flag_.load());
   ASSERT_EQ(stream->queue_.read_available(), 1u);
@@ -164,14 +163,13 @@ TEST(MessageSourceEos, PushesEndMarker)
 }
 
 // With no room for the end marker, end_of_stream_ is set instead and the queued audio kept
-TEST(MessageSourceEos, FullQueueSetsEndOfStream)
+TEST(FeedChunkEos, FullQueueSetsEndOfStream)
 {
   auto stream = make_stream(SH::HANDLE_MIX);
   while (stream->queue_.push(std::vector<uint8_t>(4, 0))) {
   }
   auto queued = stream->queue_.read_available();
-  MessageSource source("test");
-  source.callback(make_eos_chunk(), stream.get());
+  stream->feed_chunk(*make_eos_chunk());
 
   EXPECT_TRUE(stream->end_of_stream_.load());
   EXPECT_FALSE(stream->shutdown_flag_.load());

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Round trip of audio through the in-memory sound file encoding used for AudioChunk messages.
-// encode() and decode() follow MessageSink::run and MessageSource::callback in AudioStream.cpp.
+// encode() and decode() follow MessageSink::run and AudioStream::feed_chunk in AudioStream.cpp.
 
 #include <gtest/gtest.h>
 
@@ -78,8 +78,8 @@ struct Decoded
   std::vector<float> samples;
 };
 
-// As MessageSource: open the message data as a sound file, read it in its own sample type,
-// and convert to float
+// As AudioStream::feed_chunk: open the message data as a sound file, read it in its own sample
+// type, and convert to float
 Decoded decode(const std::vector<unsigned char> & data, int chunk_frames)
 {
   Decoded out;

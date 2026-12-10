@@ -175,6 +175,18 @@ public:
   bool muted() const {return muted_.load();}
   void set_muted(bool muted) {muted_.store(muted);}
 
+  // Whether the stream has a source. A stream without one is fed by its owner, with
+  // feed_chunk().
+  bool has_source() const;
+  // The file the stream's source plays, if it is a SndFileSource
+  std::optional<std::string> file_path() const;
+  // How many more chunks the stream's queue can take now
+  std::size_t queue_room() const;
+  // Queue the audio of an AudioChunk message, for a stream without a source, as it arrives.
+  // The chunk's audio is decoded and queued without waiting: if the queue is full, the rest
+  // is dropped. The end-of-stream chunk ends the stream after the audio already queued.
+  void feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message);
+
   std::atomic<bool> shutdown_flag_;
   std::atomic<bool> data_available_;
     // TODO(rkent): consider making this a unique pointer to reduce copies
@@ -479,23 +491,6 @@ protected:
   // The clock that stamps chunks (StreamHeader.chunk_start_time), normally the node's, so that
   // with use_sim_time they have simulated time; nullptr for the system time
   rclcpp::Clock::SharedPtr clock_;
-};
-
-class AUDIO2_STREAM_PUBLIC MessageSource : public AudioTerminal
-{
-public:
-  explicit MessageSource(std::string topic)
-  :AudioTerminal(), topic_(std::move(topic))
-  {
-  }
-
-  void run(AudioStream * audio_stream) override;
-  void callback(
-    const audio2_stream_msgs::msg::AudioChunk::SharedPtr msg,
-    AudioStream * audio_stream);
-
-protected:
-  std::string topic_;
 };
 
 // A source that speaks text with a text-to-speech engine from the TtsEngineRegistry

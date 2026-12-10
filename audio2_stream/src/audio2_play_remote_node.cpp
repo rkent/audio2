@@ -97,8 +97,7 @@ public:
   {
     std::size_t stopped = 0;
     for (std::size_t i = audio_streams_.size(); i-- > 0; ) {
-      auto * file_source = dynamic_cast<SndFileSource *>(audio_streams_[i]->source_.get());
-      if (file_source && file_source->file_path() == path && topics_[i] == topic) {
+      if (audio_streams_[i]->file_path() == path && topics_[i] == topic) {
         audio_streams_[i]->shutdown();
         erase_stream(i);
         ++stopped;
@@ -191,7 +190,6 @@ private:
   std::vector<std::unique_ptr<AudioStream>> audio_streams_;
   // The topic each stream in audio_streams_ publishes to, at the same index
   std::vector<std::string> topics_;
-  std::unique_ptr<MessageSource> message_source_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
 };

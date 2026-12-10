@@ -811,49 +811,40 @@ void MessageSink::run(AudioStream * audio_stream)
     topic_.c_str());
 }
 
-void MessageSource::run([[maybe_unused]] AudioStream * audio_stream)
+void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message)
 {
-    // This is just a placeholder, no need for a separate thread as ros2 handles callbacks.
-}
-
-void MessageSource::callback(
-  const audio2_stream_msgs::msg::AudioChunk::SharedPtr message,
-  AudioStream * audio_stream
-)
-{
-  assert(audio_stream);
-  RCLCPP_DEBUG(alog::frames(), "MessageSource received chunk %u of %zu bytes",
-    message->header.sequence, message->data.size());
-  if (message->header.sequence == message->header.SEQUENCE_EOS) {
+  RCLCPP_DEBUG(alog::frames(), "Stream received chunk %u of %zu bytes",
+    message.header.sequence, message.data.size());
+  if (message.header.sequence == message.header.SEQUENCE_EOS) {
     RCLCPP_DEBUG(alog::stream(), "Received end of stream for <%s>",
-      audio_stream->description().c_str());
-        // Let the sink play out the queued audio and then shut the stream down on its own
-        // thread. Calling shutdown() here would block the executor until playback ends.
-    audio_stream->push_empty_to_queue();
+      description().c_str());
+    // Let the sink play out the queued audio and then shut the stream down on its own
+    // thread. Calling shutdown() here would block the executor until playback ends.
+    push_empty_to_queue();
     return;
   }
 
   VIO_SOUNDFILE_HANDLE vio_handle;
 
-  if (auto err = ropen_vio_from_vector(message->data, vio_handle)) {
+  if (auto err = ropen_vio_from_vector(message.data, vio_handle)) {
     RCLCPP_ERROR(alog::stream(), "Failed to open sound file for reading from buffer: %s",
       err->c_str());
     return;
   }
 
   auto r_format = sfg_format_from_sndfile_format(vio_handle.fileh.format());
-  auto w_format = audio_stream->sink_->rw_format_;
+  auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
   std::vector<uint8_t> r_buffer;
   std::vector<uint8_t> w_buffer;
   auto result = create_convert_vectors(r_format, w_format,
-    audio_stream->queue_frames_ * vio_handle.fileh.channels(), r_buffer, w_buffer);
+    queue_frames_ * vio_handle.fileh.channels(), r_buffer, w_buffer);
   if (result.has_value()) {
     RCLCPP_ERROR(alog::stream(), "Failed to create convert vectors: %s", result.value().c_str());
     return;
   }
-  while (!audio_stream->shutdown_flag_.load()) {
+  while (!shutdown_flag_.load()) {
     int samples_read = sfg_read(vio_handle.fileh, r_format, r_buffer.data(),
-      audio_stream->queue_frames_ * vio_handle.fileh.channels());
+      queue_frames_ * vio_handle.fileh.channels());
     if (samples_read <= 0) {
       break;       // End of file or error
     }
@@ -876,20 +867,39 @@ void MessageSource::callback(
         // If the queue is full, drop this chunk to avoid blocking the ROS2 executor.
         // Blocking here would prevent other callbacks from running and cause message delivery
         // delays.
-    if (!audio_stream->queue_.push(w_buffer)) {
+    if (!queue_.push(w_buffer)) {
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
-        "Audio queue is full, dropping audio chunk of <%s>", audio_stream->description().c_str());
+        "Audio queue is full, dropping audio chunk of <%s>", description().c_str());
             // TODO(rkent): move this to another thread to avoid blocking the callback?
             // Still notify in case the consumer is waiting
-      audio_stream->data_available_.store(true);
-      audio_stream->data_available_.notify_one();
+      data_available_.store(true);
+      data_available_.notify_one();
       continue;
     }
-    RCLCPP_DEBUG(alog::frames(), "MessageSource queued %d samples, %zu chunks in queue",
-      samples_converted, audio_stream->queue_.read_available());
-    audio_stream->data_available_.store(true);
-    audio_stream->data_available_.notify_one();
+    RCLCPP_DEBUG(alog::frames(), "Stream queued %d samples, %zu chunks in queue",
+      samples_converted, queue_.read_available());
+    data_available_.store(true);
+    data_available_.notify_one();
   }
+}
+
+
+bool AudioStream::has_source() const
+{
+  return source_ != nullptr;
+}
+
+std::optional<std::string> AudioStream::file_path() const
+{
+  if (const auto * file_source = dynamic_cast<const SndFileSource *>(source_.get())) {
+    return file_source->file_path();
+  }
+  return std::nullopt;
+}
+
+std::size_t AudioStream::queue_room() const
+{
+  return queue_.write_available();
 }
 
 std::optional<std::string> AudioStream::start()

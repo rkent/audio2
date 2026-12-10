@@ -136,11 +136,7 @@ public:
             "play_file_local", 10,
             std::bind(&Audio2PlayNode::play_file_local_callback, this, std::placeholders::_1));
 
-        // Streams and subscriber for audio chunks
-    message_source_ = std::make_unique<MessageSource>(
-            "audio_stream_chunks"
-    );
-
+        // Subscriber for audio chunks, each fed to its stream
         // TODO(rkent): Figure out best QOS settings for audio chunk subscription
     chunk_subscriber_ = this->create_subscription<audio2_stream_msgs::msg::AudioChunk>(
             "audio_stream_chunks", AUDIO_CHUNK_QOS,
@@ -346,8 +342,7 @@ public:
         backlog->second.push_back(msg);
         return;
       }
-      // todo: why isn't this owned by the audio stream?
-      message_source_->callback(msg, audio_stream_raw);
+      audio_stream_raw->feed_chunk(*msg);
       return;
     }
 
@@ -384,7 +379,7 @@ public:
     switch (admit_stream(std::move(audio_stream))) {
       case Admission::StartNow:
         if (AudioStream * started = find_active(key)) {
-          message_source_->callback(msg, started);
+          started->feed_chunk(*msg);
         }
         break;
       case Admission::Enqueue:
@@ -431,8 +426,7 @@ public:
   void stop_file(const std::string & path)
   {
     auto plays_file = [&path](const std::unique_ptr<AudioStream> & stream) {
-        auto * file_source = dynamic_cast<SndFileSource *>(stream->source_.get());
-        return file_source && file_source->file_path() == path;
+        return stream->file_path() == path;
       };
     std::size_t stopped = 0;
     for (auto & stream : audio_streams_) {
@@ -466,14 +460,14 @@ public:
         audio_stream->description().c_str(), audio_streams_.size(), pending_.size());
       const auto now = SteadyClock::now();
       for (auto & stream : audio_streams_) {
-        if (!stream->source_) {
+        if (!stream->has_source()) {
           // A chunk stream: discard its remaining chunks
           dropped_uuids_[stream->uuid().uuid] = now;
         }
         stream->request_shutdown();
       }
       for (auto & stream : pending_) {
-        if (!stream->source_) {
+        if (!stream->has_source()) {
           dropped_uuids_[stream->uuid().uuid] = now;
         }
       }
@@ -526,11 +520,11 @@ public:
         continue;  // Still queued
       }
       while (!chunks.empty() && !stream->stopping() &&
-        stream->queue_.write_available() > BACKLOG_QUEUE_MARGIN)
+        stream->queue_room() > BACKLOG_QUEUE_MARGIN)
       {
         auto chunk = std::move(chunks.front());
         chunks.pop_front();
-        message_source_->callback(chunk, stream);
+        stream->feed_chunk(*chunk);
       }
     }
   }
@@ -540,7 +534,7 @@ public:
   void end_silent_chunk_streams(SteadyClock::time_point now)
   {
     for (auto & stream : audio_streams_) {
-      if (stream->source_ || stream->stopping()) {
+      if (stream->has_source() || stream->stopping()) {
         continue;  // Not a chunk stream, or already stopping
       }
       const UuidKey & key = stream->uuid().uuid;
@@ -661,7 +655,6 @@ private:
   std::map<UuidKey, SteadyClock::time_point> dropped_uuids_;
   // Arrival time of the latest chunk of each chunk stream still awaiting its end-of-stream
   std::map<UuidKey, SteadyClock::time_point> last_chunk_times_;
-  std::unique_ptr<MessageSource> message_source_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<IAudioDeviceProxy> preopened_proxy_;
