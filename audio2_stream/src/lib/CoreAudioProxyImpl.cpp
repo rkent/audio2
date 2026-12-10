@@ -17,17 +17,18 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <cstring>
-#include <mutex>
 #include <thread>
 
 #include "audio2_stream/logging.hpp"
+#include "boost/lockfree/spsc_queue.hpp"
 
 std::unique_ptr<IAudioDeviceProxy> make_default_device_proxy()
 {
@@ -43,7 +44,7 @@ const AudioObjectPropertyElement ELEMENT_MAIN = 0;
 const int NUM_QUEUE_BUFFERS = 3;
 // Smallest audio queue buffer, in frames
 const unsigned long MIN_QUEUE_BUFFER_FRAMES = 256;
-// Wait on the buffer condition this long before re-checking the shutdown flag
+// Wait for a callback this long before re-checking the shutdown flag
 const auto WAIT_INTERVAL = std::chrono::milliseconds(100);
 // A started queue that makes no progress for this long has lost its device
 const auto STALL_TIMEOUT = std::chrono::seconds(2);
@@ -222,57 +223,10 @@ bool make_stream_format(
   return true;
 }
 
-// Fixed-size circular byte buffer
-class ByteRing
-{
-public:
-  void reset(size_t capacity)
-  {
-    data_.assign(capacity, 0);
-    head_ = 0;
-    size_ = 0;
-  }
-  void clear()
-  {
-    data_.clear();
-    head_ = 0;
-    size_ = 0;
-  }
-  size_t size() const {return size_;}
-  size_t capacity() const {return data_.size();}
-  size_t space() const {return data_.size() - size_;}
-
-  // Append up to n bytes; returns the number appended
-  size_t push(const uint8_t * src, size_t n)
-  {
-    n = std::min(n, space());
-    size_t tail = (head_ + size_) % capacity();
-    size_t first = std::min(n, capacity() - tail);
-    std::memcpy(data_.data() + tail, src, first);
-    std::memcpy(data_.data(), src + first, n - first);
-    size_ += n;
-    return n;
-  }
-
-  // Remove up to n bytes from the front, copying them to dst if not null; returns the count
-  size_t pop(uint8_t * dst, size_t n)
-  {
-    n = std::min(n, size_);
-    if (dst) {
-      size_t first = std::min(n, capacity() - head_);
-      std::memcpy(dst, data_.data() + head_, first);
-      std::memcpy(dst + first, data_.data(), n - first);
-    }
-    head_ = capacity() ? (head_ + n) % capacity() : 0;
-    size_ -= n;
-    return n;
-  }
-
-private:
-  std::vector<uint8_t> data_;
-  size_t head_ = 0;
-  size_t size_ = 0;
-};
+// The audio queue's callbacks run on its own thread, and read() and write() on the stream's. The
+// two share only lock-free state: a single-producer, single-consumer byte queue, atomics, and a
+// semaphore the callbacks signal, so neither side can block the other.
+using ByteQueue = boost::lockfree::spsc_queue<uint8_t>;
 
 }  // namespace
 
@@ -306,27 +260,86 @@ struct CoreAudioProxyImpl::Impl
   UInt32 queue_buffer_bytes = 0;
   unsigned int samplerate = 0;
 
-  // Shared with the audio queue's callback thread
-  mutable std::mutex mutex;
-  std::condition_variable cond;
-  ByteRing ring;                   // playback: written, not yet queued; capture: not yet read
+  // Audio between this proxy and the audio queue. Playback: write() produces, and the output
+  // callback consumes (start_playback() too, before the queue starts). Capture: the input
+  // callback produces, and read() consumes. Made in open(), while no callback can run, and
+  // freed in dispose(), after the last one.
+  std::unique_ptr<ByteQueue> ring;
+  size_t ring_capacity = 0;
   size_t start_threshold = 0;      // playback starts once the ring holds this many bytes
+
+  // The stream's thread only
   bool started = false;
-  bool draining = false;           // playback: stop re-queuing buffers once the ring is empty
-  bool stopping = false;           // the queue is being stopped; callbacks must not re-queue
-  int in_flight = 0;               // playback buffers queued with Core Audio
   std::string error;
 
+  // Shared with the audio queue's callback thread
+  std::atomic<bool> draining{false};  // playback: stop re-queuing buffers once the ring is empty
+  std::atomic<bool> stopping{false};  // the queue is being stopped; callbacks must not re-queue
+  std::atomic<int> in_flight{0};      // playback buffers queued with Core Audio
+  std::atomic<bool> overrun{false};   // capture: the ring was full, so captured audio was dropped
+  // The first failure in a callback, which only records it
+  std::atomic<OSStatus> callback_status{noErr};
+  // Signalled by the callbacks when they make room or add audio. Signals that come while no one
+  // waits make that many later waits return at once; every waiter checks again, so that costs
+  // only a pass of its loop. dispatch_semaphore_signal() takes no lock.
+  dispatch_semaphore_t progress;
+
+  Impl()
+  : progress(dispatch_semaphore_create(0))
+  {}
+
+  ~Impl()
+  {
+    dispose();
+    dispatch_release(progress);
+  }
+
+  Impl(const Impl &) = delete;
+  Impl & operator=(const Impl &) = delete;
+
+  // Wait for a callback's signal, at most timeout
+  void wait(std::chrono::nanoseconds timeout)
+  {
+    dispatch_semaphore_wait(progress, dispatch_time(DISPATCH_TIME_NOW, timeout.count()));
+  }
+
+  // Playback bytes in the ring. On the stream's thread, the ring's producer.
+  size_t queued_bytes() const
+  {
+    return ring ? ring_capacity - ring->write_available() : 0;
+  }
+
+  void record_callback_failure(OSStatus status)
+  {
+    OSStatus expected = noErr;
+    callback_status.compare_exchange_strong(expected, status);
+  }
+
+  std::string callback_error() const
+  {
+    const OSStatus status = callback_status.load();
+    if (status == noErr) {
+      return std::string();
+    }
+    return status_error(direction == AudioDirection::Playback ?
+             "cannot queue playback buffer" : "cannot queue capture buffer", status);
+  }
+
+  bool failed() const
+  {
+    return !error.empty() || callback_status.load() != noErr;
+  }
+
   // Fill a playback buffer from the ring. Returns false if it should not be queued (drained).
-  // Called with the mutex held.
   bool fill_output(AudioQueueBufferRef buffer)
   {
     auto * dst = static_cast<uint8_t *>(buffer->mAudioData);
-    size_t got = ring.pop(dst, queue_buffer_bytes);
-    if (got == 0 && draining) {
+    size_t got = ring->pop(dst, queue_buffer_bytes);
+    const bool drain = draining.load();
+    if (got == 0 && drain) {
       return false;
     }
-    if (!draining && got < queue_buffer_bytes) {
+    if (!drain && got < queue_buffer_bytes) {
       // Underrun: pad with silence (all-zero bytes in every sample format) to keep running
       std::memset(dst + got, 0, queue_buffer_bytes - got);
       got = queue_buffer_bytes;
@@ -338,19 +351,16 @@ struct CoreAudioProxyImpl::Impl
   static void output_callback(void * user, AudioQueueRef queue, AudioQueueBufferRef buffer)
   {
     auto * impl = static_cast<Impl *>(user);
-    std::lock_guard<std::mutex> lock(impl->mutex);
-    if (!impl->stopping && impl->fill_output(buffer)) {
+    if (!impl->stopping.load() && impl->fill_output(buffer)) {
       OSStatus status = AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr);
       if (status == noErr) {
-        impl->cond.notify_all();
+        dispatch_semaphore_signal(impl->progress);
         return;
       }
-      if (impl->error.empty()) {
-        impl->error = status_error("cannot queue playback buffer", status);
-      }
+      impl->record_callback_failure(status);
     }
-    impl->in_flight--;
-    impl->cond.notify_all();
+    impl->in_flight.fetch_sub(1);
+    dispatch_semaphore_signal(impl->progress);
   }
 
   static void input_callback(
@@ -358,55 +368,47 @@ struct CoreAudioProxyImpl::Impl
     const AudioTimeStamp *, UInt32, const AudioStreamPacketDescription *)
   {
     auto * impl = static_cast<Impl *>(user);
-    std::lock_guard<std::mutex> lock(impl->mutex);
-    if (impl->stopping) {
+    if (impl->stopping.load()) {
       return;
     }
     const auto * src = static_cast<const uint8_t *>(buffer->mAudioData);
-    size_t bytes = buffer->mAudioDataByteSize;
-    if (bytes > impl->ring.space()) {
-      // read() has fallen behind: drop the oldest audio, whole frames only
-      size_t excess = bytes - impl->ring.space();
-      excess = (excess + impl->bytes_per_frame - 1) / impl->bytes_per_frame * impl->bytes_per_frame;
-      impl->ring.pop(nullptr, excess);
+    const size_t bytes = buffer->mAudioDataByteSize;
+    if (bytes > impl->ring->write_available()) {
+      // read() has fallen behind. Only read() may remove audio, so drop this buffer and have
+      // read() drop what it has not read.
+      impl->overrun.store(true);
+    } else {
+      impl->ring->push(src, bytes);
     }
-    impl->ring.push(src, bytes);
-    impl->cond.notify_all();
+    dispatch_semaphore_signal(impl->progress);
     OSStatus status = AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr);
-    if (status != noErr && impl->error.empty()) {
-      impl->error = status_error("cannot queue capture buffer", status);
+    if (status != noErr) {
+      impl->record_callback_failure(status);
     }
   }
 
-  // Queue the playback buffers and start. Called without the mutex held.
+  // Queue the playback buffers and start. Until the queue starts no callback runs, so this
+  // thread may consume from the ring.
   OSStatus start_playback()
   {
     for (AudioQueueBufferRef buffer : buffers) {
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (!fill_output(buffer)) {
-          break;
-        }
-        in_flight++;
+      if (!fill_output(buffer)) {
+        break;
       }
+      in_flight.fetch_add(1);
       OSStatus status = AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr);
       if (status != noErr) {
-        std::lock_guard<std::mutex> lock(mutex);
-        in_flight--;
+        in_flight.fetch_sub(1);
         return status;
       }
     }
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      if (in_flight == 0) {
-        return noErr;  // Nothing to play
-      }
-      started = true;
+    if (in_flight.load() == 0) {
+      return noErr;  // Nothing to play
     }
+    started = true;
     OSStatus status = AudioQueueStart(queue, nullptr);
     if (status != noErr) {
       // The queued buffers will never play, so there is nothing to drain
-      std::lock_guard<std::mutex> lock(mutex);
       started = false;
     }
     return status;
@@ -415,22 +417,20 @@ struct CoreAudioProxyImpl::Impl
   void dispose()
   {
     if (queue) {
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        stopping = true;
-      }
+      stopping.store(true);
       AudioQueueStop(queue, true);
       // Disposing synchronously guarantees no callback runs after this
       AudioQueueDispose(queue, true);
       queue = nullptr;
     }
     buffers.clear();
-    std::lock_guard<std::mutex> lock(mutex);
-    ring.clear();
+    ring.reset();
+    ring_capacity = 0;
     started = false;
-    draining = false;
-    stopping = false;
-    in_flight = 0;
+    draining.store(false);
+    stopping.store(false);
+    in_flight.store(0);
+    overrun.store(false);
     bytes_per_frame = 0;
     queue_buffer_bytes = 0;
   }
@@ -452,16 +452,12 @@ bool CoreAudioProxyImpl::is_open() const
 
 std::string CoreAudioProxyImpl::get_error() const
 {
-  std::lock_guard<std::mutex> lock(impl_->mutex);
-  return impl_->error;
+  return impl_->error.empty() ? impl_->callback_error() : impl_->error;
 }
 
 int CoreAudioProxyImpl::fail(const std::string & message)
 {
-  {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->error = message;
-  }
+  impl_->error = message;
   RCLCPP_DEBUG(audio2_stream::logging::device(), "%s", message.c_str());
   return -1;
 }
@@ -544,10 +540,9 @@ std::optional<std::string> CoreAudioProxyImpl::open(
 {
   impl_->dispose();
   impl_->preopened = false;
-  {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->error.clear();
-  }
+  // No callback runs once disposed
+  impl_->error.clear();
+  impl_->callback_status.store(noErr);
   if (params.channels == 0 || params.samplerate == 0) {
     std::string error = "Core Audio: invalid stream parameters: channels=" +
       std::to_string(params.channels) + ", samplerate=" + std::to_string(params.samplerate);
@@ -624,17 +619,15 @@ std::optional<std::string> CoreAudioProxyImpl::open(
     }
 
     if (direction == AudioDirection::Playback) {
-      std::lock_guard<std::mutex> lock(impl_->mutex);
-      impl_->ring.reset(params.buffer_frames * asbd.mBytesPerFrame);
+      impl_->ring_capacity = params.buffer_frames * asbd.mBytesPerFrame;
+      impl_->ring = std::make_unique<ByteQueue>(impl_->ring_capacity);
       // Start playback once half the buffer is filled, like ALSA's start threshold
-      impl_->start_threshold = impl_->ring.capacity() / 2;
+      impl_->start_threshold = impl_->ring_capacity / 2;
     } else {
-      {
-        std::lock_guard<std::mutex> lock(impl_->mutex);
-        impl_->ring.reset(static_cast<size_t>(std::max<unsigned long>(params.buffer_frames,
-          static_cast<unsigned long>(params.samplerate) * CAPTURE_PENDING_SECONDS)) *
-          asbd.mBytesPerFrame);
-      }
+      impl_->ring_capacity = static_cast<size_t>(std::max<unsigned long>(params.buffer_frames,
+        static_cast<unsigned long>(params.samplerate) * CAPTURE_PENDING_SECONDS)) *
+        asbd.mBytesPerFrame;
+      impl_->ring = std::make_unique<ByteQueue>(impl_->ring_capacity);
       // Capture runs continuously; playback starts once data is buffered (see write())
       for (AudioQueueBufferRef buffer : impl_->buffers) {
         status = AudioQueueEnqueueBuffer(impl_->queue, buffer, 0, nullptr);
@@ -649,7 +642,6 @@ std::optional<std::string> CoreAudioProxyImpl::open(
         error = status_error("cannot start capture", status);
         break;
       }
-      std::lock_guard<std::mutex> lock(impl_->mutex);
       impl_->started = true;
     }
 
@@ -661,7 +653,7 @@ std::optional<std::string> CoreAudioProxyImpl::open(
     format_ = format;
     params.format = format;
     params.buffer_frames = static_cast<unsigned long>(
-      (impl_->ring.capacity() + impl_->buffers.size() * impl_->queue_buffer_bytes) /
+      (impl_->ring_capacity + impl_->buffers.size() * impl_->queue_buffer_bytes) /
       asbd.mBytesPerFrame);
     RCLCPP_DEBUG(audio2_stream::logging::device(),
       "Opened Core Audio device %s for %s: buffer %lu frames", params.device.c_str(),
@@ -685,35 +677,30 @@ void CoreAudioProxyImpl::close()
   }
   if (impl_->direction == AudioDirection::Playback) {
     // Drain: let queued playback finish, like snd_pcm_drain
-    bool start = false;
-    size_t queued_bytes = 0;
-    {
-      std::lock_guard<std::mutex> lock(impl_->mutex);
-      impl_->draining = true;
-      // After a device error, queued audio cannot play; do not wait for it
-      start = !impl_->started && impl_->ring.size() > 0 && impl_->error.empty();
-      queued_bytes = impl_->ring.size() +
-        static_cast<size_t>(impl_->in_flight) * impl_->queue_buffer_bytes;
-    }
+    impl_->draining.store(true);
+    // After a device error, queued audio cannot play; do not wait for it
+    const bool start = !impl_->started && impl_->queued_bytes() > 0 && !impl_->failed();
+    size_t queued_bytes = impl_->queued_bytes() +
+      static_cast<size_t>(impl_->in_flight.load()) * impl_->queue_buffer_bytes;
     if (start) {
       OSStatus status = impl_->start_playback();
       if (status != noErr) {
         fail(status_error("cannot start playback", status));
       }
-      std::lock_guard<std::mutex> lock(impl_->mutex);
-      queued_bytes = impl_->ring.size() + impl_->buffers.size() * impl_->queue_buffer_bytes;
+      queued_bytes = impl_->queued_bytes() + impl_->buffers.size() * impl_->queue_buffer_bytes;
     }
     int drain_ms = static_cast<int>(1000ULL * queued_bytes /
       std::max(impl_->bytes_per_frame * impl_->samplerate, 1u)) + DRAIN_MARGIN_MS;
     auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(drain_ms);
-    bool started = false;
-    {
-      std::unique_lock<std::mutex> lock(impl_->mutex);
-      impl_->cond.wait_until(lock, deadline,
-        [this] {return !impl_->started || impl_->in_flight == 0;});
-      started = impl_->started;
+    // Each callback that does not re-queue its buffer signals
+    while (impl_->started && impl_->in_flight.load() > 0) {
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= deadline) {
+        break;
+      }
+      impl_->wait(std::min<std::chrono::nanoseconds>(deadline - now, WAIT_INTERVAL));
     }
-    if (started) {
+    if (impl_->started) {
       // All buffers are back; stop once the device has played the last of them
       AudioQueueStop(impl_->queue, false);
       UInt32 running = 1;
@@ -755,31 +742,24 @@ int CoreAudioProxyImpl::write(
     if (shutdown_flag && shutdown_flag->load()) {
       break;
     }
-    bool start = false;
-    {
-      std::unique_lock<std::mutex> lock(impl_->mutex);
-      if (!impl_->error.empty()) {
-        return -1;
-      }
-      if (impl_->ring.space() < bytes_per_frame) {
-        impl_->cond.wait_for(lock, WAIT_INTERVAL);
-        if (impl_->ring.space() < bytes_per_frame) {
-          if (std::chrono::steady_clock::now() - last_progress > STALL_TIMEOUT) {
-            lock.unlock();
-            return fail("Core Audio playback stalled; the device may have been removed");
-          }
-          continue;
-        }
-      }
-      // Whole frames only, so a frame is never split between the ring's two ends
-      size_t count = std::min(impl_->ring.space(), frames * bytes_per_frame - written);
-      count -= count % bytes_per_frame;
-      impl_->ring.push(src + written, count);
-      written += count;
-      last_progress = std::chrono::steady_clock::now();
-      start = !impl_->started && impl_->ring.size() >= impl_->start_threshold;
+    if (impl_->failed()) {
+      return -1;
     }
-    if (start) {
+    // Whole frames only, so the ring always holds whole frames
+    size_t space = impl_->ring->write_available();
+    space -= space % bytes_per_frame;
+    if (space == 0) {
+      impl_->wait(WAIT_INTERVAL);
+      if (std::chrono::steady_clock::now() - last_progress > STALL_TIMEOUT) {
+        return fail("Core Audio playback stalled; the device may have been removed");
+      }
+      continue;
+    }
+    const size_t count = std::min(space, frames * bytes_per_frame - written);
+    impl_->ring->push(src + written, count);
+    written += count;
+    last_progress = std::chrono::steady_clock::now();
+    if (!impl_->started && impl_->queued_bytes() >= impl_->start_threshold) {
       OSStatus status = impl_->start_playback();
       if (status != noErr) {
         return fail(status_error("cannot start playback", status));
@@ -810,27 +790,32 @@ int CoreAudioProxyImpl::read(
   size_t got = 0;  // bytes
   auto last_progress = std::chrono::steady_clock::now();
 
+  if (impl_->overrun.exchange(false)) {
+    // Reading fell so far behind that captured audio was dropped: skip what is waiting too,
+    // and carry on from the newest audio
+    const size_t dropped = impl_->ring->consume_all([](uint8_t) {});
+    RCLCPP_DEBUG(audio2_stream::logging::device(),
+      "Core Audio capture fell behind; dropped %zu frames", dropped / bytes_per_frame);
+  }
   while (got < wanted) {
     if (shutdown_flag && shutdown_flag->load()) {
       break;
     }
-    std::unique_lock<std::mutex> lock(impl_->mutex);
-    if (!impl_->error.empty()) {
+    if (impl_->failed()) {
       return -1;
     }
-    if (impl_->ring.size() < bytes_per_frame) {
-      impl_->cond.wait_for(lock, WAIT_INTERVAL);
-      if (impl_->ring.size() < bytes_per_frame) {
-        if (std::chrono::steady_clock::now() - last_progress > STALL_TIMEOUT) {
-          lock.unlock();
-          return fail("Core Audio capture stalled; the device may have been removed");
-        }
-        continue;
+    // The input callback adds whole frames
+    const size_t available = impl_->ring->read_available();
+    if (available < bytes_per_frame) {
+      impl_->wait(WAIT_INTERVAL);
+      if (std::chrono::steady_clock::now() - last_progress > STALL_TIMEOUT) {
+        return fail("Core Audio capture stalled; the device may have been removed");
       }
+      continue;
     }
-    size_t count = std::min(impl_->ring.size(), wanted - got);
+    size_t count = std::min(available, wanted - got);
     count -= count % bytes_per_frame;
-    impl_->ring.pop(dst + got, count);
+    impl_->ring->pop(dst + got, count);
     got += count;
     last_progress = std::chrono::steady_clock::now();
   }

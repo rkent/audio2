@@ -14,7 +14,9 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <vector>
 
 #include "audio2_stream/CoreAudioProxyImpl.hpp"
@@ -143,6 +145,35 @@ TEST(CoreAudioProxyTest, CloseDrainsPlayback)
   EXPECT_LT(elapsed, std::chrono::seconds(2));
 }
 
+TEST(CoreAudioProxyTest, WriteKeepsPaceWithPlayback)
+{
+  REQUIRE_DEVICE(AudioDirection::Playback);
+  CoreAudioProxyImpl proxy;
+  DeviceParams params;
+  params.device = "default";
+  params.channels = 1;
+  params.samplerate = 48000;
+  params.format = SampleFormat::Float;
+  auto result = proxy.open(params, AudioDirection::Playback);
+  ASSERT_FALSE(result.has_value()) << *result;
+
+  // 1 s of silence in 10 ms writes. Once the buffer is full, each write waits for the callbacks
+  // to make room; if they did not wake it, it would wait out its full poll interval each time
+  // and fall far behind real time.
+  std::vector<float> chunk(480, 0.0f);
+  auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < 100; ++i) {
+    ASSERT_EQ(proxy.write(static_cast<int>(chunk.size()), chunk.data(), 1),
+      static_cast<int>(chunk.size())) << proxy.get_error();
+  }
+  auto elapsed = std::chrono::steady_clock::now() - start;
+  // About 1 s: less by what the buffers hold, more by the queue's start-up (1.13 s on an
+  // Intel Mac mini, with and without the lock-free rework)
+  EXPECT_GE(elapsed, std::chrono::milliseconds(600));
+  EXPECT_LT(elapsed, std::chrono::milliseconds(1600));
+  proxy.close();
+}
+
 TEST(CoreAudioProxyTest, AllFormatsOpen)
 {
   REQUIRE_DEVICE(AudioDirection::Playback);
@@ -222,6 +253,31 @@ TEST(CoreAudioProxyTest, CaptureAtLowRate)
   auto elapsed = std::chrono::steady_clock::now() - start;
   EXPECT_GE(elapsed, std::chrono::milliseconds(100));
   EXPECT_LT(elapsed, std::chrono::seconds(2));
+}
+
+TEST(CoreAudioProxyTest, CaptureDropsBacklogWhenReadFallsBehind)
+{
+  REQUIRE_DEVICE(AudioDirection::Capture);
+  CoreAudioProxyImpl proxy;
+  DeviceParams params;
+  params.device = "default";
+  params.channels = 1;
+  params.samplerate = 16000;
+  params.format = SampleFormat::Float;
+  auto result = proxy.open(params, AudioDirection::Capture);
+  ASSERT_FALSE(result.has_value()) << *result;
+
+  // Not reading for longer than the proxy keeps captured audio (1 s) overruns it. The next
+  // read() drops the backlog, so its audio is new, and takes about as long as it lasts to come.
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  std::vector<float> buffer(1600, 0.0f);  // 100 ms
+  auto start = std::chrono::steady_clock::now();
+  EXPECT_EQ(proxy.read(static_cast<int>(buffer.size()), buffer.data(), 1), 1600) <<
+    proxy.get_error();
+  auto elapsed = std::chrono::steady_clock::now() - start;
+  EXPECT_GE(elapsed, std::chrono::milliseconds(50));
+  EXPECT_LT(elapsed, std::chrono::seconds(2));
+  proxy.close();
 }
 
 TEST(CoreAudioProxyTest, ReadStopsOnShutdownFlag)
