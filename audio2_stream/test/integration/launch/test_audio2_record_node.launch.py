@@ -48,6 +48,16 @@ from unique_identifier_msgs.msg import UUID
 _domain_reservation = contextlib.ExitStack()
 DOMAIN_ID = _domain_reservation.enter_context(domain_coordinator.domain_id())
 
+# Find only this computer's nodes. domain_coordinator gives each test a domain no other test on
+# this computer uses, but DDS also finds nodes on other computers of the network, and another
+# computer running these tests at the same time can use the same domain: its results would then
+# arrive here. Humble names the setting ROS_LOCALHOST_ONLY; later distros, which warn that it is
+# deprecated, ROS_AUTOMATIC_DISCOVERY_RANGE. Set here, before rclpy.init(), for this process, and
+# passed to the node under test.
+LOCALHOST_ENV = ({'ROS_LOCALHOST_ONLY': '1'} if os.environ.get('ROS_DISTRO') == 'humble'
+                 else {'ROS_AUTOMATIC_DISCOVERY_RANGE': 'LOCALHOST'})
+os.environ.update(LOCALHOST_ENV)
+
 # Where the node under test writes its recordings
 RECORD_DIR = Path(tempfile.mkdtemp(prefix='audio2_record_test_'))
 AUTO_TOPIC = 'auto_chunks'
@@ -97,7 +107,7 @@ def generate_test_description():
             'auto_record': True,
             'file_pattern': str(RECORD_DIR / 'auto_{description}.wav'),
         }],
-        additional_env={'ROS_DOMAIN_ID': str(DOMAIN_ID)},
+        additional_env={'ROS_DOMAIN_ID': str(DOMAIN_ID), **LOCALHOST_ENV},
         output='screen',
         emulate_tty=True,
     )
