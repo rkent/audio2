@@ -187,6 +187,30 @@ public:
   // is dropped. The end-of-stream chunk ends the stream after the audio already queued.
   void feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message);
 
+  // The stream parameters: zero until they are fixed (fix_parms()), except queue_frames()
+  int samplerate() const {return samplerate_;}
+  int channels() const {return channels_;}
+  // Frames per queued chunk
+  int queue_frames() const {return queue_frames_;}
+
+  // For terminals and calls that block: the flag behind stopping(), to wait on or poll
+  const std::atomic<bool> & stop_flag() const {return shutdown_flag_;}
+
+  // For the stream's source (or whatever feeds the stream): queue a chunk of audio in the
+  // sink's format and wake the sink. Returns false, dropping the chunk, if the queue is full.
+  bool push_chunk(const std::vector<uint8_t> & chunk);
+
+  // For the stream's sink: wait until a chunk has been queued, the stream has ended or
+  // shutdown has been requested, since the last wait.
+  void wait_for_data();
+  // Take the next queued chunk, if there is one. An empty chunk marks the end of the stream.
+  bool pop_chunk(std::vector<uint8_t> & chunk);
+  // How many chunks are queued
+  std::size_t queued_chunks() const;
+  // The source has ended with the queue full, so without an end marker: the sink stops once
+  // it has emptied the queue.
+  bool end_of_stream() const {return end_of_stream_.load();}
+
   std::atomic<bool> shutdown_flag_;
   std::atomic<bool> data_available_;
     // TODO(rkent): consider making this a unique pointer to reduce copies
@@ -214,9 +238,9 @@ public:
   // Does not push the end marker.
   void process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format);
   // Queue audio from the source as it is produced, for sources that deliver audio in pieces
-  // of any size. data holds frames frames of interleaved samples in r_format, with channels_
+  // of any size. data holds frames frames of interleaved samples in r_format, with channels()
   // samples per frame (fixing the stream parameters first if needed). Audio is converted to the
-  // sink's format and queued in chunks of queue_frames_ frames, paced to play in real time; a
+  // sink's format and queued in chunks of queue_frames() frames, paced to play in real time; a
   // partial chunk is kept until more audio arrives or flush_source_audio() is called. Returns
   // an error message if the audio cannot be queued. Once the stream is shutting down, audio is
   // discarded.
@@ -224,7 +248,7 @@ public:
     const void * data, std::size_t frames,
     SfgRwFormat r_format);
   // Queue the partial chunk kept by push_source_audio(), if any. Call when the source has no
-  // more audio, before push_empty_to_queue().
+  // more audio, before end_stream().
   std::optional<std::string> flush_source_audio();
   // Set the source's samplerate and channel count, for sources that learn their format while
   // running, and fix the stream parameters. Call before the source's first audio. Returns an
@@ -234,8 +258,8 @@ public:
   std::optional<std::string> fix_parms();
   bool parms_fixed();
   // Tell the sink the stream has ended, after the audio already queued. Pushes the end marker
-  // (an empty buffer), or sets end_of_stream_ if the queue has no room for it.
-  void push_empty_to_queue();
+  // (an empty buffer), or sets end_of_stream() if the queue has no room for it.
+  void end_stream();
 
 private:
   const unique_identifier_msgs::msg::UUID stream_uuid_;
@@ -296,7 +320,7 @@ public:
   bool are_parms_bound_;  // Are the config_ranges_ set?
 
   virtual void run(AudioStream * audio_stream) = 0;
-  // Called from any thread once the stream's shutdown_flag_ is set, possibly more than once.
+  // Called from any thread once the stream is stopping(), possibly more than once.
   // A terminal whose run() can block without checking the flag should wake it.
   virtual void on_shutdown_requested() {}
 };

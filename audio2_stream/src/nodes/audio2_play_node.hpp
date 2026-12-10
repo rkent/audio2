@@ -552,7 +552,7 @@ public:
       RCLCPP_WARN(rcl_logger,
         "No audio chunk for %.1f s on stream <%s>, ending it without end-of-stream",
         CHUNK_STREAM_TIMEOUT_S, stream->description().c_str());
-      stream->push_empty_to_queue();
+      stream->end_stream();
       last_chunk_times_.erase(last);
       dropped_uuids_[key] = now;
     }

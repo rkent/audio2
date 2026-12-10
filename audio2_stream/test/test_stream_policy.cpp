@@ -260,7 +260,7 @@ TEST(DeviceSinkStop, EndOfStreamFlagPlaysQueuedAudio)
   auto audio_writes = std::make_shared<std::atomic<int>>(0);
   int chunks = 0;
   auto stream = make_paced_stream(audio_writes, chunks);
-  stream->push_empty_to_queue();  // No room for the marker
+  stream->end_stream();  // No room for the marker
   ASSERT_TRUE(stream->end_of_stream_.load());
   ASSERT_FALSE(stream->start().has_value());
 
