@@ -32,7 +32,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 
 ## Parameters
 
-The play node's parameters are listed in [audio2_play_node.md](audio2_play_node.md) and the capture node's in [audio2_capture_node.md](audio2_capture_node.md). Since both nodes have parameters named `device_name`, `sample_format`, `stream_queue_frames` and `log_frames`, set them per node: with a parameter file that has a section for each node, as [`launch/audio2.launch.py`](../../launch/audio2.launch.py) does, or as `-p` overrides only where both nodes should get the value.
+The play node's parameters are listed in [audio2_play_node.md](audio2_play_node.md) and the capture node's in [audio2_capture_node.md](audio2_capture_node.md). Since both nodes have parameters named `device_name`, `stream_queue_frames` and `log_frames`, set them per node: with a parameter file that has a section for each node, as [`launch/audio2.launch.py`](../../launch/audio2.launch.py) does, or as `-p` overrides only where both nodes should get the value.
 
 The capture node's echo cancellation parameters:
 
@@ -97,5 +97,5 @@ The reference follows the devices' reported delays slowly, averaged over a few s
 
 ## Notes
 
-- Echo cancellation needs float playback and capture (the default `sample_format`, 14). With another format it is skipped, with a warning.
+- Echo cancellation works whatever sample format the devices are opened with, since their audio is converted to float first.
 - Each mic channel is cancelled separately against the same mono reference. A stereo capture costs twice the CPU of a mono one.

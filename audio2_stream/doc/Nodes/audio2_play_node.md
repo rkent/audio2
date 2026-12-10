@@ -25,7 +25,6 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `device_name` | string | `"default"` | Audio device for playback. Linux: ALSA device name. Windows: `"default"` for the default endpoint, or part of a device's friendly name, or its endpoint ID |
-| `sample_format` | integer | `14` (`SampleFormat::Float`) | Audio sample format for playback (`SampleFormat` value) |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
 | `tts_preload` | string array | `[]` | Text-to-speech engines (plugins or workers) to initialize at startup (in the background), by provider name. Other engines are initialized on first use. Read-only |
 | `tts_default_provider` | string | `piper` | Text-to-speech provider for requests that name none. If it is empty or not installed, a warning is logged and the first installed worker in name order is used. Read-only |
@@ -120,4 +119,4 @@ ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
 - Multiple audio streams can play concurrently, managed by unique UUIDs. See [Stream Handling](#stream-handling)
 - The node automatically handles format conversions for TTS sources
 - Finished audio streams are automatically cleaned up every 20ms
-- The `sample_format` parameter value 14 corresponds to `SampleFormat::Float` (`sample_format.hpp`), numbered like ALSA's `snd_pcm_format_t`
+- Audio is played as float. A device that cannot play float is opened with 32-bit or 16-bit integer samples instead, and the audio is converted for it

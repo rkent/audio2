@@ -998,12 +998,7 @@ void AudioStream::shutdown()
 
 void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
 {
-  int samplerate = fileh.samplerate();
-    // Messages will be sent at a constant rate based on samplerate and buffer size.
-  auto duration = std::chrono::microseconds(static_cast<int64_t>(1'000'000.0 *
-      queue_frames_ / (samplerate)));
-
-        // These were probably set during the open, but reset here to be sure.
+  // These were probably set during the open, but reset here to be sure.
   if (source_) {
     source_->config_ranges_->samplerate_values = {fileh.samplerate()};
     source_->config_ranges_->channel_values = {fileh.channels()};
@@ -1021,58 +1016,24 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
     loop_fileh(fileh);
     return;
   }
-  auto r_format = sfg_format_from_sndfile_format(fileh.format());
-  auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
-  RCLCPP_DEBUG(alog::stream(), "Reading <%s>: %lld frames, file format 0x%X, r_format %d, "
-    "w_format %d", description_.c_str(), static_cast<long long>(fileh.frames()), fileh.format(),
-    r_format, w_format);
-  std::vector<uint8_t> r_buffer;
-  std::vector<uint8_t> w_buffer;
-  auto result = create_convert_vectors(r_format, w_format,
-    queue_frames_ * fileh.channels(), r_buffer, w_buffer);
-  if (result.has_value()) {
-    RCLCPP_ERROR(alog::stream(), "Failed to create convert vectors: %s", result.value().c_str());
-    return;
+  RCLCPP_DEBUG(alog::stream(), "Reading <%s>: %lld frames, file format 0x%X",
+    description_.c_str(), static_cast<long long>(fileh.frames()), fileh.format());
+
+  // libsndfile converts any file format to float, as the stream's queue holds
+  std::vector<float> buffer(static_cast<std::size_t>(queue_frames_) * fileh.channels());
+  std::optional<std::string> error;
+  while (!shutdown_flag_.load() && !error) {
+    const sf_count_t frames = fileh.readf(buffer.data(), queue_frames_);
+    if (frames <= 0) {
+      break;  // End of file
+    }
+    error = push_source_audio(buffer.data(), static_cast<std::size_t>(frames), SFG_FLOAT);
   }
-
-  auto next_time = std::chrono::steady_clock::now();
-  while (!shutdown_flag_.load()) {
-    int samples_read = sfg_read(fileh, r_format, r_buffer.data(),
-      queue_frames_ * fileh.channels());
-    if (samples_read <= 0) {
-      break;       // End of file or error
-    }
-    int samples_converted = convert_types(r_format, w_format, r_buffer.data(), w_buffer.data(),
-      samples_read);
-    if (samples_converted < 0) {
-      RCLCPP_ERROR(alog::stream(), "Error converting audio data for streaming: %d",
-        samples_converted);
-      break;
-    } else if (samples_converted != samples_read) {
-      RCLCPP_ERROR(alog::stream(), "Mismatch in converted samples count: expected %d, got %d",
-        samples_read, samples_converted);
-      break;
-    }
-
-        // Resize buffer to actual converted sample count to avoid pushing garbage data
-    w_buffer.resize(samples_converted * sample_size_from_sfg_format(w_format));
-
-        // Try to push to the queue without blocking.
-    if (!queue_.push(w_buffer)) {
-      RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
-        "Audio queue is full, dropping audio chunk of <%s>", description_.c_str());
-            // TODO(rkent): move this to another thread to avoid blocking the callback?
-            // Still notify in case the consumer is waiting
-      data_available_.store(true);
-      data_available_.notify_one();
-      continue;
-    }
-    RCLCPP_DEBUG(alog::frames(), "File source queued %d samples, %zu chunks in queue",
-      samples_converted, queue_.read_available());
-    data_available_.store(true);
-    data_available_.notify_one();
-    next_time += duration;
-    std::this_thread::sleep_until(next_time);
+  if (!error) {
+    error = flush_source_audio();  // Discards the partial chunk once shutdown is requested
+  }
+  if (error) {
+    RCLCPP_ERROR(alog::stream(), "Cannot play <%s>: %s", description_.c_str(), error->c_str());
   }
 }
 
@@ -1285,21 +1246,28 @@ std::optional<std::string> AudioStream::push_source_chunk(
     source_next_time_ = now;
   }
 
-  // Try to push to the queue without blocking
-  if (queue_.push(w_buffer)) {
-    RCLCPP_DEBUG(alog::frames(), "Source queued %d samples, %zu chunks in queue",
-      samples_converted, queue_.read_available());
-  } else {
-    RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
-      "Audio queue is full, dropping audio chunk of <%s>", description_.c_str());
+  // These sources are not real time, so when the queue is full, wait for room rather than drop
+  // the chunk: a sink that falls behind (a device slow to start, say) only delays the audio.
+  // The sink sets shutdown_flag_ if it stops, which ends the wait.
+  int frames = samples / channels_;
+  const auto chunk_duration = std::chrono::microseconds(
+    static_cast<int64_t>(1'000'000.0 * frames / samplerate_));
+  while (!queue_.push(w_buffer)) {
+    if (shutdown_flag_.load()) {
+      return std::nullopt;
+    }
+    RCLCPP_DEBUG_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
+      "Audio queue of <%s> is full, waiting for room", description_.c_str());
+    data_available_.store(true);
+    data_available_.notify_one();
+    std::this_thread::sleep_for(chunk_duration / 2);
   }
-  // Notify even when the chunk was dropped, in case the consumer is waiting
+  RCLCPP_DEBUG(alog::frames(), "Source queued %d samples, %zu chunks in queue",
+    samples_converted, queue_.read_available());
   data_available_.store(true);
   data_available_.notify_one();
 
-  int frames = samples / channels_;
-  *source_next_time_ += std::chrono::microseconds(
-    static_cast<int64_t>(1'000'000.0 * frames / samplerate_));
+  *source_next_time_ += chunk_duration;
   std::this_thread::sleep_until(*source_next_time_);
   return std::nullopt;
 }

@@ -20,6 +20,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <string>
 
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/buffer_file.hpp"
@@ -920,6 +922,99 @@ TEST_F(AudioStreamTest, ProcessRawQueuesAllAudio)
   }
   EXPECT_EQ(join_floats(chunks), as_float(samples));
   EXPECT_FALSE(stream->end_of_stream_.load());
+}
+
+// Fill the stream's queue with one-sample chunks, so that the next push finds it full
+void fill_queue(AudioStream & stream)
+{
+  std::vector<uint8_t> filler(FLOAT_BYTES, 0);
+  while (stream.queue_.push(filler)) {
+  }
+}
+
+/**
+ * Test that a source waits for room in a full queue rather than dropping its audio.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioWaitsForRoom)
+{
+  auto stream = make_raw_stream(1);
+  fill_queue(*stream);
+  auto samples = ramp(RAW_CHUNK_FRAMES);
+  std::optional<std::string> result;
+  auto start = std::chrono::steady_clock::now();
+  std::thread producer([&] {
+      result = stream->push_source_audio(samples.data(), samples.size(), SFG_SHORT);
+    });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  std::vector<uint8_t> chunk;
+  ASSERT_TRUE(stream->queue_.pop(chunk));  // Make room for one chunk
+  producer.join();
+  EXPECT_GE(elapsed_ms(start), 45.0);
+  ASSERT_FALSE(result.has_value()) << *result;
+
+  auto chunks = pop_all(*stream);
+  ASSERT_FALSE(chunks.empty());
+  EXPECT_EQ(join_floats({chunks.back()}), as_float(samples)) << "the chunk should be queued last";
+}
+
+/**
+ * Test that shutting the stream down ends a source's wait for room in a full queue.
+ */
+TEST_F(AudioStreamTest, PushSourceAudioWaitEndsOnShutdown)
+{
+  auto stream = make_raw_stream(1);
+  fill_queue(*stream);
+  auto samples = ramp(RAW_CHUNK_FRAMES);
+  std::optional<std::string> result;
+  std::thread producer([&] {
+      result = stream->push_source_audio(samples.data(), samples.size(), SFG_SHORT);
+    });
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  auto start = std::chrono::steady_clock::now();
+  stream->shutdown_flag_.store(true);
+  producer.join();
+  EXPECT_LT(elapsed_ms(start), 500.0);
+  EXPECT_FALSE(result.has_value());
+}
+
+/**
+ * Test that a file source queues all of a file's audio, even when its sink falls behind and
+ * the queue fills.
+ */
+TEST_F(AudioStreamTest, SndFileSourceKeepsAudioWhenQueueFull)
+{
+  const int samplerate = 48000;
+  const int channels = 2;
+  const int frames = 240;  // 5 ms chunks: the second of audio takes twice the queue's room
+  createTestAudioFile(test_audio_file_, samplerate, channels);
+  auto source = std::make_unique<SndFileSource>(test_audio_file_);
+  ASSERT_FALSE(source->open().has_value());
+  auto stream = std::make_unique<AudioStream>(std::move(source), nullptr, "full queue test",
+      frames);
+  stream->start();
+
+  // Nothing is read until the queue has filled
+  std::this_thread::sleep_for(std::chrono::milliseconds(700));
+  EXPECT_EQ(stream->queue_.write_available(), 0u);
+
+  std::size_t samples = 0;
+  std::vector<uint8_t> chunk;
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (stream->queue_.pop(chunk)) {
+      samples += chunk.size() / FLOAT_BYTES;
+    } else if (stream->source_done_.load()) {
+      break;
+    } else {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }
+  while (stream->queue_.pop(chunk)) {
+    samples += chunk.size() / FLOAT_BYTES;
+  }
+  EXPECT_TRUE(stream->source_done_.load());
+  EXPECT_EQ(samples, static_cast<std::size_t>(samplerate * channels));
+  stream->shutdown();
 }
 
 int main(int argc, char ** argv)

@@ -93,13 +93,6 @@ public:
     param_desc.read_only = false;
     this->declare_parameter<std::string>("device_name", DEFAULT_DEVICE_NAME, param_desc);
 
-    param_desc.description = "Audio sample format for playback";
-    param_desc.additional_constraints =
-      "A SampleFormat integer value (same numbering as ALSA snd_pcm_format_t; 14 = float).";
-    param_desc.read_only = false;
-    this->declare_parameter<int>("sample_format", static_cast<int>(DEFAULT_SAMPLE_FORMAT),
-      param_desc);
-
     param_desc.description = "Number of frames per audio chunk in the stream";
     param_desc.additional_constraints = "Must be a positive integer.";
     param_desc.read_only = false;

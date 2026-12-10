@@ -1,6 +1,7 @@
 # WhisperLiveKit, and what it brings: FastAPI, uvicorn, soundfile, librosa, faster-whisper and
-# torch. It needs Python 3.11 to 3.13, so of the ROS distros it is installed only on jazzy
-# (Python 3.12). Elsewhere the server cannot run, and its tests are skipped. The server uses
+# torch. It needs Python 3.11 to 3.13, so of the ROS distros it installs on jazzy and kilted
+# (Python 3.12), but not humble (3.10) or lyrical and rolling (3.14). Where it is not
+# installed the server cannot run, and its tests are skipped. It is tested on jazzy. The server uses
 # WhisperLiveKit's AudioProcessor, whose interface changes between its minor versions.
 whisperlivekit>=0.2.28,<0.3;python_version>="3.11"and(python_version<"3.14")
 # Ubuntu 24.04's numpy is 1.26, from apt, which pip cannot replace. librosa 1 and scipy 1.18

@@ -56,7 +56,6 @@ ros2 launch audio2_stream audio2_play.launch.py device_name:=Speakers
 | Launch argument | Default | Meaning |
 |---|---|---|
 | `device_name` | `default` | Playback device; `default` is the system default |
-| `sample_format` | `14` | Device sample format, as a `SampleFormat` value (14 = float) |
 | `stream_queue_frames` | `480` | Frames per audio chunk |
 | `log_frames` | `false` | Log every audio chunk (see [Logging](#logging)) |
 

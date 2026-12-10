@@ -18,7 +18,8 @@ For now this package has one form:
 
 WhisperLiveKit is installed with pip (`pip_requirements.txt`). It brings FastAPI, uvicorn,
 soundfile, librosa, faster-whisper and torch, and needs Python 3.11 to 3.13: of the ROS
-distros, jazzy (Ubuntu 24.04, Python 3.12) has one. `pip_requirements.txt` takes the CPU build
+distros, jazzy and kilted (Python 3.12) have one, but not humble (3.10) or lyrical and rolling
+(3.14). It is tested on jazzy. `pip_requirements.txt` takes the CPU build
 of torch, and keeps librosa and scipy at versions that work with Ubuntu 24.04's numpy 1.26:
 
 ```bash

@@ -30,10 +30,6 @@ def generate_launch_description():
             description='Capture device: "default" for the system default; on Linux an ALSA '
                         'device name, on Windows part of a device name or its endpoint ID'),
         DeclareLaunchArgument(
-            'sample_format',
-            default_value='14',
-            description='Device sample format, as a SampleFormat value (14 = float)'),
-        DeclareLaunchArgument(
             'channels',
             default_value='2',
             description='Number of channels to capture'),
@@ -63,7 +59,6 @@ def generate_launch_description():
         # "null" or "on" would not arrive as a string
         parameters=[{
             'device_name': ParameterValue(LaunchConfiguration('device_name'), value_type=str),
-            'sample_format': ParameterValue(LaunchConfiguration('sample_format'), value_type=int),
             'channels': ParameterValue(LaunchConfiguration('channels'), value_type=int),
             'samplerate': ParameterValue(LaunchConfiguration('samplerate'), value_type=int),
             'stream_queue_frames': ParameterValue(

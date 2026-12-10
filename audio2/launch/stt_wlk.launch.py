@@ -31,7 +31,7 @@ The server can be tried on its own too, with a sound file:
         -F response_format=verbose_json
 
 WhisperLiveKit needs Python 3.11 to 3.13, so this demo runs on jazzy and kilted, but not humble
-(Python 3.10) or lyrical and rolling (Python 3.14).
+(Python 3.10) or lyrical and rolling (Python 3.14). It is tested on jazzy.
 """
 
 from launch import LaunchDescription

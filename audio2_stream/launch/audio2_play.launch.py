@@ -30,10 +30,6 @@ def generate_launch_description():
             description='Playback device: "default" for the system default; on Linux an ALSA '
                         'device name, on Windows part of a device name or its endpoint ID'),
         DeclareLaunchArgument(
-            'sample_format',
-            default_value='14',
-            description='Device sample format, as a SampleFormat value (14 = float)'),
-        DeclareLaunchArgument(
             'stream_queue_frames',
             default_value='480',
             description='Frames per audio chunk in a stream'),
@@ -51,7 +47,6 @@ def generate_launch_description():
         # "null" or "on" would not arrive as a string
         parameters=[{
             'device_name': ParameterValue(LaunchConfiguration('device_name'), value_type=str),
-            'sample_format': ParameterValue(LaunchConfiguration('sample_format'), value_type=int),
             'stream_queue_frames': ParameterValue(
                 LaunchConfiguration('stream_queue_frames'), value_type=int),
             'log_frames': ParameterValue(LaunchConfiguration('log_frames'), value_type=bool),

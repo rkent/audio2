@@ -66,13 +66,6 @@ public:
     param_desc.read_only = false;
     this->declare_parameter<std::string>("device_name", DEFAULT_DEVICE_NAME, param_desc);
 
-    param_desc.description = "Audio sample format for capture";
-    param_desc.additional_constraints =
-      "A SampleFormat integer value (same numbering as ALSA snd_pcm_format_t; 14 = float).";
-    param_desc.read_only = false;
-    this->declare_parameter<int>("sample_format", static_cast<int>(DEFAULT_SAMPLE_FORMAT),
-      param_desc);
-
     param_desc.description = "Number of audio channels for capture";
     param_desc.additional_constraints = "Must be a positive integer (typically 1 or 2).";
     param_desc.read_only = false;
