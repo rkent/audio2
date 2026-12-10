@@ -23,7 +23,7 @@ import time
 
 import alsaaudio as aa
 
-logging.basicConfig(level=logging.INFO)
+# Used when MixerThread is not given a logger, such as the node's
 logger = logging.getLogger(__name__)
 
 # Control names that ask for the control to be found automatically
@@ -74,14 +74,18 @@ def alsa_volume_caps(device: str):
 
 class MixerThread:
 
-    def __init__(self, control, device, publish_guard=None):
+    def __init__(self, control, device, publish_guard=None, log=None):
         """
         Watch and set an ALSA mixer control in a thread.
 
         control is the control's name, or 'auto' (or empty) to choose the device's main
         volume control with choose_control once the thread runs; the control property then
         gives the name chosen.
+
+        log is the logger to use, such as a ROS node's; Python's logging module if it is None.
+        Messages are formatted before they are logged, as a ROS logger requires.
         """
+        self.log = log if log is not None else logger
         self.mixer = None
         self.sel = selectors.DefaultSelector()
         self.lock = threading.Lock()
@@ -124,7 +128,7 @@ class MixerThread:
             message = {'command': 'set_volume', 'volume': value}
             os.write(self.write_fd, (json.dumps(message) + '\n').encode('utf-8'))
         else:
-            logger.warning('Mixer object is not initialized; cannot set volume.')
+            self.log.warning('Mixer object is not initialized; cannot set volume.')
 
     @property
     def muted(self) -> bool:
@@ -140,14 +144,14 @@ class MixerThread:
         value can be a bool, which sets all channels to that mute state,
         or a list of bools for per-channel mute.
         """
-        logger.info('Setting muted to %s in setter', value)
+        self.log.debug(f'Setting muted to {value} in setter')
 
         if self.mixer:
             message = {'command': 'set_mute', 'mute': value}
             os.write(self.write_fd, (json.dumps(message) + '\n').encode('utf-8'))
-            logger.info('Property set: muted -> %s', value)
+            self.log.debug(f'Property set: muted -> {value}')
         else:
-            logger.warning('Mixer object is not initialized; cannot set mute.')
+            self.log.warning('Mixer object is not initialized; cannot set mute.')
 
     def update_mixer(self) -> None:
         """Update the mixer status and store in thread-safe properties."""
@@ -164,7 +168,7 @@ class MixerThread:
             except aa.ALSAAudioError:
                 muted = False  # Assume not muted if unsupported
                 if not self.mute_warned:
-                    logger.warning(
+                    self.log.warning(
                         'Mixer does not support getmute(); '
                         'assuming unmuted.'
                     )
@@ -173,15 +177,11 @@ class MixerThread:
                 self._volume = volume
                 self._muted = muted
 
-            logger.info(
-                'Mixer event detected! New Volume: %s%%, Muted: %s',
-                self._volume,
-                self._muted
-            )
+            self.log.debug(f'Mixer event: volume {volume}%, muted {muted}')
             if self.publish_guard:
                 self.publish_guard.trigger()
         else:
-            logging.warning('Mixer object is not initialized.')
+            self.log.warning('Mixer object is not initialized.')
 
     def register_mixer(self, control: str, device: str) -> None:
         """
@@ -190,7 +190,7 @@ class MixerThread:
         Use the appropriate control name for your system (e.g., 'Master', 'PCM').
         """
         if self.mixer is not None:
-            logger.warning('Mixer is already being monitored.')
+            self.log.warning('Mixer is already being monitored.')
             return
         # make sure the device is valid
         playback_devices = aa.pcms(aa.PCM_PLAYBACK)
@@ -198,11 +198,11 @@ class MixerThread:
         valid_playback = device in playback_devices
         valid_capture = device in capture_devices
         if not (valid_playback or valid_capture):
-            logger.warning(f"Invalid device '{device}'for mixer.")
-            logger.info(
+            self.log.warning(f"Invalid device '{device}' for mixer.")
+            self.log.info(
                 f'Available playback devices: {playback_devices}'
             )
-            logger.info(
+            self.log.info(
                 f'Available capture devices: {capture_devices}'
             )
             return
@@ -210,13 +210,13 @@ class MixerThread:
         try:
             avail_controls = aa.mixers(device=device)
         except aa.ALSAAudioError:
-            logger.error(
+            self.log.error(
                 f'Error retrieving available mixers, '
                 f"device '{device}' probably has no controls"
             )
             # which devices are available with controls?
             # This may display errors, unsuccessful in suppressing.
-            logger.info(
+            self.log.info(
                 'Checking which devices have available mixer controls. '
                 'This may show ALSA lib errors, ignore them'
             )
@@ -235,19 +235,19 @@ class MixerThread:
                         valid_devices.add(capture_device)
                 except aa.ALSAAudioError:
                     pass
-            logger.info(
+            self.log.info(
                 f'Devices with available mixer controls: {valid_devices}'
             )
             return
         if is_auto(control):
             chosen = choose_control(avail_controls, alsa_volume_caps(device))
             if chosen is None:
-                logger.warning(
+                self.log.warning(
                     f"No control with a volume on device '{device}'. "
                     f'Its controls: {avail_controls}'
                 )
                 return
-            logger.info(
+            self.log.info(
                 f"Chose control '{chosen}' on device '{device}' "
                 f'from {avail_controls}'
             )
@@ -255,17 +255,17 @@ class MixerThread:
             with self.lock:
                 self._control = chosen
         if control not in avail_controls:
-            logger.warning(
+            self.log.warning(
                 f"Invalid control '{control}' for device '{device}'."
             )
             try:
                 avail_controls = aa.mixers(device=device)
-                logger.info(
+                self.log.info(
                     f"Available mixer controls on device '{device}': "
                     f'{avail_controls}'
                 )
             except aa.ALSAAudioError as e2:
-                logger.error(
+                self.log.error(
                     f"Error retrieving available mixers, device '{device}': "
                     f'{e2}'
                 )
@@ -274,21 +274,21 @@ class MixerThread:
             with self.lock:
                 self.mixer = aa.Mixer(control=control, device=device)
         except aa.ALSAAudioError as e:
-            logger.warning(f'Error opening mixer: {e}')
+            self.log.warning(f'Error opening mixer: {e}')
             try:
                 avail_controls = aa.mixers(device=device)
-                logger.info(
+                self.log.info(
                     f"Available mixer controls on device '{device}': "
                     f'{avail_controls}'
                 )
             except aa.ALSAAudioError as e2:
-                logger.error(
+                self.log.error(
                     f"Error retrieving available mixers, device '{device}': "
                     f'{e2}'
                 )
             return
 
-        logger.info(
+        self.log.info(
             f"Monitoring '{self.mixer.mixer()}' control on device "
             f"'{device}'."
         )
@@ -296,7 +296,7 @@ class MixerThread:
         # polldescriptors() returns a list of tuples: [(fd, event_mask), ...]
         descriptors = self.mixer.polldescriptors()
         if not descriptors:
-            logger.warning(
+            self.log.warning(
                 'Could not get poll descriptors for the mixer. Exiting.'
             )
             return
@@ -308,12 +308,12 @@ class MixerThread:
         # The 'data' field stores the mixer object.
         mixer_data = {'params': None, 'callback': self.handle_mixer_event}
         self.sel.register(fd, selectors.EVENT_READ, data=mixer_data)
-        print('Registered mixer fd with selector.')
+        self.log.debug('Registered mixer fd with selector.')
 
     def set_alsa_mute(self, mute: bool, channel: int | None = None) -> None:
         """Set ALSA mute state for channel or all channels."""
         if self.mixer:
-            logger.info('Set alsa mute to %s channel %s', mute, channel)
+            self.log.debug(f'Set alsa mute to {mute} channel {channel}')
             try:
                 if type(channel) is int:
                     self.mixer.setmute(bool(mute), channel)
@@ -321,27 +321,27 @@ class MixerThread:
                     self.mixer.setmute(bool(mute))
             except aa.ALSAAudioError:
                 if not self.mute_warned:
-                    logger.warning(
+                    self.log.warning(
                         'Mixer does not support setmute(); '
                         'cannot set mute state.'
                     )
                     self.mute_warned = True
         else:
-            logger.warning('Mixer object is not initialized; cannot set mute.')
+            self.log.warning('Mixer object is not initialized; cannot set mute.')
 
     def set_alsa_volume(self, volume: int, channel: int | None = None) -> None:
         """Set ALSA volume for channel or all channels."""
         if self.mixer:
-            logger.info('Set alsa volume to %s channel %s', volume, channel)
+            self.log.debug(f'Set alsa volume to {volume} channel {channel}')
             try:
                 if type(channel) is int:
                     self.mixer.setvolume(volume, channel=channel)
                 else:
                     self.mixer.setvolume(volume)
             except aa.ALSAAudioError as e:
-                logger.error('Error setting alsa volume: %s', e)
+                self.log.error(f'Error setting alsa volume: {e}')
         else:
-            logger.warning('Mixer object is not initialized; cannot set volume.')
+            self.log.warning('Mixer object is not initialized; cannot set volume.')
 
     def handle_mixer_event(self, _) -> None:
         """Handle mixer event callback."""
@@ -352,35 +352,31 @@ class MixerThread:
             self.mixer.handleevents()
             self.update_mixer()
         else:
-            logging.warning('Mixer object is not initialized in event handler.')
+            self.log.warning('Mixer object is not initialized in event handler.')
 
     def handle_message_event(self, _) -> None:
         """Handle pipe data callback when read end is ready."""
         read_fd = self.read_fd
         MAX_BUFFER_SIZE = 1024
         data = os.read(read_fd, MAX_BUFFER_SIZE)
-        logger.debug('Received data from pipe of length %d', len(data))
+        self.log.debug(f'Received data from pipe of length {len(data)}')
         if not data:
             # If read returns empty bytes, the write end may be closed
             if self.shutdown_event.is_set():
-                logger.info(
-                    'Main thread closed the pipe. Unregistering selector.'
-                )
+                self.log.debug('Main thread closed the pipe. Unregistering selector.')
                 self.sel.unregister(read_fd)
                 os.close(read_fd)
             else:
-                logger.info(
-                    'Shutdown event not set, continuing message handler.'
-                )
+                self.log.debug('Shutdown event not set, continuing message handler.')
         elif len(data) > MAX_BUFFER_SIZE:
-            logger.error('Data length %d exceeds buffer size', len(data))
+            self.log.error(f'Data length {len(data)} exceeds buffer size')
             # The remaining data will be lost
             while os.read(read_fd, MAX_BUFFER_SIZE):
                 pass
             return
         else:
             if not self.mixer:
-                logger.warning(
+                self.log.warning(
                     'Mixer object is not initialized; cannot process message.'
                 )
                 return
@@ -388,7 +384,7 @@ class MixerThread:
             # More than one message could be received; handle them all
             messages = data.splitlines()
             for jmessage in messages:
-                logger.info('Received message: %s', jmessage)
+                self.log.debug(f'Received message: {jmessage}')
                 message = json.loads(jmessage)
                 if message.get('command') == 'set_mute':
                     mute = message.get('mute', False)
@@ -413,8 +409,8 @@ class MixerThread:
                     else:
                         self.set_alsa_volume(int(volume))
                 else:
-                    logger.warning(
-                        'Unknown command received: %s', message.get('command')
+                    self.log.warning(
+                        f"Unknown command received: {message.get('command')}"
                     )
             # After processing, update mixer status (no event seems to fire)
             self.update_mixer()
@@ -428,12 +424,12 @@ class MixerThread:
         self.update_mixer()
 
         # Event loop
-        logger.info('Waiting for mixer events (Ctrl+C to exit)...')
+        self.log.debug('Waiting for mixer events')
         while not self.shutdown_event.is_set():
             # Wait for events without a timeout
             ready_list = self.sel.select()
             if not ready_list:
-                logger.info('Empty ready list, closing')
+                self.log.debug('Empty ready list, closing')
                 break
 
             for key, _ in ready_list:
@@ -447,9 +443,9 @@ class MixerThread:
 
     def close(self):
         """Clean up resources. Callable from main thread."""
-        logger.info('Closing MixerThread.')
+        self.log.debug('Closing MixerThread.')
         if self.mixer:
-            logger.info('Closing mixer.')
+            self.log.debug('Closing mixer.')
             with self.lock:
                 self.mixer = None
         self.shutdown_event.set()

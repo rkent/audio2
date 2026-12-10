@@ -13,6 +13,7 @@
 # limitations under the License.
 #
 
+import logging
 import threading
 
 from alsa_gain_msgs.msg import AlsaGain
@@ -55,7 +56,8 @@ class AlsaGainNode(Node):
         # guard condition used to trigger publish on changes
         self.publish_guard = self.create_guard_condition(self.publish_gain)
         # Initialize the ALSA Mixer object
-        self.mixer_thread = MixerThread(self.control, self.device, self.publish_guard)
+        self.mixer_thread = MixerThread(
+            self.control, self.device, self.publish_guard, log=self.get_logger())
         self.thread = threading.Thread(target=self.mixer_thread.run)
         self.thread.start()
 
@@ -93,10 +95,7 @@ class AlsaGainNode(Node):
         if s_muted != muted:
             muted_changed = True
         if muted_changed:
-            self.get_logger().info(
-                f'Setting muted to {muted} compared to '
-                f'{self.mixer_thread.muted}'
-            )
+            self.get_logger().debug(f'Setting muted to {muted}, from {s_muted}')
             self.mixer_thread.muted = muted
 
     def is_our_control(self, control: str) -> bool:
@@ -125,9 +124,7 @@ class AlsaGainNode(Node):
         msg.percent = percent
         msg.muted = muted
         self.publisher.publish(msg)
-        self.get_logger().info(
-            f'Published Gain: {msg.percent}%, Muted: {msg.muted}'
-        )
+        self.get_logger().debug(f'Published gain: {list(msg.percent)}%, muted: {msg.muted}')
 
 
 def main(args=None):
@@ -141,6 +138,9 @@ def main(args=None):
         pass
     finally:
         if node is not None:
+            # After Ctrl-C the ROS context is already shut down, and the node's logger can no
+            # longer publish to /rosout, so the thread logs its closing to Python's logging
+            node.mixer_thread.log = logging.getLogger('alsa_gain_node')
             node.mixer_thread.close()
             node.thread.join()
             node.destroy_node()
