@@ -247,7 +247,7 @@ public:
   {
         // Clean up any streams that have completed shutdown
     std::erase_if(audio_streams_, [](const std::unique_ptr<AudioStream> & stream) {
-        return stream->shutdown_complete_.load();
+        return stream->finished();
     });
     // Drop backlogs and chunk times of streams that no longer exist
     std::erase_if(backlog_, [this](const auto & entry) {
@@ -436,7 +436,7 @@ public:
       };
     std::size_t stopped = 0;
     for (auto & stream : audio_streams_) {
-      if (plays_file(stream) && !stream->shutdown_flag_.load()) {
+      if (plays_file(stream) && !stream->stopping()) {
         stream->request_shutdown();
         ++stopped;
       }
@@ -525,7 +525,7 @@ public:
       if (!stream) {
         continue;  // Still queued
       }
-      while (!chunks.empty() && !stream->shutdown_flag_.load() &&
+      while (!chunks.empty() && !stream->stopping() &&
         stream->queue_.write_available() > BACKLOG_QUEUE_MARGIN)
       {
         auto chunk = std::move(chunks.front());
@@ -540,7 +540,7 @@ public:
   void end_silent_chunk_streams(SteadyClock::time_point now)
   {
     for (auto & stream : audio_streams_) {
-      if (stream->source_ || stream->shutdown_flag_.load()) {
+      if (stream->source_ || stream->stopping()) {
         continue;  // Not a chunk stream, or already stopping
       }
       const UuidKey & key = stream->uuid().uuid;
@@ -578,7 +578,7 @@ public:
   bool any_running()
   {
     for (auto & stream : audio_streams_) {
-      if (!stream->shutdown_flag_.load() && !stream->shutdown_complete_.load()) {
+      if (!stream->stopping() && !stream->finished()) {
         return true;
       }
     }

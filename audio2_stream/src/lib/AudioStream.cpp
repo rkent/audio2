@@ -308,7 +308,7 @@ void DeviceSink::run(AudioStream * audio_stream)
         done = true;
         break;
       }
-      if (audio_stream->muted_.load()) {
+      if (audio_stream->muted()) {
         // Muted by another stream: play silence (all-zero bytes in every sample format)
         std::fill(audio_data.begin(), audio_data.end(), 0);
       }
@@ -368,7 +368,7 @@ void DeviceSink::fade_out(AudioStream * audio_stream, bool stopped)
   std::vector<float> fade;
   std::vector<uint8_t> chunk;
   if (stopped && audio_stream->queue_.pop(chunk) && !chunk.empty() &&
-    !audio_stream->muted_.load())
+    !audio_stream->muted())
   {
     // Continue with the stream's own audio, fading it out
     const std::size_t frames = std::min<std::size_t>(

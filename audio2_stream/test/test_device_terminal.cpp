@@ -622,10 +622,10 @@ TEST(DeviceFormat, SinkConvertsFloatToS16)
   }
   stream.push_empty_to_queue();
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (!stream.shutdown_complete_.load() && std::chrono::steady_clock::now() < deadline) {
+  while (!stream.finished() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
-  ASSERT_TRUE(stream.shutdown_complete_.load());
+  ASSERT_TRUE(stream.finished());
 
   const auto written = recording->written();
   ASSERT_GE(written.size(), 3u * FRAMES);
@@ -660,11 +660,11 @@ TEST(DeviceFormat, SourceConvertsS16AndEndsStreamOnError)
   ASSERT_FALSE(stream.start().has_value());
   // Not shut down by the test: the end of capture must end the stream
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (!stream.shutdown_complete_.load() && std::chrono::steady_clock::now() < deadline) {
+  while (!stream.finished() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
-  ASSERT_TRUE(stream.shutdown_complete_.load()) << "The stream did not end after a read error";
-  EXPECT_TRUE(stream.source_done_.load());
+  ASSERT_TRUE(stream.finished()) << "The stream did not end after a read error";
+  EXPECT_TRUE(stream.source_done());
 
   ASSERT_GE(recording_ptr->size(), CAPTURED);
   for (std::size_t i = 0; i < CAPTURED; ++i) {

@@ -76,10 +76,10 @@ public:
       auto & stream = audio_streams_[i];
       // A MessageSink does not complete the shutdown when its stream ends, so finish it here.
       // Its threads have ended or are about to, so this does not wait long.
-      if (stream->sink_done_.load() && !stream->shutdown_complete_.load()) {
+      if (stream->sink_done() && !stream->finished()) {
         stream->shutdown();
       }
-      if (stream->shutdown_complete_.load()) {
+      if (stream->finished()) {
         erase_stream(i);
       }
     }

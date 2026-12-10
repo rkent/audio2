@@ -211,8 +211,8 @@ public:
     std::lock_guard<std::mutex> lock(streams_mutex_);
     // Capture that ended without being stopped: its device failed, or publishing failed
     if (capture_stream_ &&
-      (capture_stream_->source_done_.load() || capture_stream_->sink_done_.load()) &&
-      !capture_stream_->shutdown_flag_.load())
+      (capture_stream_->source_done() || capture_stream_->sink_done()) &&
+      !capture_stream_->stopping())
     {
       RCLCPP_ERROR(rcl_logger, "Audio capture from %s stopped unexpectedly; trying to start it "
         "again every %lld s", capture_device().c_str(),
@@ -222,7 +222,7 @@ public:
       ++failures_;
     }
     std::erase_if(audio_streams_, [](const std::unique_ptr<AudioStream> & stream) {
-        return stream->shutdown_complete_.load();
+        return stream->finished();
         });
     if (capture_wanted_ && !capture_stream_ && Clock::now() >= retry_at_) {
       try_start_capture();

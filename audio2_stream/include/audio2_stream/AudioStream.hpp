@@ -160,9 +160,23 @@ public:
   // How this stream is handled relative to other streams (StreamHeader::HANDLE_*)
   uint8_t handle() const {return handle_;}
 
+  // The stream's state, safe to read from any thread. Only the stream changes it.
+  // Shutdown has been requested (request_shutdown() or shutdown()), or the stream has ended
+  bool stopping() const {return shutdown_flag_.load();}
+  // The stream has shut down, and its threads are done
+  bool finished() const {return shutdown_complete_.load();}
+  // The source thread has finished, or the stream has no source
+  bool source_done() const {return source_done_.load();}
+  // The sink thread has finished. A sink that does not shut the stream down itself
+  // (MessageSink) leaves finished() false; its owner calls shutdown() to finish.
+  bool sink_done() const {return sink_done_.load();}
+
+  // When set, the device sink plays silence in place of this stream's audio
+  bool muted() const {return muted_.load();}
+  void set_muted(bool muted) {muted_.store(muted);}
+
   std::atomic<bool> shutdown_flag_;
   std::atomic<bool> data_available_;
-  std::atomic<bool> shutdown_complete_{false};
     // TODO(rkent): consider making this a unique pointer to reduce copies
   boost::lockfree::spsc_queue<std::vector<uint8_t>> queue_;
   std::unique_ptr<AudioTerminal> sink_;
@@ -170,22 +184,15 @@ public:
   int queue_frames_;
   int samplerate_;
   int channels_;
-  // When set, the device sink plays silence in place of this stream's audio
-  std::atomic<bool> muted_{false};
   // The source has ended. Set in place of the end marker when the queue is full; the sink
   // stops once it has emptied the queue.
   std::atomic<bool> end_of_stream_{false};
-  // Set when the source thread has finished, or at start() if there is no source
-  std::atomic<bool> source_done_{false};
-  // Set when the sink thread has finished. A sink that does not shut the stream down itself
-  // (MessageSink) leaves shutdown_complete_ unset; its owner calls shutdown() to finish.
-  std::atomic<bool> sink_done_{false};
 
   // Stop the stream and wait for its threads to finish. Safe to call from any thread,
   // including the stream's own threads and several threads at once.
   void shutdown();
   // Ask the stream to stop without waiting for its threads. The sink thread completes
-  // the shutdown, after which shutdown_complete_ is set.
+  // the shutdown, after which finished() is true.
   void request_shutdown();
   std::optional<std::string> start();
   // Queue the file's audio, paced to play in real time. With loop, play it over and over until
@@ -222,6 +229,12 @@ private:
   const unique_identifier_msgs::msg::UUID stream_uuid_;
   const std::string description_;
   const uint8_t handle_;
+  std::atomic<bool> shutdown_complete_{false};
+  // Set when the source thread has finished, or at start() if there is no source
+  std::atomic<bool> source_done_{false};
+  // Set when the sink thread has finished
+  std::atomic<bool> sink_done_{false};
+  std::atomic<bool> muted_{false};
 
   void run_sink_thread();
   void run_source_thread();

@@ -84,9 +84,9 @@ TEST(UpdateMutes, MuteSilencesOlderStreams)
   auto mix2 = make_stream(SH::HANDLE_MIX);
   auto mute = make_stream(SH::HANDLE_MUTE);
   update_mutes({mix1.get(), mix2.get(), mute.get()});
-  EXPECT_TRUE(mix1->muted_.load());
-  EXPECT_TRUE(mix2->muted_.load());
-  EXPECT_FALSE(mute->muted_.load());
+  EXPECT_TRUE(mix1->muted());
+  EXPECT_TRUE(mix2->muted());
+  EXPECT_FALSE(mute->muted());
 }
 
 TEST(UpdateMutes, NewerStreamIsNotMuted)
@@ -95,9 +95,9 @@ TEST(UpdateMutes, NewerStreamIsNotMuted)
   auto mute = make_stream(SH::HANDLE_MUTE);
   auto newer = make_stream(SH::HANDLE_MIX);
   update_mutes({older.get(), mute.get(), newer.get()});
-  EXPECT_TRUE(older->muted_.load());
-  EXPECT_FALSE(mute->muted_.load());
-  EXPECT_FALSE(newer->muted_.load());
+  EXPECT_TRUE(older->muted());
+  EXPECT_FALSE(mute->muted());
+  EXPECT_FALSE(newer->muted());
 }
 
 TEST(UpdateMutes, NewerMuteSilencesOlderMute)
@@ -105,8 +105,8 @@ TEST(UpdateMutes, NewerMuteSilencesOlderMute)
   auto mute1 = make_stream(SH::HANDLE_MUTE);
   auto mute2 = make_stream(SH::HANDLE_MUTE);
   update_mutes({mute1.get(), mute2.get()});
-  EXPECT_TRUE(mute1->muted_.load());
-  EXPECT_FALSE(mute2->muted_.load());
+  EXPECT_TRUE(mute1->muted());
+  EXPECT_FALSE(mute2->muted());
 }
 
 TEST(UpdateMutes, UnmuteWhenMuteStreamStops)
@@ -114,19 +114,19 @@ TEST(UpdateMutes, UnmuteWhenMuteStreamStops)
   auto mix = make_stream(SH::HANDLE_MIX);
   auto mute = make_stream(SH::HANDLE_MUTE);
   update_mutes({mix.get(), mute.get()});
-  ASSERT_TRUE(mix->muted_.load());
+  ASSERT_TRUE(mix->muted());
 
   // Stopping (e.g. cancelled) no longer mutes
   mute->shutdown_flag_.store(true);
   update_mutes({mix.get(), mute.get()});
-  EXPECT_FALSE(mix->muted_.load());
+  EXPECT_FALSE(mix->muted());
 
   // Finished and removed from the list
   mute->shutdown_flag_.store(false);
   update_mutes({mix.get(), mute.get()});
-  ASSERT_TRUE(mix->muted_.load());
+  ASSERT_TRUE(mix->muted());
   update_mutes({mix.get()});
-  EXPECT_FALSE(mix->muted_.load());
+  EXPECT_FALSE(mix->muted());
 }
 
 TEST(RequestShutdown, WithoutThreadsCompletesImmediately)
@@ -134,7 +134,7 @@ TEST(RequestShutdown, WithoutThreadsCompletesImmediately)
   auto stream = make_stream(SH::HANDLE_MIX);
   stream->request_shutdown();
   EXPECT_TRUE(stream->shutdown_flag_.load());
-  EXPECT_TRUE(stream->shutdown_complete_.load());
+  EXPECT_TRUE(stream->finished());
 }
 
 namespace
@@ -229,10 +229,10 @@ std::unique_ptr<AudioStream> make_paced_stream(
 bool wait_for_complete(AudioStream & stream, std::chrono::milliseconds timeout)
 {
   auto deadline = std::chrono::steady_clock::now() + timeout;
-  while (!stream.shutdown_complete_.load() && std::chrono::steady_clock::now() < deadline) {
+  while (!stream.finished() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
-  return stream.shutdown_complete_.load();
+  return stream.finished();
 }
 
 }  // namespace

@@ -58,16 +58,16 @@ inline HandleDecision decide_handle(uint8_t handle, bool others_exist)
   }
 }
 
-// Set muted_ on each stream: a stream is muted when a newer stream with HANDLE_MUTE is still
+// Set each stream muted or not: a stream is muted when a newer stream with HANDLE_MUTE is still
 // running. Streams are given oldest first.
 inline void update_mutes(const std::vector<AudioStream *> & streams_in_start_order)
 {
   bool newer_mute_running = false;
   for (auto it = streams_in_start_order.rbegin(); it != streams_in_start_order.rend(); ++it) {
     AudioStream * stream = *it;
-    stream->muted_.store(newer_mute_running);
+    stream->set_muted(newer_mute_running);
     if (stream->handle() == audio2_stream_msgs::msg::StreamHeader::HANDLE_MUTE &&
-      !stream->shutdown_flag_.load() && !stream->shutdown_complete_.load())
+      !stream->stopping() && !stream->finished())
     {
       newer_mute_running = true;
     }

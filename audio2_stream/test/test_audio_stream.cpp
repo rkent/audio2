@@ -173,7 +173,7 @@ TEST_F(AudioStreamTest, Shutdown)
 
     EXPECT_TRUE(stream->shutdown_flag_.load());
     EXPECT_TRUE(stream->data_available_.load());
-    EXPECT_TRUE(stream->shutdown_complete_.load());
+    EXPECT_TRUE(stream->finished());
 }
 
 /**
@@ -498,9 +498,9 @@ TEST_F(AudioStreamTest, MessageSinkStreamParametersResolve)
 }
 
 /**
- * Test that a stream into a MessageSink that plays to its end reports sink_done_, which
+ * Test that a stream into a MessageSink that plays to its end reports sink_done(), which
  * audio2_play_remote_node uses to finish and remove the stream, since a MessageSink does
- * not set shutdown_complete_ itself.
+ * not finish the stream itself.
  */
 TEST_F(AudioStreamTest, MessageSinkStreamReportsSinkDone)
 {
@@ -522,15 +522,15 @@ TEST_F(AudioStreamTest, MessageSinkStreamReportsSinkDone)
   ASSERT_FALSE(stream.start().has_value());
 
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (!stream.sink_done_.load() && std::chrono::steady_clock::now() < deadline) {
+  while (!stream.sink_done() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   std::remove(path.c_str());
-  ASSERT_TRUE(stream.sink_done_.load());
-  EXPECT_FALSE(stream.shutdown_complete_.load());
+  ASSERT_TRUE(stream.sink_done());
+  EXPECT_FALSE(stream.finished());
 
   stream.shutdown();
-  EXPECT_TRUE(stream.shutdown_complete_.load());
+  EXPECT_TRUE(stream.finished());
 }
 
 /**
@@ -1003,7 +1003,7 @@ TEST_F(AudioStreamTest, SndFileSourceKeepsAudioWhenQueueFull)
   while (std::chrono::steady_clock::now() < deadline) {
     if (stream->queue_.pop(chunk)) {
       samples += chunk.size() / FLOAT_BYTES;
-    } else if (stream->source_done_.load()) {
+    } else if (stream->source_done()) {
       break;
     } else {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -1012,7 +1012,7 @@ TEST_F(AudioStreamTest, SndFileSourceKeepsAudioWhenQueueFull)
   while (stream->queue_.pop(chunk)) {
     samples += chunk.size() / FLOAT_BYTES;
   }
-  EXPECT_TRUE(stream->source_done_.load());
+  EXPECT_TRUE(stream->source_done());
   EXPECT_EQ(samples, static_cast<std::size_t>(samplerate * channels));
   stream->shutdown();
 }
