@@ -23,6 +23,7 @@
 
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/stream_policy.hpp"
+#include "stream_test_access.hpp"
 
 using SH = audio2_stream_msgs::msg::StreamHeader;
 
@@ -117,12 +118,12 @@ TEST(UpdateMutes, UnmuteWhenMuteStreamStops)
   ASSERT_TRUE(mix->muted());
 
   // Stopping (e.g. cancelled) no longer mutes
-  mute->shutdown_flag_.store(true);
+  AudioStreamTestAccess::set_stopping(*mute, true);
   update_mutes({mix.get(), mute.get()});
   EXPECT_FALSE(mix->muted());
 
   // Finished and removed from the list
-  mute->shutdown_flag_.store(false);
+  AudioStreamTestAccess::set_stopping(*mute, false);
   update_mutes({mix.get(), mute.get()});
   ASSERT_TRUE(mix->muted());
   update_mutes({mix.get()});
@@ -133,7 +134,7 @@ TEST(RequestShutdown, WithoutThreadsCompletesImmediately)
 {
   auto stream = make_stream(SH::HANDLE_MIX);
   stream->request_shutdown();
-  EXPECT_TRUE(stream->shutdown_flag_.load());
+  EXPECT_TRUE(stream->stopping());
   EXPECT_TRUE(stream->finished());
 }
 
@@ -155,10 +156,10 @@ TEST(FeedChunkEos, PushesEndMarker)
   auto stream = make_stream(SH::HANDLE_MIX);
   stream->feed_chunk(*make_eos_chunk());
 
-  EXPECT_FALSE(stream->shutdown_flag_.load());
-  ASSERT_EQ(stream->queue_.read_available(), 1u);
+  EXPECT_FALSE(stream->stopping());
+  ASSERT_EQ(stream->queued_chunks(), 1u);
   std::vector<uint8_t> marker{1};
-  ASSERT_TRUE(stream->queue_.pop(marker));
+  ASSERT_TRUE(stream->pop_chunk(marker));
   EXPECT_TRUE(marker.empty());
 }
 
@@ -166,14 +167,14 @@ TEST(FeedChunkEos, PushesEndMarker)
 TEST(FeedChunkEos, FullQueueSetsEndOfStream)
 {
   auto stream = make_stream(SH::HANDLE_MIX);
-  while (stream->queue_.push(std::vector<uint8_t>(4, 0))) {
+  while (stream->push_chunk(std::vector<uint8_t>(4, 0))) {
   }
-  auto queued = stream->queue_.read_available();
+  auto queued = stream->queued_chunks();
   stream->feed_chunk(*make_eos_chunk());
 
-  EXPECT_TRUE(stream->end_of_stream_.load());
-  EXPECT_FALSE(stream->shutdown_flag_.load());
-  EXPECT_EQ(stream->queue_.read_available(), queued);
+  EXPECT_TRUE(stream->end_of_stream());
+  EXPECT_FALSE(stream->stopping());
+  EXPECT_EQ(stream->queued_chunks(), queued);
 }
 
 namespace
@@ -218,7 +219,7 @@ std::unique_ptr<AudioStream> make_paced_stream(
   auto sink = std::make_unique<DeviceSink>("paced", std::make_unique<PacedProxy>(audio_writes));
   auto stream = std::make_unique<AudioStream>(nullptr, std::move(sink), "paced stream", 48);
   chunks = 0;
-  while (stream->queue_.push(std::vector<uint8_t>(48 * sizeof(float), 0x11))) {
+  while (stream->push_chunk(std::vector<uint8_t>(48 * sizeof(float), 0x11))) {
     ++chunks;
   }
   return stream;
@@ -243,8 +244,7 @@ TEST(DeviceSinkStop, ShutdownDiscardsQueuedAudio)
   auto stream = make_paced_stream(audio_writes, chunks);
   ASSERT_GT(chunks, 50);
   ASSERT_FALSE(stream->start().has_value());
-  stream->data_available_.store(true);
-  stream->data_available_.notify_one();
+  AudioStreamTestAccess::wake(*stream);
   std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
   stream->request_shutdown();
@@ -261,7 +261,7 @@ TEST(DeviceSinkStop, EndOfStreamFlagPlaysQueuedAudio)
   int chunks = 0;
   auto stream = make_paced_stream(audio_writes, chunks);
   stream->end_stream();  // No room for the marker
-  ASSERT_TRUE(stream->end_of_stream_.load());
+  ASSERT_TRUE(stream->end_of_stream());
   ASSERT_FALSE(stream->start().has_value());
 
   EXPECT_TRUE(wait_for_complete(*stream, std::chrono::milliseconds(5000)));

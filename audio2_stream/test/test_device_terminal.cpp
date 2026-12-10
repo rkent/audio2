@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/IAudioDeviceProxy.hpp"
+#include "stream_test_access.hpp"
 #ifdef _WIN32
 #include "audio2_stream/WasapiProxyImpl.hpp"
 #elif defined(__APPLE__)
@@ -168,9 +169,7 @@ TEST_F(DeviceTerminalTest, DeviceSinkWriteAudioData)
     // Push some silent test audio data to the queue. Silence, since on Windows this plays
     // through a real device.
     std::vector<uint8_t> test_data(100 * 2 * 2, 0);  // 100 frames, 2 channels, 2 bytes per sample
-    stream->queue_.push(test_data);
-    stream->data_available_.store(true);
-    stream->data_available_.notify_one();
+    stream->push_chunk(test_data);
 
     // Let it run briefly to allow writes to the device
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -208,7 +207,7 @@ TEST_F(DeviceTerminalTest, DeviceSourceReadAudioData)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // Verify that data was pushed to the queue from the device
-    EXPECT_GT(stream->queue_.read_available(),
+    EXPECT_GT(stream->queued_chunks(),
     0u) << "Queue should have data from device reads";
 }
 
@@ -307,14 +306,14 @@ struct FadeFixture
   // A chunk with every sample equal to value
   void push(float value, bool notify = true)
   {
-    std::vector<float> samples(static_cast<std::size_t>(chunk_frames) * stream->channels_,
+    std::vector<float> samples(static_cast<std::size_t>(chunk_frames) * stream->channels(),
       value);
     std::vector<uint8_t> chunk(samples.size() * sizeof(float));
     std::memcpy(chunk.data(), samples.data(), chunk.size());
-    ASSERT_TRUE(stream->queue_.push(chunk));
     if (notify) {
-      stream->data_available_.store(true);
-      stream->data_available_.notify_one();
+      ASSERT_TRUE(stream->push_chunk(chunk));
+    } else {
+      ASSERT_TRUE(AudioStreamTestAccess::push_quietly(*stream, chunk));
     }
   }
 
@@ -331,15 +330,15 @@ struct FadeFixture
   float max_step() const
   {
     float step = 0.0f;
-    for (std::size_t i = stream->channels_; i < written->size(); ++i) {
-      step = std::max(step, std::fabs((*written)[i] - (*written)[i - stream->channels_]));
+    for (std::size_t i = stream->channels(); i < written->size(); ++i) {
+      step = std::max(step, std::fabs((*written)[i] - (*written)[i - stream->channels()]));
     }
     return step;
   }
 
   std::size_t fade_frames() const
   {
-    return std::min(chunk_frames, stream->samplerate_ * FADE_OUT_MS / 1000);
+    return std::min(chunk_frames, stream->samplerate() * FADE_OUT_MS / 1000);
   }
 };
 
@@ -351,13 +350,13 @@ TEST(DeviceSinkFade, StoppedStreamFadesOut)
   FadeFixture f;
   f.stream->start();
   f.push(0.5f);
-  const std::size_t chunk_samples = f.chunk_frames * f.stream->channels_;
+  const std::size_t chunk_samples = f.chunk_frames * f.stream->channels();
   f.wait_for_samples(chunk_samples);
   f.push(0.5f, false);  // Left queued: the stop wakes the sink
   f.stream->shutdown();
 
   const auto & w = *f.written;
-  const std::size_t fade_samples = f.fade_frames() * f.stream->channels_;
+  const std::size_t fade_samples = f.fade_frames() * f.stream->channels();
   ASSERT_GE(w.size(), chunk_samples + fade_samples);
   EXPECT_FLOAT_EQ(w[chunk_samples], 0.5f * (1.0f - 1.0f / f.fade_frames()));
   EXPECT_FLOAT_EQ(w[chunk_samples + fade_samples - 1], 0.0f);
@@ -375,17 +374,15 @@ TEST(DeviceSinkFade, EndedStreamRampsToSilence)
   FadeFixture f;
   f.stream->start();
   f.push(0.5f, false);
-  ASSERT_TRUE(f.stream->queue_.push(std::vector<uint8_t>()));  // End of stream
-  f.stream->data_available_.store(true);
-  f.stream->data_available_.notify_one();
-  const std::size_t chunk_samples = f.chunk_frames * f.stream->channels_;
-  const std::size_t ramp_frames = f.stream->samplerate_ * FADE_OUT_MS / 1000;
-  f.wait_for_samples(chunk_samples + ramp_frames * f.stream->channels_);
+  ASSERT_TRUE(f.stream->push_chunk(std::vector<uint8_t>()));  // End of stream
+  const std::size_t chunk_samples = f.chunk_frames * f.stream->channels();
+  const std::size_t ramp_frames = f.stream->samplerate() * FADE_OUT_MS / 1000;
+  f.wait_for_samples(chunk_samples + ramp_frames * f.stream->channels());
   f.stream->shutdown();
 
   const auto & w = *f.written;
   EXPECT_FLOAT_EQ(w[chunk_samples], 0.5f * (1.0f - 1.0f / ramp_frames));
-  EXPECT_FLOAT_EQ(w[chunk_samples + ramp_frames * f.stream->channels_ - 1], 0.0f);
+  EXPECT_FLOAT_EQ(w[chunk_samples + ramp_frames * f.stream->channels() - 1], 0.0f);
   EXPECT_LE(f.max_step(), 0.5f / ramp_frames + 1e-6f);
 }
 
@@ -618,7 +615,7 @@ TEST(DeviceFormat, SinkConvertsFloatToS16)
     std::vector<float> samples(FRAMES, value);
     std::vector<uint8_t> chunk(samples.size() * sizeof(float));
     std::memcpy(chunk.data(), samples.data(), chunk.size());
-    ASSERT_TRUE(stream.queue_.push(chunk));
+    ASSERT_TRUE(stream.push_chunk(chunk));
   }
   stream.end_stream();
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);

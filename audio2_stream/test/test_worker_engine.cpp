@@ -31,6 +31,7 @@
 #include "audio2_stream/TtsEngineRegistry.hpp"
 #include "nlohmann/json.hpp"
 #include "WorkerEngine.hpp"
+#include "stream_test_access.hpp"
 
 using audio2_stream::TtsAudioFormat;
 using audio2_stream::TtsEngineRegistry;
@@ -324,11 +325,11 @@ TEST_F(WorkerEngineTest, RegistryFindsRegisteredWorkers)
   auto stream = std::make_unique<AudioStream>(
     std::make_unique<TtsSource>(TtsParams{"two words", "", "", ""}, slot),
     nullptr, "worker test", 160);
-  stream->source_->run(stream.get());
-  EXPECT_EQ(stream->samplerate_, 16000);
+  AudioStreamTestAccess::source(*stream).run(stream.get());
+  EXPECT_EQ(stream->samplerate(), 16000);
   std::size_t samples = 0;
   std::vector<uint8_t> chunk;
-  while (stream->queue_.pop(chunk)) {
+  while (stream->pop_chunk(chunk)) {
     samples += chunk.size() / sizeof(float);
   }
   EXPECT_EQ(samples, 2 * FRAMES_PER_WORD);

@@ -211,19 +211,6 @@ public:
   // it has emptied the queue.
   bool end_of_stream() const {return end_of_stream_.load();}
 
-  std::atomic<bool> shutdown_flag_;
-  std::atomic<bool> data_available_;
-    // TODO(rkent): consider making this a unique pointer to reduce copies
-  boost::lockfree::spsc_queue<std::vector<uint8_t>> queue_;
-  std::unique_ptr<AudioTerminal> sink_;
-  std::unique_ptr<AudioTerminal> source_;
-  int queue_frames_;
-  int samplerate_;
-  int channels_;
-  // The source has ended. Set in place of the end marker when the queue is full; the sink
-  // stops once it has emptied the queue.
-  std::atomic<bool> end_of_stream_{false};
-
   // Stop the stream and wait for its threads to finish. Safe to call from any thread,
   // including the stream's own threads and several threads at once.
   void shutdown();
@@ -234,9 +221,6 @@ public:
   // Queue the file's audio, paced to play in real time. With loop, play it over and over until
   // shutdown is requested, crossfading its end into its start (LOOP_CROSSFADE_MS).
   void process_fileh(SndfileHandle & fileh, bool loop = false);
-  // Queue all of audio_data (interleaved samples in r_format), paced to play in real time.
-  // Does not push the end marker.
-  void process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format);
   // Queue audio from the source as it is produced, for sources that deliver audio in pieces
   // of any size. data holds frames frames of interleaved samples in r_format, with channels()
   // samples per frame (fixing the stream parameters first if needed). Audio is converted to the
@@ -262,6 +246,22 @@ public:
   void end_stream();
 
 private:
+  // Tests reach the stream's internals through this, defined in the tests
+  friend struct AudioStreamTestAccess;
+
+  std::atomic<bool> shutdown_flag_;
+  std::atomic<bool> data_available_;
+    // TODO(rkent): consider making this a unique pointer to reduce copies
+  boost::lockfree::spsc_queue<std::vector<uint8_t>> queue_;
+  std::unique_ptr<AudioTerminal> sink_;
+  std::unique_ptr<AudioTerminal> source_;
+  int queue_frames_;
+  int samplerate_;
+  int channels_;
+  // The source has ended. Set in place of the end marker when the queue is full; the sink
+  // stops once it has emptied the queue.
+  std::atomic<bool> end_of_stream_{false};
+
   const unique_identifier_msgs::msg::UUID stream_uuid_;
   const std::string description_;
   const uint8_t handle_;
@@ -279,6 +279,9 @@ private:
   std::set<int> combine_samplerates();
   std::set<int> combine_channels();
   std::optional<std::string> merge_parms();
+  // Queue all of audio_data (interleaved samples in r_format), paced to play in real time.
+  // Does not push the end marker.
+  void process_raw(std::vector<uint8_t> & audio_data, SfgRwFormat r_format);
   // Play fileh over and over until shutdown is requested, crossfading its end into its start
   void loop_fileh(SndfileHandle & fileh);
   // Convert samples samples in r_format to the sink's format, queue them and wait until

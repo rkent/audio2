@@ -28,6 +28,7 @@
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/TtsEngine.hpp"
 #include "audio2_stream/TtsEngineRegistry.hpp"
+#include "stream_test_access.hpp"
 
 using audio2_stream::TtsAudioFormat;
 using audio2_stream::TtsEngine;
@@ -175,7 +176,7 @@ protected:
   // Run the stream's source on this thread
   static void run_source(AudioStream & stream)
   {
-    stream.source_->run(&stream);
+    AudioStreamTestAccess::source(stream).run(&stream);
   }
 
   // Pop every queued chunk; the end marker is an empty chunk
@@ -183,7 +184,7 @@ protected:
   {
     std::vector<std::vector<uint8_t>> chunks;
     std::vector<uint8_t> chunk;
-    while (stream.queue_.pop(chunk)) {
+    while (stream.pop_chunk(chunk)) {
       chunks.push_back(chunk);
     }
     return chunks;
@@ -214,8 +215,8 @@ TEST_F(TtsEngineTest, EngineAudioIsQueuedInItsFormat)
   auto stream = make_stream(registry->find("fake"));
   run_source(*stream);
 
-  EXPECT_EQ(stream->samplerate_, 16000);
-  EXPECT_EQ(stream->channels_, 1);
+  EXPECT_EQ(stream->samplerate(), 16000);
+  EXPECT_EQ(stream->channels(), 1);
   auto chunks = pop_all(*stream);
   // 1000 frames: 6 whole chunks, the 40 frames left over, and the end marker
   ASSERT_EQ(chunks.size(), 8u);
@@ -235,8 +236,8 @@ TEST_F(TtsEngineTest, StereoFormat)
   auto stream = make_stream(registry->find("fake"));
   run_source(*stream);
 
-  EXPECT_EQ(stream->samplerate_, 48000);
-  EXPECT_EQ(stream->channels_, 2);
+  EXPECT_EQ(stream->samplerate(), 48000);
+  EXPECT_EQ(stream->channels(), 2);
   auto chunks = pop_all(*stream);
   ASSERT_EQ(chunks.size(), 2u);
   EXPECT_EQ(chunks[0].size(), CHUNK_FRAMES * 2 * sizeof(float));
@@ -454,8 +455,8 @@ TEST_F(TtsEngineTest, PluginlibFindsToneEngine)
     std::make_unique<QueueSink>(), "tone test", CHUNK_FRAMES);
   run_source(*stream);
 
-  EXPECT_EQ(stream->samplerate_, 8000);
-  EXPECT_EQ(stream->channels_, 1);
+  EXPECT_EQ(stream->samplerate(), 8000);
+  EXPECT_EQ(stream->channels(), 1);
   std::size_t samples = 0;
   for (const auto & chunk : pop_all(*stream)) {
     samples += chunk.size() / sizeof(float);

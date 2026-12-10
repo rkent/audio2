@@ -25,6 +25,7 @@
 
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "stream_test_access.hpp"
 
 /**
  * Test fixture for AudioStream unit tests.
@@ -79,8 +80,8 @@ TEST_F(AudioStreamTest, ConstructDestruct)
         "test_stream"
     );
 
-    EXPECT_FALSE(stream->shutdown_flag_.load());
-    EXPECT_FALSE(stream->data_available_.load());
+    EXPECT_FALSE(stream->stopping());
+    EXPECT_FALSE(AudioStreamTestAccess::data_available(*stream));
     EXPECT_EQ(stream->description(), "test_stream");
 }
 
@@ -100,16 +101,16 @@ TEST_F(AudioStreamTest, QueueOperations)
     std::vector<uint8_t> test_data(100, 0x42);
 
     // Push to queue
-    EXPECT_TRUE(stream->queue_.push(test_data));
-    EXPECT_EQ(stream->queue_.read_available(), 1u);
-    EXPECT_LT(stream->queue_.write_available(), AUDIO_QUEUE_SIZE);
+    EXPECT_TRUE(stream->push_chunk(test_data));
+    EXPECT_EQ(stream->queued_chunks(), 1u);
+    EXPECT_LT(stream->queue_room(), AUDIO_QUEUE_SIZE);
 
     // Pop from queue
     std::vector<uint8_t> retrieved_data;
-    EXPECT_TRUE(stream->queue_.pop(retrieved_data));
+    EXPECT_TRUE(stream->pop_chunk(retrieved_data));
     EXPECT_EQ(retrieved_data.size(), test_data.size());
     EXPECT_EQ(retrieved_data, test_data);
-    EXPECT_EQ(stream->queue_.read_available(), 0u);
+    EXPECT_EQ(stream->queued_chunks(), 0u);
 }
 
 /**
@@ -127,15 +128,15 @@ TEST_F(AudioStreamTest, QueueFull)
 
     // Fill the queue
     size_t pushed = 0;
-    while (stream->queue_.push(test_data)) {
+    while (stream->push_chunk(test_data)) {
     pushed++;
     }
 
     EXPECT_GT(pushed, 0u);
-    EXPECT_EQ(stream->queue_.write_available(), 0u);
+    EXPECT_EQ(stream->queue_room(), 0u);
 
     // Try to push one more - should fail
-    EXPECT_FALSE(stream->queue_.push(test_data));
+    EXPECT_FALSE(stream->push_chunk(test_data));
 }
 
 /**
@@ -152,8 +153,8 @@ TEST_F(AudioStreamTest, QueueEmpty)
     std::vector<uint8_t> retrieved_data;
 
     // Pop from empty queue should fail
-    EXPECT_FALSE(stream->queue_.pop(retrieved_data));
-    EXPECT_EQ(stream->queue_.read_available(), 0u);
+    EXPECT_FALSE(stream->pop_chunk(retrieved_data));
+    EXPECT_EQ(stream->queued_chunks(), 0u);
 }
 
 /**
@@ -167,12 +168,12 @@ TEST_F(AudioStreamTest, Shutdown)
         "test_stream"
     );
 
-    EXPECT_FALSE(stream->shutdown_flag_.load());
+    EXPECT_FALSE(stream->stopping());
 
     stream->shutdown();
 
-    EXPECT_TRUE(stream->shutdown_flag_.load());
-    EXPECT_TRUE(stream->data_available_.load());
+    EXPECT_TRUE(stream->stopping());
+    EXPECT_TRUE(AudioStreamTestAccess::data_available(*stream));
     EXPECT_TRUE(stream->finished());
 }
 
@@ -226,7 +227,7 @@ TEST_F(AudioStreamTest, SndFileSourceRead)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // Should have pushed data to queue
-    EXPECT_GT(stream->queue_.read_available(), 0u);
+    EXPECT_GT(stream->queued_chunks(), 0u);
 
     stream->shutdown();
 }
@@ -334,7 +335,7 @@ TEST_F(AudioStreamTest, SndFileSourceDecodesAppleLossless)
   // With no sink, chunks are float
   std::vector<float> decoded;
   std::vector<uint8_t> chunk;
-  while (stream.queue_.pop(chunk)) {
+  while (stream.pop_chunk(chunk)) {
     const float * values = reinterpret_cast<const float *>(chunk.data());
     decoded.insert(decoded.end(), values, values + chunk.size() / sizeof(float));
   }
@@ -394,7 +395,7 @@ static void check_loop(const std::string & path)
   // With no sink, chunks are float
   std::vector<float> decoded;
   std::vector<uint8_t> chunk;
-  while (stream.queue_.pop(chunk)) {
+  while (stream.pop_chunk(chunk)) {
     const float * values = reinterpret_cast<const float *>(chunk.data());
     decoded.insert(decoded.end(), values, values + chunk.size() / sizeof(float));
   }
@@ -453,8 +454,7 @@ TEST_F(AudioStreamTest, PushSourceAudioKeepsRealTime)
   const int chunk_frames = 480;  // 10 ms
   const int chunks = 50;
   AudioStream stream(nullptr, nullptr, "pacing_test", chunk_frames);
-  stream.samplerate_ = samplerate;
-  stream.channels_ = 1;
+  AudioStreamTestAccess::set_format(stream, samplerate, 1);
   std::vector<float> chunk(chunk_frames, 0.0f);
 
   auto start = std::chrono::steady_clock::now();
@@ -472,7 +472,7 @@ TEST_F(AudioStreamTest, PushSourceAudioKeepsRealTime)
   // Real time is 500 ms; losing the 1 ms of work on every chunk would take 550 ms or more
   EXPECT_LT(elapsed, 500.0 + 25.0);
   EXPECT_GE(elapsed, 500.0 - 15.0);
-  EXPECT_EQ(stream.queue_.read_available(), static_cast<size_t>(chunks));
+  EXPECT_EQ(stream.queued_chunks(), static_cast<size_t>(chunks));
 }
 
 /**
@@ -493,8 +493,8 @@ TEST_F(AudioStreamTest, MessageSinkStreamParametersResolve)
   AudioStream stream(std::move(source), std::move(sink), "message sink test");
   auto result = stream.fix_parms();
   EXPECT_FALSE(result.has_value()) << *result;
-  EXPECT_EQ(stream.samplerate_, 48000);
-  EXPECT_EQ(stream.channels_, 2);
+  EXPECT_EQ(stream.samplerate(), 48000);
+  EXPECT_EQ(stream.channels(), 2);
 }
 
 /**
@@ -675,7 +675,7 @@ TEST_F(AudioStreamTest, ConcurrentQueueAccess)
     std::thread producer([&]() {
       std::vector<uint8_t> data(100, 0x42);
       for (int i = 0; i < 50; i++) {
-        if (stream->queue_.push(data)) {
+        if (stream->push_chunk(data)) {
           push_count++;
         }
         std::this_thread::sleep_for(std::chrono::microseconds(100));
@@ -686,7 +686,7 @@ TEST_F(AudioStreamTest, ConcurrentQueueAccess)
     std::thread consumer([&]() {
       std::vector<uint8_t> data;
       for (int i = 0; i < 50; i++) {
-        if (stream->queue_.pop(data)) {
+        if (stream->pop_chunk(data)) {
           pop_count++;
         }
         std::this_thread::sleep_for(std::chrono::microseconds(150));
@@ -757,7 +757,7 @@ std::vector<std::vector<uint8_t>> pop_all(AudioStream & stream)
 {
   std::vector<std::vector<uint8_t>> chunks;
   std::vector<uint8_t> chunk;
-  while (stream.queue_.pop(chunk)) {
+  while (stream.pop_chunk(chunk)) {
     chunks.push_back(chunk);
   }
   return chunks;
@@ -798,7 +798,7 @@ TEST_F(AudioStreamTest, PushSourceAudioOddSizedPieces)
     offset += piece;
   }
   ASSERT_EQ(offset, samples.size());
-  EXPECT_EQ(stream->queue_.read_available(), 6u) << "6 whole chunks, 40 frames kept";
+  EXPECT_EQ(stream->queued_chunks(), 6u) << "6 whole chunks, 40 frames kept";
 
   auto result = stream->flush_source_audio();
   ASSERT_FALSE(result.has_value()) << *result;
@@ -869,7 +869,7 @@ TEST_F(AudioStreamTest, PushSourceAudioDiscardedAfterShutdown)
   auto stream = make_raw_stream(1);
   auto samples = ramp(1000);
   ASSERT_FALSE(stream->push_source_audio(samples.data(), 100, SFG_SHORT));
-  stream->shutdown_flag_.store(true);
+  AudioStreamTestAccess::set_stopping(*stream, true);
   ASSERT_FALSE(stream->push_source_audio(samples.data() + 100, 900, SFG_SHORT));
   ASSERT_FALSE(stream->flush_source_audio());
   EXPECT_EQ(pop_all(*stream).size(), 0u);
@@ -913,7 +913,7 @@ TEST_F(AudioStreamTest, ProcessRawQueuesAllAudio)
   auto samples = ramp(1000);
   std::vector<uint8_t> bytes(samples.size() * sizeof(int16_t));
   std::memcpy(bytes.data(), samples.data(), bytes.size());
-  stream->process_raw(bytes, SFG_SHORT);
+  AudioStreamTestAccess::process_raw(*stream, bytes, SFG_SHORT);
 
   auto chunks = pop_all(*stream);
   ASSERT_EQ(chunks.size(), 7u);
@@ -921,14 +921,14 @@ TEST_F(AudioStreamTest, ProcessRawQueuesAllAudio)
     EXPECT_FALSE(chunk.empty()) << "process_raw should not push the end marker";
   }
   EXPECT_EQ(join_floats(chunks), as_float(samples));
-  EXPECT_FALSE(stream->end_of_stream_.load());
+  EXPECT_FALSE(stream->end_of_stream());
 }
 
 // Fill the stream's queue with one-sample chunks, so that the next push finds it full
 void fill_queue(AudioStream & stream)
 {
   std::vector<uint8_t> filler(FLOAT_BYTES, 0);
-  while (stream.queue_.push(filler)) {
+  while (stream.push_chunk(filler)) {
   }
 }
 
@@ -947,7 +947,7 @@ TEST_F(AudioStreamTest, PushSourceAudioWaitsForRoom)
     });
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   std::vector<uint8_t> chunk;
-  ASSERT_TRUE(stream->queue_.pop(chunk));  // Make room for one chunk
+  ASSERT_TRUE(stream->pop_chunk(chunk));  // Make room for one chunk
   producer.join();
   EXPECT_GE(elapsed_ms(start), 45.0);
   ASSERT_FALSE(result.has_value()) << *result;
@@ -971,7 +971,7 @@ TEST_F(AudioStreamTest, PushSourceAudioWaitEndsOnShutdown)
     });
   std::this_thread::sleep_for(std::chrono::milliseconds(30));
   auto start = std::chrono::steady_clock::now();
-  stream->shutdown_flag_.store(true);
+  AudioStreamTestAccess::set_stopping(*stream, true);
   producer.join();
   EXPECT_LT(elapsed_ms(start), 500.0);
   EXPECT_FALSE(result.has_value());
@@ -995,13 +995,13 @@ TEST_F(AudioStreamTest, SndFileSourceKeepsAudioWhenQueueFull)
 
   // Nothing is read until the queue has filled
   std::this_thread::sleep_for(std::chrono::milliseconds(700));
-  EXPECT_EQ(stream->queue_.write_available(), 0u);
+  EXPECT_EQ(stream->queue_room(), 0u);
 
   std::size_t samples = 0;
   std::vector<uint8_t> chunk;
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (std::chrono::steady_clock::now() < deadline) {
-    if (stream->queue_.pop(chunk)) {
+    if (stream->pop_chunk(chunk)) {
       samples += chunk.size() / FLOAT_BYTES;
     } else if (stream->source_done()) {
       break;
@@ -1009,7 +1009,7 @@ TEST_F(AudioStreamTest, SndFileSourceKeepsAudioWhenQueueFull)
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
   }
-  while (stream->queue_.pop(chunk)) {
+  while (stream->pop_chunk(chunk)) {
     samples += chunk.size() / FLOAT_BYTES;
   }
   EXPECT_TRUE(stream->source_done());
