@@ -9,7 +9,7 @@ Audio transport and processing for ROS2
 | [`audio2_stream`](audio2_stream/README.md) | Nodes that play and capture audio on Linux (ALSA), Windows (WASAPI) and macOS (Core Audio): sound files, text-to-speech, speech-to-text, and audio streamed between nodes over topics |
 | `audio2_stream_msgs` | Messages for `audio2_stream`: audio chunks, play-file requests, text-to-speech requests and speech-to-text results |
 | [`audio2_samples`](audio2_samples/README.md) | Short public domain (CC0) audio files in many formats and sample rates, for tests and demos |
-| `alsa_gain` | Node that sets the gain of audio sources and sinks through ALSA mixer controls (Linux) |
+| [`alsa_gain`](alsa_gain/README.md) | Node that reports and sets the gain of audio sources and sinks through ALSA mixer controls, and scripts for setting up a mike's gain (Linux) |
 | `alsa_gain_msgs` | Messages for `alsa_gain` |
 | [`audio2_espeak_tts`](audio2_espeak_tts/README.md) | espeak-ng (or espeak) text-to-speech: a worker that `audio2_play_node` runs itself (provider `espeak`), and an HTTP server that `audio2_stream` reaches through its `espeak-http` template |
 | [`audio2_piper_tts`](audio2_piper_tts/README.md) | [Piper](https://github.com/OHF-Voice/piper1-gpl) text-to-speech: a worker that `audio2_play_node` runs itself (provider `piper`, by default also used when a request names no provider), and an HTTP server that `audio2_stream` reaches through its `piper-http` template |
