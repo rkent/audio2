@@ -94,28 +94,51 @@ public:
 // Forward declaration
 class AudioTerminal;
 
+// What identifies a stream, and its chunk size, fixed when the stream is created
+struct StreamOptions
+{
+  // For log messages
+  std::string description;
+  // Frames per chunk of the stream's queue
+  std::size_t queue_frames = STREAM_QUEUE_FRAMES;
+  // The stream's UUID; a random one if not given
+  std::optional<unique_identifier_msgs::msg::UUID> uuid;
+  // How the stream is handled relative to other streams (StreamHeader::HANDLE_*)
+  uint8_t handle = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX;
+};
+
 class AUDIO2_STREAM_PUBLIC AudioStream
 {
 public:
   AudioStream(
     std::unique_ptr<AudioTerminal> source,
     std::unique_ptr<AudioTerminal> sink,
-    std::string description = "",
-    std::size_t queue_frames = STREAM_QUEUE_FRAMES
-  )
+    StreamOptions options)
   : shutdown_flag_(false),
     data_available_(false),
     queue_(AUDIO_QUEUE_SIZE),
     sink_(std::move(sink)),
     source_(std::move(source)),
-    stream_uuid_(generate_uuid()),
-    description_(std::move(description)),
-    queue_frames_(queue_frames),
+    queue_frames_(static_cast<int>(options.queue_frames)),
     samplerate_(0),
-    channels_(0)
+    channels_(0),
+    stream_uuid_(options.uuid ? *options.uuid : generate_uuid()),
+    description_(std::move(options.description)),
+    handle_(options.handle)
   {
     RCLCPP_DEBUG(audio2_stream::logging::stream(), "Created stream <%s> with %d frames per chunk",
       description_.c_str(), queue_frames_);
+  }
+
+  AudioStream(
+    std::unique_ptr<AudioTerminal> source,
+    std::unique_ptr<AudioTerminal> sink,
+    std::string description = "",
+    std::size_t queue_frames = STREAM_QUEUE_FRAMES)
+  : AudioStream(
+      std::move(source), std::move(sink),
+      StreamOptions{.description = std::move(description), .queue_frames = queue_frames})
+  {
   }
 
   // Stops the stream if it is still running, and waits for its threads, which use the stream's
@@ -132,6 +155,11 @@ public:
   AudioStream(const AudioStream &) = delete;
   AudioStream & operator=(const AudioStream &) = delete;
 
+  const unique_identifier_msgs::msg::UUID & uuid() const {return stream_uuid_;}
+  const std::string & description() const {return description_;}
+  // How this stream is handled relative to other streams (StreamHeader::HANDLE_*)
+  uint8_t handle() const {return handle_;}
+
   std::atomic<bool> shutdown_flag_;
   std::atomic<bool> data_available_;
   std::atomic<bool> shutdown_complete_{false};
@@ -139,13 +167,9 @@ public:
   boost::lockfree::spsc_queue<std::vector<uint8_t>> queue_;
   std::unique_ptr<AudioTerminal> sink_;
   std::unique_ptr<AudioTerminal> source_;
-  unique_identifier_msgs::msg::UUID stream_uuid_;
-  std::string description_;
   int queue_frames_;
   int samplerate_;
   int channels_;
-  // How this stream is handled relative to other streams (StreamHeader::HANDLE_*)
-  uint8_t handle_ = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX;
   // When set, the device sink plays silence in place of this stream's audio
   std::atomic<bool> muted_{false};
   // The source has ended. Set in place of the end marker when the queue is full; the sink
@@ -195,6 +219,10 @@ public:
   void push_empty_to_queue();
 
 private:
+  const unique_identifier_msgs::msg::UUID stream_uuid_;
+  const std::string description_;
+  const uint8_t handle_;
+
   void run_sink_thread();
   void run_source_thread();
   // The sample rates and channel counts both terminals accept, and the stream parameters

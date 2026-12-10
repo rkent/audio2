@@ -81,7 +81,7 @@ TEST_F(AudioStreamTest, ConstructDestruct)
 
     EXPECT_FALSE(stream->shutdown_flag_.load());
     EXPECT_FALSE(stream->data_available_.load());
-    EXPECT_EQ(stream->description_, "test_stream");
+    EXPECT_EQ(stream->description(), "test_stream");
 }
 
 /**

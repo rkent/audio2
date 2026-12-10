@@ -66,7 +66,7 @@ inline void update_mutes(const std::vector<AudioStream *> & streams_in_start_ord
   for (auto it = streams_in_start_order.rbegin(); it != streams_in_start_order.rend(); ++it) {
     AudioStream * stream = *it;
     stream->muted_.store(newer_mute_running);
-    if (stream->handle_ == audio2_stream_msgs::msg::StreamHeader::HANDLE_MUTE &&
+    if (stream->handle() == audio2_stream_msgs::msg::StreamHeader::HANDLE_MUTE &&
       !stream->shutdown_flag_.load() && !stream->shutdown_complete_.load())
     {
       newer_mute_running = true;

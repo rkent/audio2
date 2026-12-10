@@ -72,9 +72,8 @@ namespace
 
 std::unique_ptr<AudioStream> make_stream(uint8_t handle)
 {
-  auto stream = std::make_unique<AudioStream>(nullptr, nullptr, "policy test");
-  stream->handle_ = handle;
-  return stream;
+  return std::make_unique<AudioStream>(nullptr, nullptr,
+    StreamOptions{.description = "policy test", .handle = handle});
 }
 
 }  // namespace

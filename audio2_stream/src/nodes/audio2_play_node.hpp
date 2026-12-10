@@ -234,13 +234,12 @@ public:
         // Use pre-opened device proxy if possible
     std::unique_ptr<DeviceSink> device_sink = make_device_sink();
 
+    StreamOptions options;
+    options.description = std::string("tts request with text ") + msg->text.substr(0, 20) + "...";
+    options.queue_frames = queue_frames();
+    options.handle = msg->handle;
     auto audio_stream = std::make_unique<AudioStream>(
-      std::move(tts_source),
-      std::move(device_sink),
-      std::string("tts request with text ") + msg->text.substr(0, 20) + "...",
-      get_parameter("stream_queue_frames").as_int()
-    );
-    audio_stream->handle_ = msg->handle;
+      std::move(tts_source), std::move(device_sink), std::move(options));
     admit_stream(std::move(audio_stream));
   }
 
@@ -262,7 +261,7 @@ public:
     while (!pending_.empty() && !any_running()) {
       auto stream = std::move(pending_.front());
       pending_.pop_front();
-      RCLCPP_INFO(rcl_logger, "Starting queued stream <%s>", stream->description_.c_str());
+      RCLCPP_INFO(rcl_logger, "Starting queued stream <%s>", stream->description().c_str());
       start_stream(std::move(stream));
     }
 
@@ -374,14 +373,13 @@ public:
     device_sink->config_ranges_->channel_values = {vio_handle.fileh.channels()};
     RCLCPP_INFO(rcl_logger, "New audio stream: %d Hz, %d channels, handle %u",
       vio_handle.fileh.samplerate(), vio_handle.fileh.channels(), msg->header.handle);
+    StreamOptions options;
+    options.description = std::string("Stream for topic callback: ") + msg->header.description;
+    options.queue_frames = queue_frames();
+    options.uuid = uuid;
+    options.handle = msg->header.handle;
     auto audio_stream = std::make_unique<AudioStream>(
-              nullptr,
-              std::move(device_sink),
-              std::string("Stream for topic callback: ") + msg->header.description,
-              get_parameter("stream_queue_frames").as_int()
-    );
-    audio_stream->stream_uuid_ = uuid;
-    audio_stream->handle_ = msg->header.handle;
+      nullptr, std::move(device_sink), std::move(options));
 
     switch (admit_stream(std::move(audio_stream))) {
       case Admission::StartNow:
@@ -419,13 +417,12 @@ public:
         // Use pre-opened device proxy if possible
     std::unique_ptr<DeviceSink> device_sink = make_device_sink();
 
+    StreamOptions options;
+    options.description = std::string("Local playback of ") + msg->path;
+    options.queue_frames = queue_frames();
+    options.handle = msg->handle;
     auto audio_stream = std::make_unique<AudioStream>(
-            std::move(snd_file_source),
-            std::move(device_sink),
-            std::string("Local playback of ") + msg->path,
-            get_parameter("stream_queue_frames").as_int()
-    );
-    audio_stream->handle_ = msg->handle;
+      std::move(snd_file_source), std::move(device_sink), std::move(options));
     admit_stream(std::move(audio_stream));
   }
 
@@ -458,26 +455,26 @@ public:
   Admission admit_stream(std::unique_ptr<AudioStream> audio_stream)
   {
     const bool others_exist = any_running() || !pending_.empty();
-    auto decision = decide_handle(audio_stream->handle_, others_exist);
+    auto decision = decide_handle(audio_stream->handle(), others_exist);
     if (decision.unknown_handle) {
       RCLCPP_WARN(rcl_logger, "Unknown stream handle %u for <%s>, mixing with other streams",
-        audio_stream->handle_, audio_stream->description_.c_str());
+        audio_stream->handle(), audio_stream->description().c_str());
     }
 
     if (decision.cancel_others) {
       RCLCPP_INFO(rcl_logger, "Stream <%s> cancels %zu active and %zu queued streams",
-        audio_stream->description_.c_str(), audio_streams_.size(), pending_.size());
+        audio_stream->description().c_str(), audio_streams_.size(), pending_.size());
       const auto now = SteadyClock::now();
       for (auto & stream : audio_streams_) {
         if (!stream->source_) {
           // A chunk stream: discard its remaining chunks
-          dropped_uuids_[stream->stream_uuid_.uuid] = now;
+          dropped_uuids_[stream->uuid().uuid] = now;
         }
         stream->request_shutdown();
       }
       for (auto & stream : pending_) {
         if (!stream->source_) {
-          dropped_uuids_[stream->stream_uuid_.uuid] = now;
+          dropped_uuids_[stream->uuid().uuid] = now;
         }
       }
       pending_.clear();
@@ -488,19 +485,19 @@ public:
     switch (admission) {
       case Admission::StartNow:
         RCLCPP_INFO(rcl_logger, "Starting stream <%s> with handle %u",
-          audio_stream->description_.c_str(), audio_stream->handle_);
+          audio_stream->description().c_str(), audio_stream->handle());
         if (!start_stream(std::move(audio_stream))) {
           admission = Admission::Drop;
         }
         break;
       case Admission::Enqueue:
         RCLCPP_INFO(rcl_logger, "Queueing stream <%s> behind %zu active and %zu queued streams",
-          audio_stream->description_.c_str(), audio_streams_.size(), pending_.size());
+          audio_stream->description().c_str(), audio_streams_.size(), pending_.size());
         pending_.push_back(std::move(audio_stream));
         break;
       case Admission::Drop:
         RCLCPP_INFO(rcl_logger, "Ignoring stream <%s> because other streams are playing",
-          audio_stream->description_.c_str());
+          audio_stream->description().c_str());
         break;
     }
     refresh_mutes();
@@ -513,7 +510,7 @@ public:
     auto start_result = audio_stream->start();
     if (start_result.has_value()) {
       RCLCPP_ERROR(rcl_logger, "Cannot start audio stream: %s", start_result->c_str());
-      backlog_.erase(audio_stream->stream_uuid_.uuid);
+      backlog_.erase(audio_stream->uuid().uuid);
       return false;
     }
     audio_streams_.push_back(std::move(audio_stream));
@@ -546,7 +543,7 @@ public:
       if (stream->source_ || stream->shutdown_flag_.load()) {
         continue;  // Not a chunk stream, or already stopping
       }
-      const UuidKey & key = stream->stream_uuid_.uuid;
+      const UuidKey & key = stream->uuid().uuid;
       auto last = last_chunk_times_.find(key);
       if (last == last_chunk_times_.end() ||
         seconds_between(last->second, now) <= CHUNK_STREAM_TIMEOUT_S)
@@ -560,7 +557,7 @@ public:
       }
       RCLCPP_WARN(rcl_logger,
         "No audio chunk for %.1f s on stream <%s>, ending it without end-of-stream",
-        CHUNK_STREAM_TIMEOUT_S, stream->description_.c_str());
+        CHUNK_STREAM_TIMEOUT_S, stream->description().c_str());
       stream->push_empty_to_queue();
       last_chunk_times_.erase(last);
       dropped_uuids_[key] = now;
@@ -592,7 +589,7 @@ public:
   AudioStream * find_active(const UuidKey & key)
   {
     for (auto & stream : audio_streams_) {
-      if (stream->stream_uuid_.uuid == key) {
+      if (stream->uuid().uuid == key) {
         return stream.get();
       }
     }
@@ -603,11 +600,17 @@ public:
   AudioStream * find_pending(const UuidKey & key)
   {
     for (auto & stream : pending_) {
-      if (stream->stream_uuid_.uuid == key) {
+      if (stream->uuid().uuid == key) {
         return stream.get();
       }
     }
     return nullptr;
+  }
+
+  // Frames per chunk of new streams
+  std::size_t queue_frames()
+  {
+    return static_cast<std::size_t>(get_parameter("stream_queue_frames").as_int());
   }
 
   // A sink for the playback device, using the pre-opened device if possible

@@ -193,7 +193,7 @@ std::optional<std::string> DeviceTerminal::open(
   RCLCPP_INFO(alog::stream(),
     "Opening audio device %s for %s of <%s>: channels=%u, samplerate=%u, format=%d",
     params.device.c_str(), direction == AudioDirection::Playback ? "playback" : "capture",
-    audio_stream->description_.c_str(), params.channels, params.samplerate,
+    audio_stream->description().c_str(), params.channels, params.samplerate,
     static_cast<int>(params.format));
 
   auto result = proxy_->open(params, direction);
@@ -211,7 +211,7 @@ std::optional<std::string> DeviceTerminal::open(
   if (sample_format_ != SampleFormat::Float) {
     RCLCPP_INFO(alog::stream(), "Audio device %s does not take float audio; converting <%s> "
       "to and from its sample format %d", params.device.c_str(),
-      audio_stream->description_.c_str(), static_cast<int>(sample_format_));
+      audio_stream->description().c_str(), static_cast<int>(sample_format_));
   }
   if (audio_stream->samplerate_ != static_cast<int>(params.samplerate)) {
     char buffer[256];
@@ -236,10 +236,10 @@ void DeviceSink::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
   assert(proxy_);
-  RCLCPP_DEBUG(alog::stream(), "DeviceSink of <%s> started", audio_stream->description_.c_str());
+  RCLCPP_DEBUG(alog::stream(), "DeviceSink of <%s> started", audio_stream->description().c_str());
   if (audio_stream->shutdown_flag_.load()) {
     RCLCPP_DEBUG(alog::stream(), "DeviceSink of <%s> stopped before it began",
-      audio_stream->description_.c_str());
+      audio_stream->description().c_str());
     return;
   }
   bool done = false;
@@ -247,7 +247,7 @@ void DeviceSink::run(AudioStream * audio_stream)
     std::string error_str = proxy_->get_error();
     if (error_str.length() > 0) {
       RCLCPP_ERROR(alog::stream(), "Audio device error playing <%s>: %s",
-        audio_stream->description_.c_str(), error_str.c_str());
+        audio_stream->description().c_str(), error_str.c_str());
       break;
     }
     std::vector<uint8_t> audio_data;
@@ -354,7 +354,7 @@ void DeviceSink::run(AudioStream * audio_stream)
   }
 
   close();
-  RCLCPP_DEBUG(alog::stream(), "DeviceSink of <%s> finished", audio_stream->description_.c_str());
+  RCLCPP_DEBUG(alog::stream(), "DeviceSink of <%s> finished", audio_stream->description().c_str());
   audio_stream->shutdown();
   return;
 }
@@ -456,7 +456,7 @@ void DeviceSource::run(AudioStream * audio_stream)
 {
   assert(audio_stream);
   RCLCPP_DEBUG(alog::stream(), "DeviceSource of <%s> started",
-    audio_stream->description_.c_str());
+    audio_stream->description().c_str());
   std::vector<uint8_t> audio_data;
     // Add capacity to audio_data to hold one queue chunk of audio.
   auto bytes_per_chunk = audio_stream->queue_frames_ * audio_stream->channels_ *
@@ -466,7 +466,7 @@ void DeviceSource::run(AudioStream * audio_stream)
     audio_data.resize(bytes_per_chunk);
     if (!proxy_ || !proxy_->is_open()) {
       RCLCPP_ERROR(alog::stream(), "Cannot capture <%s>: the audio device is not open",
-        audio_stream->description_.c_str());
+        audio_stream->description().c_str());
       break;
     }
     if (audio_stream->queue_.write_available() == 0) {
@@ -488,7 +488,7 @@ void DeviceSource::run(AudioStream * audio_stream)
         &audio_stream->shutdown_flag_);
     if (read_result < 0) {
       RCLCPP_ERROR(alog::stream(), "Error reading from audio device of <%s>: %s",
-        audio_stream->description_.c_str(), proxy_->get_error().c_str());
+        audio_stream->description().c_str(), proxy_->get_error().c_str());
       break;
     }
     if (device_rw_format_ != SFG_FLOAT &&
@@ -512,7 +512,7 @@ void DeviceSource::run(AudioStream * audio_stream)
             // We should not reach here since we checked write_available above
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
         "Audio queue is full, dropping captured audio for <%s>",
-        audio_stream->description_.c_str());
+        audio_stream->description().c_str());
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     } else {
       RCLCPP_DEBUG(alog::frames(), "DeviceSource queued %d samples, %zu chunks in queue",
@@ -532,7 +532,7 @@ void DeviceSource::run(AudioStream * audio_stream)
   }
   close();
   RCLCPP_DEBUG(alog::stream(), "DeviceSource of <%s> finished",
-    audio_stream->description_.c_str());
+    audio_stream->description().c_str());
   return;
 }
 
@@ -570,7 +570,7 @@ void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::si
     RCLCPP_ERROR(alog::stream(),
       "Echo cancellation for <%s> expects audio at %d Hz with %d channels, but the device "
       "gives %d Hz with %d channels; capturing without it",
-      audio_stream->description_.c_str(), options.samplerate, options.channels,
+      audio_stream->description().c_str(), options.samplerate, options.channels,
       audio_stream->samplerate_, audio_stream->channels_);
     echo_canceller_.reset();
     echo_reference_.reset();
@@ -589,7 +589,7 @@ void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::si
   if (reanchored && echo_cursor_.last_jump() != 0) {
     RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), JUMP_WARN_THROTTLE_MS,
       "Captured audio's timing for <%s> jumped by %.1f ms (an overrun?); echo cancellation will "
-      "re-adapt", audio_stream->description_.c_str(),
+      "re-adapt", audio_stream->description().c_str(),
       1000.0 * static_cast<double>(echo_cursor_.last_jump()) / options.samplerate);
   }
   echo_reference_buffer_.resize(frames);
@@ -622,7 +622,7 @@ void DeviceSource::push_copy(
   if (!output.stream->queue_.push(chunk)) {
     RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
       "Audio queue is full, dropping a copy of the captured audio of <%s> for <%s>",
-      audio_stream->description_.c_str(), output.stream->description_.c_str());
+      audio_stream->description().c_str(), output.stream->description().c_str());
   }
   output.stream->data_available_.store(true);
   output.stream->data_available_.notify_one();
@@ -649,7 +649,7 @@ void DeviceSource::check_clipping(
     RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), CLIP_WARN_THROTTLE_MS,
       "The microphone of <%s> is clipping (%.1f%% of samples at full scale), so echo "
       "cancellation cannot remove the echo: lower the capture gain or the speaker volume",
-      audio_stream->description_.c_str(), 100.0 * fraction);
+      audio_stream->description().c_str(), 100.0 * fraction);
   }
   clip_samples_ = 0;
   clip_count_ = 0;
@@ -826,7 +826,7 @@ void MessageSource::callback(
     message->header.sequence, message->data.size());
   if (message->header.sequence == message->header.SEQUENCE_EOS) {
     RCLCPP_DEBUG(alog::stream(), "Received end of stream for <%s>",
-      audio_stream->description_.c_str());
+      audio_stream->description().c_str());
         // Let the sink play out the queued audio and then shut the stream down on its own
         // thread. Calling shutdown() here would block the executor until playback ends.
     audio_stream->push_empty_to_queue();
@@ -878,7 +878,7 @@ void MessageSource::callback(
         // delays.
     if (!audio_stream->queue_.push(w_buffer)) {
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
-        "Audio queue is full, dropping audio chunk of <%s>", audio_stream->description_.c_str());
+        "Audio queue is full, dropping audio chunk of <%s>", audio_stream->description().c_str());
             // TODO(rkent): move this to another thread to avoid blocking the callback?
             // Still notify in case the consumer is waiting
       audio_stream->data_available_.store(true);
@@ -1304,7 +1304,7 @@ void TtsSource::run(AudioStream * audio_stream)
   assert(audio_stream);
   const std::string & name = slot_->name();
   RCLCPP_DEBUG(alog::stream(), "Text-to-speech engine %s starting <%s>", name.c_str(),
-    audio_stream->description_.c_str());
+    audio_stream->description().c_str());
   const std::atomic<bool> & stop = audio_stream->shutdown_flag_;
   std::optional<std::string> error;
   do {
@@ -1365,7 +1365,7 @@ void TtsSource::run(AudioStream * audio_stream)
   // push to queue one last time to signal end of stream
   audio_stream->push_empty_to_queue();
   RCLCPP_DEBUG(alog::stream(), "Text-to-speech engine %s finished <%s>", name.c_str(),
-    audio_stream->description_.c_str());
+    audio_stream->description().c_str());
 }
 
 void TtsSource::on_shutdown_requested()
