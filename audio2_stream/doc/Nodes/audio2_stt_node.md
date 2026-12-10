@@ -15,6 +15,7 @@ Engines are plugins (see [stt_engine.md](../stt_engine.md)), or transcription se
 | `openai` | `audio2_stream` (template) | OpenAI's transcription API, with `whisper-1` unless `stt_model` says otherwise. Needs `OPENAI_API_KEY` |
 | `groq` | `audio2_stream` (template) | Groq's OpenAI-compatible API, with `whisper-large-v3-turbo`. Needs `GROQ_API_KEY` |
 | `whisper_server` | `audio2_stream` (template) | [whisper.cpp's server](https://github.com/ggml-org/whisper.cpp/tree/master/examples/server), at `http://127.0.0.1:8080/inference` |
+| `wlk` | `audio2_stream` (template) | [WhisperLiveKit](https://github.com/QuentinFuxa/WhisperLiveKit), served by [`audio2_wlk_stt`](../../../audio2_wlk_stt/README.md)'s `wlk_stt_server` at `http://127.0.0.1:8000/v1/audio/transcriptions`, with the model the server loaded |
 | `level` | `audio2_stream` | Reports each burst of sound as `[sound 1.23 s]`, in place of words. For testing without a speech recognizer |
 
 An engine that is not thread-safe, such as whisper, transcribes one stream at a time. Audio of other streams waits, up to 60 seconds of it.
@@ -148,7 +149,7 @@ Text that is only Whisper's note of a sound, such as `[BLANK_AUDIO]` or `(wind b
     }
 ```
 
-`groq.json` and `openai.json` do the same, but `openai.json` asks for `verbose_json` only from its default model, `whisper-1`: OpenAI's `gpt-4o` transcription models accept only `json` or `text`, and reply only with the text, so with them results have no language (unless `stt_language` is set) and no confidence.
+`groq.json`, `wlk.json` and `openai.json` do the same, but `openai.json` asks for `verbose_json` only from its default model, `whisper-1`: OpenAI's `gpt-4o` transcription models accept only `json` or `text`, and reply only with the text, so with them results have no language (unless `stt_language` is set) and no confidence.
 
 A template can use:
 
@@ -222,4 +223,7 @@ ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=opena
 
 # whisper.cpp's server, running on this computer with a model of its own
 ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=whisper_server
+
+# WhisperLiveKit, served by audio2_wlk_stt's wlk_stt_server on this computer
+ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=wlk
 ```

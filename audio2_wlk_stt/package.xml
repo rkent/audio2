@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>audio2_wlk_stt</name>
+  <version>0.0.0</version>
+  <description>WhisperLiveKit speech-to-text for audio2_stt_node: an HTTP server with OpenAI's /v1/audio/transcriptions request, which audio2_stt_node reaches through its wlk template</description>
+  <maintainer email="kent@caspia.com">R. Kent James</maintainer>
+  <license>Apache-2.0</license>
+  <!-- whisperlivekit is in pip_requirements.txt. It brings FastAPI, uvicorn, soundfile,
+       librosa and torch at the versions it needs, so they are not rosdep keys here -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_mypy</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>ament_xmllint</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <!-- Its recording jfk.wav, for the tests of the real engine -->
+  <test_depend>whisper_cpp_vendor</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

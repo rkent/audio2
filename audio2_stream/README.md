@@ -123,8 +123,8 @@ See [doc/Nodes/audio2_record_node.md](doc/Nodes/audio2_record_node.md).
 are plugins: `whisper`, from `audio2_whisper_stt`, is the default; `sherpa`, from
 `audio2_sherpa_stt`, runs Moonshine, streaming Zipformer and other models with sherpa-onnx; and
 the built-in `level` reports bursts of sound, for testing. HTTP templates add transcription
-servers that take OpenAI's request: `openai`, `groq` and `whisper_server` (whisper.cpp's server)
-are installed, and others can be added.
+servers that take OpenAI's request: `openai`, `groq`, `whisper_server` (whisper.cpp's server) and
+`wlk` (WhisperLiveKit, served by `audio2_wlk_stt`) are installed, and others can be added.
 
 ```bash
 ros2 run audio2_stream audio2_stt_node

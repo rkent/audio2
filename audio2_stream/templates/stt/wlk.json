@@ -1,0 +1,13 @@
+{
+    "url": "http://127.0.0.1:8000/v1/audio/transcriptions",
+    "headers": [],
+    "fields": {
+        "language": "{{ default(language, "") }}",
+        "response_format": "verbose_json"
+    },
+    "reply": {
+        "text": "/text",
+        "language": "/language",
+        "segments": "/segments"
+    }
+}

@@ -61,7 +61,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'provider', default_value='whisper',
             description='Speech-to-text provider: whisper, sherpa, an HTTP provider (openai, '
-                        'groq, whisper_server), or level, which reports bursts of sound, for '
+                        'groq, whisper_server, wlk), or level, which reports bursts of sound, for '
                         'testing'),
         DeclareLaunchArgument(
             'model', default_value='',

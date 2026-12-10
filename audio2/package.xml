@@ -20,6 +20,7 @@
   <exec_depend>audio2_stream_msgs</exec_depend>
   <exec_depend>audio2_voca_tts</exec_depend>
   <exec_depend>audio2_whisper_stt</exec_depend>
+  <exec_depend>audio2_wlk_stt</exec_depend>
   <exec_depend>sherpa_onnx_vendor</exec_depend>
   <exec_depend>tiny_voca_vendor</exec_depend>
   <exec_depend>whisper_cpp_vendor</exec_depend>

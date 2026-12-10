@@ -608,7 +608,7 @@ TEST_F(HttpSttNodeTest, RegistryLoadsTemplates)
 {
   node_->declare_parameter(SttEngineRegistry::DEFAULT_PROVIDER_PARAMETER, std::string(""));
   SttEngineRegistry registry(*node_);
-  for (const char * name : {"openai", "groq", "whisper_server"}) {
+  for (const char * name : {"openai", "groq", "whisper_server", "wlk"}) {
     EXPECT_NE(registry.find(name), nullptr) << name;
     EXPECT_NE(registry.default_provider(), name);
   }
