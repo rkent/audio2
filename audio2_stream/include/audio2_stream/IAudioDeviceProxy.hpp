@@ -90,7 +90,7 @@ public:
     int samples,
     void * data,
     int channels,
-    std::atomic<bool> * shutdown_flag = nullptr
+    const std::atomic<bool> * shutdown_flag = nullptr
   ) = 0;
 
     /**
@@ -105,7 +105,7 @@ public:
     int samples,
     void * data,
     int channels,
-    std::atomic<bool> * shutdown_flag = nullptr
+    const std::atomic<bool> * shutdown_flag = nullptr
   ) = 0;
 
     /**

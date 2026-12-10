@@ -143,7 +143,7 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& device);
  */
 int alsa_write(
   int samples, snd_pcm_t * alsa_dev, void * data, int channels,
-  snd_pcm_format_t alsa_format, std::atomic<bool> * shutdown_flag, int & epipe_count);
+  snd_pcm_format_t alsa_format, const std::atomic<bool> * shutdown_flag, int & epipe_count);
 
 /**
  * Read audio data from an ALSA device. Parameters are as for alsa_write.
@@ -151,6 +151,6 @@ int alsa_write(
  */
 int alsa_read(
   int samples, snd_pcm_t * alsa_dev, void * data, int channels,
-  snd_pcm_format_t alsa_format, std::atomic<bool> * shutdown_flag, int & epipe_count);
+  snd_pcm_format_t alsa_format, const std::atomic<bool> * shutdown_flag, int & epipe_count);
 
 #endif  // LIB__ALSAOPS_HPP_

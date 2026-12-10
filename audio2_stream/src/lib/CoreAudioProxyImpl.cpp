@@ -734,7 +734,7 @@ int CoreAudioProxyImpl::write(
   int samples,
   void * data,
   int channels,
-  std::atomic<bool> * shutdown_flag
+  const std::atomic<bool> * shutdown_flag
 )
 {
   if (!impl_->queue || impl_->direction != AudioDirection::Playback) {
@@ -793,7 +793,7 @@ int CoreAudioProxyImpl::read(
   int samples,
   void * data,
   int channels,
-  std::atomic<bool> * shutdown_flag
+  const std::atomic<bool> * shutdown_flag
 )
 {
   if (!impl_->queue || impl_->direction != AudioDirection::Capture) {

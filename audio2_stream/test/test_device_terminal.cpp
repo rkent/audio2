@@ -262,14 +262,14 @@ public:
     return std::nullopt;
   }
   void close() override {}
-  int write(int samples, void * data, int, std::atomic<bool> *) override
+  int write(int samples, void * data, int, const std::atomic<bool> *) override
   {
     const float * values = static_cast<const float *>(data);
     std::lock_guard<std::mutex> lock(mutex_);
     written_->insert(written_->end(), values, values + samples);
     return samples;
   }
-  int read(int, void *, int, std::atomic<bool> *) override {return 0;}
+  int read(int, void *, int, const std::atomic<bool> *) override {return 0;}
   bool is_open() const override {return true;}
   std::string device_name() const override {return "recording";}
   std::string get_error() const override {return "";}
@@ -406,8 +406,8 @@ public:
     return std::nullopt;
   }
   void close() override {}
-  int write(int, void *, int, std::atomic<bool> *) override {return -1;}
-  int read(int samples, void * data, int channels, std::atomic<bool> * shutdown) override
+  int write(int, void *, int, const std::atomic<bool> *) override {return -1;}
+  int read(int samples, void * data, int channels, const std::atomic<bool> * shutdown) override
   {
     if (next_ >= limit_) {
       while (!shutdown->load()) {
@@ -535,14 +535,14 @@ public:
     return std::nullopt;
   }
   void close() override {}
-  int write(int samples, void * data, int, std::atomic<bool> *) override
+  int write(int samples, void * data, int, const std::atomic<bool> *) override
   {
     const int16_t * values = static_cast<const int16_t *>(data);
     std::lock_guard<std::mutex> lock(mutex_);
     written_.insert(written_.end(), values, values + samples);
     return samples;
   }
-  int read(int, void *, int, std::atomic<bool> *) override {return -1;}
+  int read(int, void *, int, const std::atomic<bool> *) override {return -1;}
   bool is_open() const override {return true;}
   std::string device_name() const override {return "s16";}
   std::string get_error() const override {return "";}
@@ -573,8 +573,8 @@ public:
     return std::nullopt;
   }
   void close() override {}
-  int write(int, void *, int, std::atomic<bool> *) override {return -1;}
-  int read(int samples, void * data, int, std::atomic<bool> *) override
+  int write(int, void *, int, const std::atomic<bool> *) override {return -1;}
+  int read(int samples, void * data, int, const std::atomic<bool> *) override
   {
     if (next_ >= limit_) {
       return -1;

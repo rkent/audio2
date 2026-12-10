@@ -36,7 +36,7 @@ namespace alog = audio2_stream::logging;
 template<typename T>
 int alsa_write_frames(
   snd_pcm_t * alsa_dev, T * data, int frames, int channels,
-  std::atomic<bool> * shutdown_flag, int & epipe_count)
+  const std::atomic<bool> * shutdown_flag, int & epipe_count)
 {
   int total = 0;
   int retval;
@@ -120,7 +120,7 @@ int alsa_write_frames(
 
 int alsa_write(
   int samples, snd_pcm_t * alsa_dev, void * data, int channels,
-  snd_pcm_format_t alsa_format, std::atomic<bool> * shutdown_flag, int & epipe_count)
+  snd_pcm_format_t alsa_format, const std::atomic<bool> * shutdown_flag, int & epipe_count)
 {
   if (channels <= 0) {
     return -2;
@@ -252,7 +252,7 @@ namespace
 template<typename T>
 int alsa_read_frames(
   snd_pcm_t * alsa_dev, T * data, int frames, int channels,
-  std::atomic<bool> * shutdown_flag, int & epipe_count)
+  const std::atomic<bool> * shutdown_flag, int & epipe_count)
 {
   int total = 0;
   int retval;
@@ -316,7 +316,7 @@ int alsa_read_frames(
 
 int alsa_read(
   int samples, snd_pcm_t * alsa_dev, void * data, int channels,
-  snd_pcm_format_t alsa_format, std::atomic<bool> * shutdown_flag, int & epipe_count)
+  snd_pcm_format_t alsa_format, const std::atomic<bool> * shutdown_flag, int & epipe_count)
 {
   int frames = samples / channels;
   if (alsa_format == SND_PCM_FORMAT_S16) {

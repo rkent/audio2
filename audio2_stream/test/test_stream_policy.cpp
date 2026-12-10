@@ -192,7 +192,7 @@ public:
     return std::nullopt;
   }
   void close() override {open_ = false;}
-  int write(int samples, void * data, int, std::atomic<bool> *) override
+  int write(int samples, void * data, int, const std::atomic<bool> *) override
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (samples > 0 && static_cast<uint8_t *>(data)[0] != 0) {
@@ -200,7 +200,7 @@ public:
     }
     return samples;
   }
-  int read(int, void *, int, std::atomic<bool> *) override {return -1;}
+  int read(int, void *, int, const std::atomic<bool> *) override {return -1;}
   bool is_open() const override {return open_;}
   std::string device_name() const override {return "paced";}
   std::string get_error() const override {return "";}

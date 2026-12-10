@@ -55,14 +55,14 @@ public:
     int samples,
     void * data,
     int channels,
-    std::atomic<bool> * shutdown_flag = nullptr
+    const std::atomic<bool> * shutdown_flag = nullptr
   ) override;
 
   int read(
     int samples,
     void * data,
     int channels,
-    std::atomic<bool> * shutdown_flag = nullptr
+    const std::atomic<bool> * shutdown_flag = nullptr
   ) override;
 
   bool is_open() const override

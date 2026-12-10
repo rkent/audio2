@@ -116,7 +116,7 @@ int AlsaProxyImpl::write(
   int samples,
   void * data,
   int channels,
-  std::atomic<bool> * shutdown_flag
+  const std::atomic<bool> * shutdown_flag
 )
 {
   if (!alsa_dev_) {
@@ -140,7 +140,7 @@ int AlsaProxyImpl::read(
   int samples,
   void * data,
   int channels,
-  std::atomic<bool> * shutdown_flag
+  const std::atomic<bool> * shutdown_flag
 )
 {
   if (!alsa_dev_) {

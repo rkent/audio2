@@ -545,7 +545,7 @@ int WasapiProxyImpl::write(
   int samples,
   void * data,
   int channels,
-  std::atomic<bool> * shutdown_flag
+  const std::atomic<bool> * shutdown_flag
 )
 {
   ensure_com();
@@ -607,7 +607,7 @@ int WasapiProxyImpl::read(
   int samples,
   void * data,
   int channels,
-  std::atomic<bool> * shutdown_flag
+  const std::atomic<bool> * shutdown_flag
 )
 {
   ensure_com();
