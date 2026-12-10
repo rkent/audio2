@@ -108,8 +108,6 @@ public:
     queue_(AUDIO_QUEUE_SIZE),
     sink_(std::move(sink)),
     source_(std::move(source)),
-    sink_thread_(nullptr),
-    source_thread_(nullptr),
     stream_uuid_(generate_uuid()),
     description_(std::move(description)),
     queue_frames_(queue_frames),
@@ -121,8 +119,8 @@ public:
   }
 
   // Stops the stream if it is still running, and waits for its threads, which use the stream's
-  // members until they end. Without this, members declared after the threads (such as
-  // sink_done_) would be destroyed while a thread could still write them.
+  // members until they end. Without this, members would be destroyed while a thread could still
+  // use them.
   ~AudioStream()
   {
     RCLCPP_DEBUG(audio2_stream::logging::stream(), "Destroying stream <%s>", description_.c_str());
@@ -141,8 +139,6 @@ public:
   boost::lockfree::spsc_queue<std::vector<uint8_t>> queue_;
   std::unique_ptr<AudioTerminal> sink_;
   std::unique_ptr<AudioTerminal> source_;
-  std::unique_ptr<std::jthread> sink_thread_;
-  std::unique_ptr<std::jthread> source_thread_;
   unique_identifier_msgs::msg::UUID stream_uuid_;
   std::string description_;
   int queue_frames_;
@@ -152,8 +148,6 @@ public:
   uint8_t handle_ = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX;
   // When set, the device sink plays silence in place of this stream's audio
   std::atomic<bool> muted_{false};
-  // Set once start() has launched the stream's threads
-  bool started_ = false;
   // The source has ended. Set in place of the end marker when the queue is full; the sink
   // stops once it has emptied the queue.
   std::atomic<bool> end_of_stream_{false};
@@ -162,18 +156,10 @@ public:
   // Set when the sink thread has finished. A sink that does not shut the stream down itself
   // (MessageSink) leaves shutdown_complete_ unset; its owner calls shutdown() to finish.
   std::atomic<bool> sink_done_{false};
-  // Ids of the stream's threads, set by each thread as it starts
-  std::atomic<std::thread::id> sink_thread_id_;
-  std::atomic<std::thread::id> source_thread_id_;
-  // Claimed by the one thread that joins the stream's threads; joined_ is set when it is done
-  std::atomic<bool> join_claimed_{false};
-  std::atomic<bool> joined_{false};
 
   // Stop the stream and wait for its threads to finish. Safe to call from any thread,
   // including the stream's own threads and several threads at once.
   void shutdown();
-  void run_sink_thread();
-  void run_source_thread();
   // Ask the stream to stop without waiting for its threads. The sink thread completes
   // the shutdown, after which shutdown_complete_ is set.
   void request_shutdown();
@@ -202,9 +188,6 @@ public:
   // error message if the stream cannot use the format, or if the stream parameters are
   // already fixed to a different one.
   std::optional<std::string> set_source_format(int samplerate, int channels);
-  std::set<int> combine_samplerates();
-  std::set<int> combine_channels();
-  std::optional<std::string> merge_parms();
   std::optional<std::string> fix_parms();
   bool parms_fixed();
   // Tell the sink the stream has ended, after the audio already queued. Pushes the end marker
@@ -212,6 +195,13 @@ public:
   void push_empty_to_queue();
 
 private:
+  void run_sink_thread();
+  void run_source_thread();
+  // The sample rates and channel counts both terminals accept, and the stream parameters
+  // chosen from them
+  std::set<int> combine_samplerates();
+  std::set<int> combine_channels();
+  std::optional<std::string> merge_parms();
   // Play fileh over and over until shutdown is requested, crossfading its end into its start
   void loop_fileh(SndfileHandle & fileh);
   // Convert samples samples in r_format to the sink's format, queue them and wait until
@@ -225,6 +215,16 @@ private:
   SfgRwFormat source_pending_format_ = SFG_SHORT;
   // When the next chunk of source audio is due; unset until the first chunk is queued
   std::optional<std::chrono::steady_clock::time_point> source_next_time_;
+  // Ids of the stream's threads, set by each thread as it starts
+  std::atomic<std::thread::id> sink_thread_id_;
+  std::atomic<std::thread::id> source_thread_id_;
+  // Claimed by the one thread that joins the stream's threads; joined_ is set when it is done
+  std::atomic<bool> join_claimed_{false};
+  std::atomic<bool> joined_{false};
+  // Declared last, though the destructor's shutdown() joins them before any member is
+  // destroyed
+  std::unique_ptr<std::jthread> sink_thread_;
+  std::unique_ptr<std::jthread> source_thread_;
 };
 
 class AUDIO2_STREAM_PUBLIC AudioTerminal

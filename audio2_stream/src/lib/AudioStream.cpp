@@ -900,7 +900,6 @@ std::optional<std::string> AudioStream::start()
     return merge_parms_result;
   }
   RCLCPP_DEBUG(alog::stream(), "Starting threads of <%s>", description_.c_str());
-  started_ = true;
   source_done_.store(!source_);
   if (sink_) {
     sink_thread_ = std::make_unique<std::jthread>(&AudioStream::run_sink_thread, this);
