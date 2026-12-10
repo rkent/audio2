@@ -19,6 +19,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -32,19 +34,44 @@ namespace
 // Speex resampler quality, 0 (fastest) to 10 (best). The reference only needs to be close
 // enough for the echo canceller's adaptive filter.
 constexpr int RESAMPLER_QUALITY = 3;
-constexpr int64_t NO_SAMPLE = -1;
+
+// A ring slot: the stamp in the high 32 bits, the sample's float bits in the low 32
+inline uint64_t pack(uint32_t stamp, float sample)
+{
+  uint32_t bits = 0;
+  std::memcpy(&bits, &sample, sizeof(bits));
+  return (static_cast<uint64_t>(stamp) << 32) | bits;
+}
+
+constexpr uint32_t stamp_of(uint64_t slot) {return static_cast<uint32_t>(slot >> 32);}
+
+inline float sample_of(uint64_t slot)
+{
+  const auto bits = static_cast<uint32_t>(slot);
+  float sample = 0.0f;
+  std::memcpy(&sample, &bits, sizeof(sample));
+  return sample;
+}
+
+constexpr uint32_t stamp_for(int64_t index) {return static_cast<uint32_t>(index);}
 }  // namespace
 
 EchoReference::EchoReference(int samplerate, double seconds)
 : samplerate_(samplerate),
-  epoch_(Clock::now())
+  epoch_(Clock::now()),
+  size_(samplerate > 0 ?
+    static_cast<std::size_t>(std::max(1.0, std::ceil(seconds * samplerate))) : 0)
 {
   if (samplerate <= 0) {
     throw std::invalid_argument("EchoReference samplerate must be positive");
   }
-  const auto size = static_cast<std::size_t>(std::max(1.0, std::ceil(seconds * samplerate)));
-  samples_.assign(size, 0.0f);
-  stamps_.assign(size, NO_SAMPLE);
+  slots_ = std::make_unique<std::atomic<uint64_t>[]>(size_);
+  const auto size = static_cast<int64_t>(size_);
+  for (int64_t i = 0; i < size; ++i) {
+    // Empty: stamped with the (negative, never added) index one ring earlier
+    slots_[static_cast<std::size_t>(i)].store(pack(stamp_for(i - size), 0.0f),
+      std::memory_order_relaxed);
+  }
 }
 
 int64_t EchoReference::index_at(Clock::time_point t) const
@@ -53,46 +80,54 @@ int64_t EchoReference::index_at(Clock::time_point t) const
   return static_cast<int64_t>(std::floor(since.count() * samplerate_));
 }
 
+// A slot's word is all its state, and nothing else is published with it, so relaxed ordering
+// is enough: compare-and-swap alone keeps concurrent updates of one slot from being lost.
 void EchoReference::add(int64_t start, const float * mono, std::size_t frames)
 {
-  const auto size = static_cast<int64_t>(samples_.size());
+  const auto size = static_cast<int64_t>(size_);
   // Only the last ring's worth of a longer chunk can be kept
   if (static_cast<int64_t>(frames) > size) {
     mono += frames - size;
     start += static_cast<int64_t>(frames) - size;
     frames = static_cast<std::size_t>(size);
   }
-  std::lock_guard<std::mutex> lock(mutex_);
   for (std::size_t i = 0; i < frames; ++i) {
     const int64_t index = start + static_cast<int64_t>(i);
     if (index < 0) {
       continue;
     }
-    const auto slot = static_cast<std::size_t>(index % size);
-    if (stamps_[slot] != index) {
-      stamps_[slot] = index;
-      samples_[slot] = 0.0f;
-    }
-    samples_[slot] += mono[i];
+    const uint32_t stamp = stamp_for(index);
+    auto & slot = slots_[static_cast<std::size_t>(index % size)];
+    uint64_t current = slot.load(std::memory_order_relaxed);
+    uint64_t next = 0;
+    do {
+      // Sum with another stream's audio for this sample; replace anything else
+      const float base = stamp_of(current) == stamp ? sample_of(current) : 0.0f;
+      next = pack(stamp, base + mono[i]);
+    } while (!slot.compare_exchange_weak(current, next, std::memory_order_relaxed));
   }
 }
 
 void EchoReference::read(int64_t start, float * out, std::size_t frames)
 {
-  const auto size = static_cast<int64_t>(samples_.size());
-  std::lock_guard<std::mutex> lock(mutex_);
+  const auto size = static_cast<int64_t>(size_);
   for (std::size_t i = 0; i < frames; ++i) {
     const int64_t index = start + static_cast<int64_t>(i);
+    out[i] = 0.0f;
     if (index < 0) {
-      out[i] = 0.0f;
       continue;
     }
-    const auto slot = static_cast<std::size_t>(index % size);
-    if (stamps_[slot] == index) {
-      out[i] = samples_[slot];
-      stamps_[slot] = NO_SAMPLE;
-    } else {
-      out[i] = 0.0f;
+    const uint32_t stamp = stamp_for(index);
+    auto & slot = slots_[static_cast<std::size_t>(index % size)];
+    uint64_t current = slot.load(std::memory_order_relaxed);
+    // Take the sample and empty the slot, unless a stream changed it meanwhile: then look again
+    while (stamp_of(current) == stamp) {
+      if (slot.compare_exchange_weak(current, pack(stamp_for(index - size), 0.0f),
+        std::memory_order_relaxed))
+      {
+        out[i] = sample_of(current);
+        break;
+      }
     }
   }
 }

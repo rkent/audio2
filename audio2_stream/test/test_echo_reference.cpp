@@ -16,12 +16,15 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "audio2_stream/EchoReference.hpp"
@@ -85,6 +88,58 @@ TEST(EchoReference, OldSamplesDoNotReappearAfterWrap)
   // A newer sample in the slot replaces the old one rather than summing with it
   reference.add(1005, chunk.data(), chunk.size());
   EXPECT_EQ(read_back(reference, 1005, 1), (std::vector<float>{0.5f}));
+}
+
+TEST(EchoReference, ConcurrentStreamsSumWithoutLoss)
+{
+  // Several streams add the same samples at once, each in many small chunks, as playback threads
+  // do, while a reader takes the samples all of them have added. No stream's addition is lost.
+  constexpr int STREAMS = 4;
+  constexpr int64_t RING = 4800;
+  constexpr int64_t TOTAL = 20 * RING;  // many times around the ring
+  constexpr std::size_t CHUNK = 64;
+  EchoReference reference(48000, 0.1);  // RING samples
+  std::atomic<int64_t> read_to{0};
+  std::atomic<int64_t> done[STREAMS];
+  for (auto & d : done) {
+    d.store(0);
+  }
+  std::vector<std::thread> writers;
+  for (int s = 0; s < STREAMS; ++s) {
+    writers.emplace_back([&, s] {
+        const std::vector<float> chunk(CHUNK, 1.0f);
+        for (int64_t start = 0; start < TOTAL; start += CHUNK) {
+          // Do not overwrite samples the reader has yet to take
+          while (start + static_cast<int64_t>(CHUNK) > read_to.load() + RING) {
+            std::this_thread::yield();
+          }
+          reference.add(start, chunk.data(), CHUNK);
+          done[s].store(start + CHUNK, std::memory_order_release);
+        }
+      });
+  }
+  int64_t complete = 0;  // samples read holding every stream's audio
+  std::vector<float> out(CHUNK);
+  for (int64_t start = 0; start < TOTAL; start += CHUNK) {
+    // Wait for the slowest stream
+    for (;; ) {
+      int64_t slowest = TOTAL;
+      for (auto & d : done) {
+        slowest = std::min(slowest, d.load(std::memory_order_acquire));
+      }
+      if (slowest >= start + static_cast<int64_t>(CHUNK)) {
+        break;
+      }
+      std::this_thread::yield();
+    }
+    reference.read(start, out.data(), CHUNK);
+    complete += std::count(out.begin(), out.end(), static_cast<float>(STREAMS));
+    read_to.store(start + static_cast<int64_t>(CHUNK));
+  }
+  for (auto & w : writers) {
+    w.join();
+  }
+  EXPECT_EQ(complete, TOTAL);
 }
 
 TEST(EchoReference, IndexFollowsTime)

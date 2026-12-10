@@ -24,12 +24,15 @@
 //
 // Times are std::chrono::steady_clock times, so the playback and capture sides must run in one
 // process (audio2_node).
+//
+// add() and read() take no lock: the playback and capture threads that call them are delivering
+// audio, so each ring slot is one atomic word, updated with compare-and-swap.
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -62,16 +65,25 @@ public:
 
   // Copy frames reference samples starting at index start to out, then forget them. Samples that
   // no stream played are zero.
+  //
+  // Any number of threads may add() at once, with one thread reading. A sample added after it was
+  // read is lost, as it would be had it been added later still.
   void read(int64_t start, float * out, std::size_t frames);
 
 private:
   const int samplerate_;
   const Clock::time_point epoch_;
-  std::mutex mutex_;
-  // Ring of samples; slot i holds the sample whose index is stamps_[i], or nothing (any other
-  // sample, including one already read) if the stamp differs.
-  std::vector<float> samples_;
-  std::vector<int64_t> stamps_;
+  // Ring of samples. A slot packs a stamp (the low 32 bits of a sample index) with the sample
+  // (a float's bits), so both change together: the slot holds that sample if the stamp is the
+  // sample's index, and nothing otherwise. An empty slot is stamped with the index one ring
+  // earlier, which no sample to come has. 32-bit stamps wrap every 24.8 hours at 48 kHz, but a
+  // wrapped stamp matches only if its slot went untouched for many wraps, since a ring size like
+  // 96000 does not divide 2^32.
+  // (An array, not a std::vector: MSVC cannot construct a vector of atomics.)
+  const std::size_t size_;
+  std::unique_ptr<std::atomic<uint64_t>[]> slots_;
+  static_assert(std::atomic<uint64_t>::is_always_lock_free,
+    "EchoReference needs lock-free 64-bit atomics");
 };
 
 // Places consecutive chunks of a stream's audio in the reference timeline. A stream's audio is
