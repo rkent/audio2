@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>audio2_espeak_tts</name>
-  <version>0.0.0</version>
+  <version>0.1.0</version>
   <description>espeak-ng (or espeak) text-to-speech for audio2_play_node: a worker it runs directly, as provider espeak (also the provider used when a request names none), and a web server it reaches through its espeak-http template</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>GPL-3.0-or-later</license>
