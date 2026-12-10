@@ -111,10 +111,6 @@ else()
   target_link_libraries(${PROJECT_NAME} PRIVATE ALSA::ALSA)
 endif()
 
-#set(SOURCE_FILES
-#  src/alsaops.cpp
-#  src/buffer_file.cpp
-#)
 add_executable(audio2_play_remote_node src/audio2_play_remote_node.cpp)
 add_executable(audio2_play_node src/audio2_play_node.cpp)
 add_executable(audio2_capture_node src/audio2_capture_node.cpp)

@@ -668,7 +668,6 @@ private:
   std::unique_ptr<MessageSource> message_source_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
-  std::unique_ptr<std::jthread> check_thread_;
   std::unique_ptr<IAudioDeviceProxy> preopened_proxy_;
   bool preopen_failed_ = false;
   // Played audio goes here too, for echo cancellation, if set
