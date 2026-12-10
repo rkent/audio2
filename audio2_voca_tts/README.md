@@ -27,10 +27,14 @@ after its commas, or else between words. Each sentence is scaled down if it peak
 The model and dizione come from `tiny_voca_vendor`, which downloads them when it is built: the
 ONNX model, `config.json` and the phonemizer data from a pinned Hugging Face revision of
 `n4ze3m/tiny-voca` (about 27 MB, each file checked against its SHA256), and dizione from a
-pinned commit. ONNX Runtime is installed with pip (`pip_requirements.txt`):
+pinned commit. ONNX Runtime comes from pip, through the rosdep key `python3-onnxruntime-pip`
+in `package.xml`, so `rosdep install` installs it (or install it yourself with
+`pip install "onnxruntime>=1.17"`). On Ubuntu 24.04 and later, rosdep's pip install needs pip
+allowed to install into the system Python, for example with
+`sudo pip config --global set install.break-system-packages true`:
 
 ```bash
-pip install "onnxruntime>=1.17"
+rosdep install -i --from-paths src --rosdistro $ROS_DISTRO -y
 colcon build --packages-up-to audio2_stream audio2_voca_tts
 source install/setup.bash
 ```

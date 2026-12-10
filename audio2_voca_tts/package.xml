@@ -6,9 +6,11 @@
   <description>tiny-voca text-to-speech for audio2_play_node, with ONNX Runtime and no torch: a worker it runs directly (provider voca), and a web server it reaches through its voca-http template</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>Apache-2.0</license>
-  <!-- onnxruntime is in pip_requirements.txt; dizione and the model come from tiny_voca_vendor -->
+  <!-- dizione and the model come from tiny_voca_vendor -->
   <depend>tiny_voca_vendor</depend>
   <exec_depend>python3-numpy</exec_depend>
+  <!-- ONNX Runtime runs the model -->
+  <exec_depend>python3-onnxruntime-pip</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <!-- Only the web server (voca_tts_server) needs ROS, Flask and waitress -->
   <exec_depend>rclpy</exec_depend>
