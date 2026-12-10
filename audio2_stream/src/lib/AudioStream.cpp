@@ -250,8 +250,6 @@ void DeviceSink::run(AudioStream * audio_stream)
         audio_stream->description().c_str(), error_str.c_str());
       break;
     }
-    std::vector<uint8_t> audio_data;
-
         // Wait to pop from queue
     audio_stream->wait_for_data();  // Wait until there's something to process
     RCLCPP_DEBUG(alog::frames(), "DeviceSink woke with %zu chunks queued",
@@ -281,6 +279,10 @@ void DeviceSink::run(AudioStream * audio_stream)
         // here would leave the stream counted as running forever.
         break;
       }
+      // The queue holds float audio, in chunks of queue_frames(); have room for one, so that
+      // taking chunks off the queue does not allocate
+      chunk_.reserve(static_cast<std::size_t>(audio_stream->queue_frames()) *
+        static_cast<std::size_t>(std::max(audio_stream->channels(), 0)) * sizeof(float));
     }
 
         // empty the queue
@@ -289,7 +291,7 @@ void DeviceSink::run(AudioStream * audio_stream)
           // Stopped (e.g. cancelled): discard the rest of the queued audio
         break;
       }
-      auto pop_result = audio_stream->pop_chunk(audio_data);
+      auto pop_result = audio_stream->pop_chunk(chunk_);
       if (!pop_result) {
         if (audio_stream->end_of_stream()) {
             // Nothing is pushed after end_of_stream_ is set, but audio may have been pushed
@@ -302,21 +304,21 @@ void DeviceSink::run(AudioStream * audio_stream)
         }
         break;
       }
-      if (audio_data.empty()) {
+      if (chunk_.empty()) {
           // This is the signal to close
         done = true;
         break;
       }
       if (audio_stream->muted()) {
         // Muted by another stream: play silence (all-zero bytes in every sample format)
-        std::fill(audio_data.begin(), audio_data.end(), 0);
+        std::fill(chunk_.begin(), chunk_.end(), 0);
       }
       RCLCPP_DEBUG(alog::frames(), "DeviceSink writing %zu bytes, %zu chunks left in queue",
-        audio_data.size(), audio_stream->queued_chunks());
+        chunk_.size(), audio_stream->queued_chunks());
       // The queue holds float audio (rw_format_)
-      const auto * samples = reinterpret_cast<const float *>(audio_data.data());
+      const auto * samples = reinterpret_cast<const float *>(chunk_.data());
       int write_result = write_float(samples,
-          static_cast<int>(audio_data.size() / sizeof(float)), audio_stream->channels());
+          static_cast<int>(chunk_.size() / sizeof(float)), audio_stream->channels());
       if (write_result < 0) {
         RCLCPP_ERROR(alog::stream(), "Error writing to audio device: %s",
           proxy_->get_error().c_str());
@@ -324,9 +326,9 @@ void DeviceSink::run(AudioStream * audio_stream)
         tap_echo_reference(audio_stream, samples, write_result);
       }
       const std::size_t frame_bytes = audio_stream->channels() * sizeof(float);
-      if (audio_data.size() >= frame_bytes) {
+      if (chunk_.size() >= frame_bytes) {
         last_frame_.resize(audio_stream->channels());
-        std::memcpy(last_frame_.data(), audio_data.data() + audio_data.size() - frame_bytes,
+        std::memcpy(last_frame_.data(), chunk_.data() + chunk_.size() - frame_bytes,
           frame_bytes);
       }
     }  while (true);
@@ -365,7 +367,7 @@ void DeviceSink::fade_out(AudioStream * audio_stream, bool stopped)
   }
   const int channels = audio_stream->channels();
   std::vector<float> fade;
-  std::vector<uint8_t> chunk;
+  std::vector<uint8_t> & chunk = chunk_;
   if (stopped && audio_stream->pop_chunk(chunk) && !chunk.empty() &&
     !audio_stream->muted())
   {
@@ -460,6 +462,16 @@ void DeviceSource::run(AudioStream * audio_stream)
     // Add capacity to audio_data to hold one queue chunk of audio.
   auto bytes_per_chunk = audio_stream->queue_frames() * audio_stream->channels() *
     sample_size_from_sfg_format(SFG_RW_FORMAT);
+  // Size every buffer of the queues this thread feeds now, so that capturing never allocates
+  audio_data.reserve(bytes_per_chunk);
+  audio_stream->reserve_chunks(bytes_per_chunk);
+  const std::size_t copy_frames = static_cast<std::size_t>(audio_stream->queue_frames());
+  if (raw_output_.stream) {
+    raw_output_.stream->reserve_chunks(copy_frames * audio_stream->channels() * sizeof(float));
+  }
+  if (reference_output_.stream) {
+    reference_output_.stream->reserve_chunks(copy_frames * sizeof(float));  // mono
+  }
 
   while (!audio_stream->stopping()) {
     audio_data.resize(bytes_per_chunk);
@@ -603,7 +615,8 @@ void DeviceSource::push_copy(
   std::size_t frames, int channels)
 {
   const std::size_t samples = frames * static_cast<std::size_t>(channels);
-  std::vector<uint8_t> chunk(samples * sizeof(float));
+  std::vector<uint8_t> & chunk = output.chunk;
+  chunk.resize(samples * sizeof(float));
   if (echo_canceller_) {
     // The canceller returns audio one processing frame late; delay the copy as much
     if (!output.primed) {
@@ -861,7 +874,7 @@ void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message
         // If the queue is full, drop this chunk to avoid blocking the ROS2 executor.
         // Blocking here would prevent other callbacks from running and cause message delivery
         // delays.
-    if (!queue_.push(w_buffer)) {
+    if (!enqueue(w_buffer.data(), w_buffer.size())) {
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
         "Audio queue is full, dropping audio chunk of <%s>", description().c_str());
             // TODO(rkent): move this to another thread to avoid blocking the callback?
@@ -893,12 +906,38 @@ std::optional<std::string> AudioStream::file_path() const
 
 std::size_t AudioStream::queue_room() const
 {
-  return queue_.write_available();
+  // Called by the producer, which takes buffers from free_
+  return free_.read_available();
+}
+
+bool AudioStream::enqueue(const uint8_t * data, std::size_t size)
+{
+  ChunkIndex index = 0;
+  if (!free_.pop(index)) {
+    return false;
+  }
+  // Within the buffer's capacity, assign() copies without allocating
+  chunks_[index].assign(data, data + size);
+  chunk_queued_ = true;
+  // queue_ holds every buffer, so there is always room
+  queue_.push(index);
+  return true;
+}
+
+void AudioStream::reserve_chunks(std::size_t bytes)
+{
+  if (chunk_queued_) {
+    return;
+  }
+  // No chunk has been queued, so every buffer is the producer's
+  for (auto & chunk : chunks_) {
+    chunk.reserve(bytes);
+  }
 }
 
 bool AudioStream::push_chunk(const std::vector<uint8_t> & chunk)
 {
-  const bool pushed = queue_.push(chunk);
+  const bool pushed = enqueue(chunk.data(), chunk.size());
   // Wake the sink even when the chunk was dropped, so that it empties the queue
   data_available_.store(true);
   data_available_.notify_one();
@@ -913,7 +952,14 @@ void AudioStream::wait_for_data()
 
 bool AudioStream::pop_chunk(std::vector<uint8_t> & chunk)
 {
-  return queue_.pop(chunk);
+  ChunkIndex index = 0;
+  if (!queue_.pop(index)) {
+    return false;
+  }
+  // Within chunk's capacity, assign() copies without allocating
+  chunk.assign(chunks_[index].begin(), chunks_[index].end());
+  free_.push(index);
+  return true;
 }
 
 std::size_t AudioStream::queued_chunks() const
@@ -1248,6 +1294,8 @@ std::optional<std::string> AudioStream::push_source_chunk(
   {
     source_next_time_ = now;
   }
+  // Set above, and nothing below resets it
+  auto & next_time = *source_next_time_;
 
   // These sources are not real time, so when the queue is full, wait for room rather than drop
   // the chunk: a sink that falls behind (a device slow to start, say) only delays the audio.
@@ -1255,7 +1303,7 @@ std::optional<std::string> AudioStream::push_source_chunk(
   int frames = samples / channels_;
   const auto chunk_duration = std::chrono::microseconds(
     static_cast<int64_t>(1'000'000.0 * frames / samplerate_));
-  while (!queue_.push(w_buffer)) {
+  while (!enqueue(w_buffer.data(), w_buffer.size())) {
     if (shutdown_flag_.load()) {
       return std::nullopt;
     }
@@ -1270,15 +1318,15 @@ std::optional<std::string> AudioStream::push_source_chunk(
   data_available_.store(true);
   data_available_.notify_one();
 
-  *source_next_time_ += chunk_duration;
-  std::this_thread::sleep_until(*source_next_time_);
+  next_time += chunk_duration;
+  std::this_thread::sleep_until(next_time);
   return std::nullopt;
 }
 
 void AudioStream::end_stream()
 {
-  std::vector<uint8_t> empty_buffer;
-  if (!queue_.push(empty_buffer)) {
+  // The end marker: an empty chunk
+  if (!enqueue(nullptr, 0)) {
     end_of_stream_.store(true);
   }
   data_available_.store(true);

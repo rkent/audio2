@@ -15,7 +15,9 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <memory>
+#include <new>
 #include <vector>
 #include <thread>
 #include <chrono>
@@ -26,6 +28,35 @@
 
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/buffer_file.hpp"
+
+// Count the allocations a thread makes while counting is on: the replacement operator new below
+// serves the whole program, but counts only on a thread that has set allocation_counting.
+namespace
+{
+thread_local bool allocation_counting = false;
+thread_local std::size_t allocation_count = 0;
+}  // namespace
+
+void * operator new(std::size_t size)
+{
+  if (allocation_counting) {
+    ++allocation_count;
+  }
+  if (void * p = std::malloc(size == 0 ? 1 : size)) {
+    return p;
+  }
+  throw std::bad_alloc();
+}
+
+void operator delete(void * p) noexcept
+{
+  std::free(p);
+}
+
+void operator delete(void * p, std::size_t) noexcept
+{
+  std::free(p);
+}
 
 /**
  * Test fixture for AudioStream unit tests.
@@ -154,6 +185,70 @@ TEST_F(AudioStreamTest, QueueEmpty)
     // Pop from empty queue should fail
     EXPECT_FALSE(stream->pop_chunk(retrieved_data));
     EXPECT_EQ(stream->queued_chunks(), 0u);
+}
+
+/**
+ * Chunks keep their size and contents as the queue's buffers are reused, lap after lap, with
+ * chunks of different sizes in the same buffers, and the empty end marker among them.
+ */
+TEST_F(AudioStreamTest, QueueReusesBuffers)
+{
+    auto stream = std::make_unique<AudioStream>(nullptr, nullptr, "test_stream");
+    std::vector<uint8_t> chunk;
+    std::vector<uint8_t> popped;
+    for (int lap = 0; lap < 3; ++lap) {
+      // Fill the queue, then empty it
+    for (int i = 0; i < AUDIO_QUEUE_SIZE; ++i) {
+      chunk.assign(static_cast<std::size_t>((i * 37 + lap * 11) % 300),
+          static_cast<uint8_t>(i + lap));
+      ASSERT_TRUE(stream->push_chunk(chunk)) << "lap " << lap << ", chunk " << i;
+    }
+    EXPECT_FALSE(stream->push_chunk(chunk));
+    for (int i = 0; i < AUDIO_QUEUE_SIZE; ++i) {
+      ASSERT_TRUE(stream->pop_chunk(popped));
+      EXPECT_EQ(popped, std::vector<uint8_t>(static_cast<std::size_t>((i * 37 + lap * 11) % 300),
+          static_cast<uint8_t>(i + lap))) << "lap " << lap << ", chunk " << i;
+    }
+    EXPECT_FALSE(stream->pop_chunk(popped));
+    EXPECT_EQ(stream->queue_room(), static_cast<std::size_t>(AUDIO_QUEUE_SIZE));
+    }
+}
+
+/**
+ * Once its buffers have room (reserve_chunks()), the queue moves chunks without allocating, as
+ * the device threads need: they must not wait on the allocator's locks.
+ */
+TEST_F(AudioStreamTest, QueueDoesNotAllocate)
+{
+#ifdef _WIN32
+    // The library allocates through its own DLL's operator new, which this one does not replace
+    GTEST_SKIP() << "Allocations in the library are not counted on Windows";
+#endif
+    constexpr std::size_t BYTES = 480 * 2 * sizeof(float);
+    auto stream = std::make_unique<AudioStream>(nullptr, nullptr, "test_stream");
+    stream->reserve_chunks(BYTES);
+    std::vector<uint8_t> chunk(BYTES, 0x5a);
+    std::vector<uint8_t> popped;
+    popped.reserve(BYTES);
+
+    allocation_count = 0;
+    allocation_counting = true;
+    for (int lap = 0; lap < 3; ++lap) {
+    while (stream->push_chunk(chunk)) {
+    }
+    while (stream->pop_chunk(popped)) {
+    }
+    }
+    for (int i = 0; i < 1000; ++i) {
+    stream->push_chunk(chunk);
+    stream->pop_chunk(popped);
+    }
+    stream->end_stream();
+    stream->pop_chunk(popped);
+    allocation_counting = false;
+
+    EXPECT_EQ(allocation_count, 0u);
+    EXPECT_TRUE(popped.empty());  // the end marker
 }
 
 /**

@@ -116,7 +116,9 @@ public:
     StreamOptions options)
   : shutdown_flag_(false),
     data_available_(false),
+    chunks_(AUDIO_QUEUE_SIZE),
     queue_(AUDIO_QUEUE_SIZE),
+    free_(AUDIO_QUEUE_SIZE),
     sink_(std::move(sink)),
     source_(std::move(source)),
     queue_frames_(static_cast<int>(options.queue_frames)),
@@ -126,6 +128,9 @@ public:
     description_(std::move(options.description)),
     handle_(options.handle)
   {
+    for (std::size_t i = 0; i < chunks_.size(); ++i) {
+      free_.push(static_cast<ChunkIndex>(i));
+    }
     RCLCPP_DEBUG(audio2_stream::logging::stream(), "Created stream <%s> with %d frames per chunk",
       description_.c_str(), queue_frames_);
   }
@@ -198,12 +203,20 @@ public:
 
   // For the stream's source (or whatever feeds the stream): queue a chunk of audio in the
   // sink's format and wake the sink. Returns false, dropping the chunk, if the queue is full.
+  // The chunk is copied into one of the stream's buffers, which are reused, so this allocates
+  // only while a buffer is smaller than the chunk (see reserve_chunks()).
   bool push_chunk(const std::vector<uint8_t> & chunk);
+  // For the stream's source, before it queues its first chunk: make every one of the stream's
+  // chunk buffers hold bytes bytes, so that queuing chunks no larger never allocates. Does
+  // nothing once a chunk has been queued, since the sink may then hold buffers.
+  void reserve_chunks(std::size_t bytes);
 
   // For the stream's sink: wait until a chunk has been queued, the stream has ended or
   // shutdown has been requested, since the last wait.
   void wait_for_data();
   // Take the next queued chunk, if there is one. An empty chunk marks the end of the stream.
+  // The chunk is copied into chunk, which allocates only if chunk's capacity is too small, so
+  // a sink that keeps one vector for its chunks does not allocate once it has grown.
   bool pop_chunk(std::vector<uint8_t> & chunk);
   // How many chunks are queued
   std::size_t queued_chunks() const;
@@ -251,8 +264,17 @@ private:
 
   std::atomic<bool> shutdown_flag_;
   std::atomic<bool> data_available_;
-    // TODO(rkent): consider making this a unique pointer to reduce copies
-  boost::lockfree::spsc_queue<std::vector<uint8_t>> queue_;
+  // Chunks travel from the source to the sink in buffers that are reused, so that queuing one
+  // does not allocate, nor taking one off free memory on the sink's thread. The queues carry
+  // the buffers' indices: a buffer is in free_ (the producer may fill it), in queue_ (queued
+  // for the sink), or held by push or pop while it copies.
+  using ChunkIndex = uint16_t;
+  static_assert(AUDIO_QUEUE_SIZE <= 65536, "chunk indices must fit ChunkIndex");
+  std::vector<std::vector<uint8_t>> chunks_;
+  boost::lockfree::spsc_queue<ChunkIndex> queue_;  // filled, oldest first
+  boost::lockfree::spsc_queue<ChunkIndex> free_;   // empty, for the producer
+  // The producer's: whether it has queued a chunk, after which reserve_chunks() does nothing
+  bool chunk_queued_ = false;
   std::unique_ptr<AudioTerminal> sink_;
   std::unique_ptr<AudioTerminal> source_;
   int queue_frames_;
@@ -272,6 +294,9 @@ private:
   std::atomic<bool> sink_done_{false};
   std::atomic<bool> muted_{false};
 
+  // Copy size bytes into a free buffer and queue it, without waking the sink. Returns false if
+  // there is no free buffer (the queue is full).
+  bool enqueue(const uint8_t * data, std::size_t size);
   void run_sink_thread();
   void run_source_thread();
   // The sample rates and channel counts both terminals accept, and the stream parameters
@@ -406,6 +431,8 @@ private:
   void tap_echo_reference(AudioStream * audio_stream, const float * data, int samples);
   // The last frame written to the device, for fade_out(); empty until a frame is written
   std::vector<float> last_frame_;
+  // The chunk being played, kept so its capacity is reused rather than reallocated per chunk
+  std::vector<uint8_t> chunk_;
   std::unique_ptr<audio2_stream::EchoReferenceTap> echo_tap_;
 };
 
@@ -456,6 +483,8 @@ private:
     // Audio not yet queued, delaying it as much as the canceller delays its output
     std::vector<float> delay;
     bool primed = false;
+    // The chunk being queued, kept so its capacity is reused rather than reallocated per chunk
+    std::vector<uint8_t> chunk;
   };
   // Queue frames frames of audio with channels channels to output
   void push_copy(

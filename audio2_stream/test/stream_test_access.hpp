@@ -27,7 +27,7 @@ struct AudioStreamTestAccess
   // on the stream (stops it, say)
   static bool push_quietly(AudioStream & stream, const std::vector<uint8_t> & chunk)
   {
-    return stream.queue_.push(chunk);
+    return stream.enqueue(chunk.data(), chunk.size());
   }
 
   // The stream's source, to run on the test's thread without starting the stream
