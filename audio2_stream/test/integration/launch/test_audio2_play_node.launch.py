@@ -196,11 +196,12 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
     def test_node_exists(self):
         """Test that the audio2_play_node is discoverable."""
         import time
-        # Give node time to initialize
-        time.sleep(2.0)
-
-        # Check that node exists
+        # Wait for discovery to find it, which can take several seconds on a slow machine
+        deadline = time.monotonic() + 10.0
         node_names = self.test_node.get_node_names()
+        while 'audio2_play_node_test' not in node_names and time.monotonic() < deadline:
+            time.sleep(0.1)
+            node_names = self.test_node.get_node_names()
         self.assertIn('audio2_play_node_test', node_names,
                       'audio2_play_node should be running')
 
