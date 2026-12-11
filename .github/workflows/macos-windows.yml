@@ -72,6 +72,9 @@ jobs:
       ros2-zip: https://github.com/ros2/ros2/releases/download/release-jazzy-20260128/ros2-jazzy-20260128-windows-release-amd64.zip
       # Jazzy's CMake has no generator for the runner's Visual Studio 2026
       cmake-generator: Ninja
-      # Plain Release, as users build. Once, built so, every node crashed at start (0xC0000005);
-      # built as RelWithDebInfo, or as Release with /Zi /FS and /DEBUG /OPT:REF /OPT:ICF, none did.
+      # Release, as users build. Built so, the nodes crash at start (0xC0000005, and once
+      # 0xC0000374); built as RelWithDebInfo, or as Release with /Zi /FS and /DEBUG /OPT:REF
+      # /OPT:ICF, they did not. /MAP, which leaves the code as it is, writes a map file for each
+      # binary, to find the functions in a crash dump's stack.
       build-type: Release
+      link-flags: /MAP

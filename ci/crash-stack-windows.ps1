@@ -36,10 +36,20 @@ foreach ($line in $vars) {
 $symbols = "srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols"
 $commands = '.lastevent; .ecxr; r; kn 60; q'
 $out = Join-Path $env:TEMP "crash-stack-$Node.txt"
+
+# Run it as its integration test does: with a parameters file, and in a domain of its own
+$params = Join-Path $env:TEMP "crash-stack-$Node.yaml"
+@'
+/**:
+  ros__parameters:
+    device_name: 'null'
+    stream_queue_frames: 480
+'@ | Set-Content -Path $params
+$env:ROS_DOMAIN_ID = '57'
 Write-Output "Running $Node under cdb, for at most $TimeoutSeconds s"
 $process = Start-Process -FilePath $cdb -NoNewWindow -PassThru -RedirectStandardOutput $out `
   -ArgumentList @('-g', '-lines', '-y', "`"$symbols`"", '-c', "`"$commands`"", "`"$exe`"",
-    '--ros-args', '-r', "__node:=crash_stack_$Node")
+    '--ros-args', '-r', "__node:=crash_stack_$Node", '--params-file', "`"$params`"")
 if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
   Write-Output "$Node did not crash within $TimeoutSeconds s; stopping it"
   Stop-Process -Id $process.Id -Force
