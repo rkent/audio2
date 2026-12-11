@@ -51,6 +51,13 @@ jobs:
           path: ws/src/audio2
           persist-credentials: false
 
+      # windows-modern's nodes crash on some runners and not others (see ci/memchr-demo)
+      - name: CPU
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          (Get-Item "$env:SystemRoot\System32\vcruntime140.dll").VersionInfo.FileVersion
+
       - name: Install ROS 2
         shell: pwsh
         env:
