@@ -34,6 +34,14 @@ on:
         description: The build type with cmake-generator (Visual Studio's builds Release)
         type: string
         default: Release
+      compile-flags:
+        description: Added to every C and C++ compile (CMake reads CFLAGS and CXXFLAGS)
+        type: string
+        default: ''
+      link-flags:
+        description: Added to every link (CMake reads LDFLAGS)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -84,6 +92,9 @@ jobs:
         env:
           GENERATOR: ${{ inputs.cmake-generator }}
           BUILD_TYPE: ${{ inputs.build-type }}
+          CFLAGS: ${{ inputs.compile-flags }}
+          CXXFLAGS: ${{ inputs.compile-flags }}
+          LDFLAGS: ${{ inputs.link-flags }}
         run: call src\audio2\ci\build-test-windows.bat C:\pixi_ws "%ROS2_DIR%" "%GENERATOR%" "%BUILD_TYPE%"
 
       # Where a node crashes, if one does: the tests only report its exit code
