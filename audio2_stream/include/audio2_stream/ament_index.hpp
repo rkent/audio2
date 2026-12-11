@@ -15,9 +15,11 @@
 #ifndef AUDIO2_STREAM__AMENT_INDEX_HPP_
 #define AUDIO2_STREAM__AMENT_INDEX_HPP_
 
-// The ament resource index, the same on every distribution. ament_index_cpp 1.8 (Jazzy) added
-// functions that use std::filesystem::path; 1.14 (Rolling, 2026) removed the older ones, which
-// are all that 1.4 (Humble) has.
+// The ament resource index, the same on every distribution. Some releases of ament_index_cpp
+// have functions that use std::filesystem::path: 1.8.4 (Jazzy) and 1.14 (Rolling, 2026), which
+// removed the older ones. Others have only the older ones: 1.4 (Humble), 1.8.0 to 1.8.3 (Jazzy,
+// among them 1.8.2 in Jazzy's Windows release), 1.11 (Kilted). The version number does not tell
+// them apart, so the header that comes with the newer functions does.
 
 #include <filesystem>
 #include <map>
@@ -27,16 +29,8 @@
 #include "ament_index_cpp/get_resource.hpp"
 #include "ament_index_cpp/get_resources.hpp"
 
-// Not every release has version.h (Kilted's 1.11 does not, nor the std::filesystem::path
-// functions); without it, only the older functions are used.
-#if __has_include("ament_index_cpp/version.h")
-#include "ament_index_cpp/version.h"
-#if AMENT_INDEX_CPP_VERSION_GTE(1, 8, 0)
+#if __has_include("ament_index_cpp/get_package_share_path.hpp")
 #define AUDIO2_STREAM_AMENT_INDEX_PATHS 1
-#endif
-#endif
-
-#ifdef AUDIO2_STREAM_AMENT_INDEX_PATHS
 #include "ament_index_cpp/get_package_share_path.hpp"
 #else
 #define AUDIO2_STREAM_AMENT_INDEX_PATHS 0
