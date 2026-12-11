@@ -38,6 +38,50 @@ static void cpuid(int leaf, int sub, unsigned int r[4])
 }
 #endif
 
+#ifdef _WIN32
+#include <windows.h>
+
+/* Follow the jumps from a function's address (import, incremental-link and function override
+   thunks) to the code that runs */
+static const unsigned char * follow_jumps(const unsigned char * p)
+{
+  for (int hop = 0; hop < 8; ++hop) {
+    if (p[0] == 0xe9) {
+      p = p + 5 + *(const int32_t *)(p + 1);
+    } else if (p[0] == 0xeb) {
+      p = p + 2 + (int8_t)p[1];
+    } else if (p[0] == 0xff && p[1] == 0x25) {
+      p = *(const unsigned char * const *)(p + 6 + *(const int32_t *)(p + 2));
+    } else if (p[0] == 0x48 && p[1] == 0xff && p[2] == 0x25) {
+      p = *(const unsigned char * const *)(p + 7 + *(const int32_t *)(p + 3));
+    } else {
+      break;
+    }
+  }
+  return p;
+}
+
+/* Where a function's code is, as a module and offset: Windows may replace a runtime function
+   with another at load time, through the runtime DLL's function override thunks (section fothk) */
+static void print_code(const char * name, const void * function)
+{
+  const unsigned char * code = follow_jumps((const unsigned char *)function);
+  HMODULE module = NULL;
+  char path[MAX_PATH] = "?";
+  if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)code, &module))
+  {
+    GetModuleFileNameA(module, path, MAX_PATH);
+  }
+  printf("  %s runs %s+0x%llx:", name, path,
+    (unsigned long long)(code - (const unsigned char *)module));
+  for (int i = 0; i < 16; ++i) {
+    printf(" %02x", code[i]);
+  }
+  printf("\n");
+}
+#endif
+
 /* The CPU and the features a C runtime chooses its memchr and memcpy by */
 static void print_cpu(void)
 {
@@ -95,6 +139,10 @@ int main(void)
   enum { PAGE = 4096, MAX_LENGTH = 300, MAX_OFFSET = 64 };
 
   print_cpu();
+#ifdef _WIN32
+  print_code("memchr", (const void *)(uintptr_t)memchr_fn);
+  print_code("memcpy", (const void *)(uintptr_t)memcpy);
+#endif
 
   /* Strings at every offset from a 64-byte boundary, of lengths 0 to MAX_LENGTH */
   char * buffer = malloc(MAX_OFFSET + MAX_LENGTH + 128);
