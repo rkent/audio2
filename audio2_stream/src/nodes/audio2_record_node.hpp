@@ -84,9 +84,6 @@ public:
     timer_ = this->create_wall_timer(std::chrono::milliseconds(200),
         [this]() {close_idle_callback();});
 
-    shutdown_callback_ = get_node_base_interface()->get_context()->add_pre_shutdown_callback(
-      [this]() {stop_all();});
-
     if (get_parameter("auto_record").as_bool()) {
       const auto topics = get_parameter("audio_topics").as_string_array();
       for (const auto & topic : topics) {
@@ -97,9 +94,11 @@ public:
     RCLCPP_INFO(rcl_logger, "Audio2RecordNode initialized.");
   }
 
+  // Closes the files. Not done in a pre-shutdown callback: that runs on the thread shutting down
+  // the context while the executor may still be feeding the recorders, which are not thread safe.
+  // Ctrl-C or ~/shutdown ends the spin, and main then destroys the node on its own thread.
   ~Audio2RecordNode() override
   {
-    get_node_base_interface()->get_context()->remove_pre_shutdown_callback(shutdown_callback_);
     stop_all();
   }
 
@@ -224,7 +223,6 @@ private:
   rclcpp::Subscription<RecordFile>::SharedPtr record_file_subscriber_;
   rclcpp::TimerBase::SharedPtr timer_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
-  rclcpp::PreShutdownCallbackHandle shutdown_callback_;
 };
 
 #endif  // NODES__AUDIO2_RECORD_NODE_HPP_
