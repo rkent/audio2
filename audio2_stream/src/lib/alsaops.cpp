@@ -167,10 +167,21 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
 
     // Sometimes open fails with a requested format, but succeeds with a different one.
   std::string error_str;
+  // The first failure that is not the format's: what is wrong when no format works. A device
+  // that takes too few channels, say, fails at the format with the formats it does not take,
+  // and at the channels with those it does, so the last failure need not be the reason.
+  std::string other_error;
+  const char * format_error = "cannot set sample format";
+  auto note_error = [&]() {
+      if (other_error.empty() && error_str.find(format_error) == std::string::npos) {
+        other_error = error_str;
+      }
+    };
   for (snd_pcm_format_t format : {hw_vals.format, SND_PCM_FORMAT_S32, SND_PCM_FORMAT_S16,
       SND_PCM_FORMAT_FLOAT})
   {
     if (error_str.length() > 0) {
+      note_error();
       RCLCPP_DEBUG(alog::device(), "alsa_open failed (%s), retrying with format %d",
         error_str.c_str(), format);
       error_str.clear();
@@ -187,11 +198,12 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
       hw_params);
     ECALL(snd_pcm_hw_params_set_access, "cannot set access type", alsa_dev, hw_params,
       hw_vals.access);
-    ECALL(snd_pcm_hw_params_set_format, "cannot set sample format", alsa_dev, hw_params, format);
+    ECALL(snd_pcm_hw_params_set_format, format_error, alsa_dev, hw_params, format);
     ECALL(snd_pcm_hw_params_set_rate_near, "cannot set sample rate", alsa_dev, hw_params,
       &hw_vals.samplerate, nullptr);
-    ECALL(snd_pcm_hw_params_set_channels, "cannot set channel count", alsa_dev, hw_params,
-      hw_vals.channels);
+    ECALL(snd_pcm_hw_params_set_channels,
+      audio2_stream::format("cannot set channel count to {}", hw_vals.channels), alsa_dev,
+      hw_params, hw_vals.channels);
     ECALL(snd_pcm_hw_params_set_period_size_near, "cannot set period size", alsa_dev, hw_params,
       &hw_vals.period_size, nullptr);
     if (hw_vals.buffer_size < hw_vals.period_size * 2) {
@@ -242,7 +254,8 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
   if (alsa_dev) {
     snd_pcm_close (alsa_dev);
   }
-  return error_str;
+  note_error();
+  return other_error.empty() ? error_str : other_error;
 } /* alsa_open */
 
 namespace
