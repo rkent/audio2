@@ -22,6 +22,8 @@ colcon build --cmake-args -G Ninja \
   "-DGTEST_FROM_SOURCE_INCLUDE_DIRS=$CONDA_PREFIX/include" \
   -DGTEST_FROM_SOURCE_LIBRARIES=gtest \
   -DGTEST_FROM_SOURCE_MAIN_LIBRARIES=gtest_main
-colcon test
+# One package at a time: hosted macOS runners are small shared VMs, and tests that check real-time
+# pacing miss their bounds there when other packages' tests run alongside
+colcon test --executor sequential
 # Lists the failures, and exits non-zero if there are any
 colcon test-result --verbose
