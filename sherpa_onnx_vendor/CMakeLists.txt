@@ -42,10 +42,11 @@ endif()
 # their RPATH ($ORIGIN). Windows has no RPATH, and finds the old onnxruntime.dll it ships in
 # System32 before this one on PATH: see the README for what users of the libraries do there.
 # sherpa-onnx picks the ONNX Runtime for Windows by CMAKE_VS_PLATFORM_NAME, which CMake sets
-# only for Visual Studio generators. With another, such as Ninja, give it for 64-bit x86.
+# only for Visual Studio generators. With another, such as Ninja, give it for 64-bit x86. (This
+# project enables no language, so CMAKE_SIZEOF_VOID_P is not known here.)
 set(SHERPA_ONNX_PLATFORM_ARGS "")
 if(WIN32 AND NOT CMAKE_GENERATOR MATCHES "^Visual Studio" AND
-  CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
   set(SHERPA_ONNX_PLATFORM_ARGS -DCMAKE_VS_PLATFORM_NAME=x64)
 endif()
 
