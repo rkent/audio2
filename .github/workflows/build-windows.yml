@@ -30,6 +30,10 @@ on:
         description: The CMake generator, if not the one for the runner's Visual Studio
         type: string
         default: ''
+      build-type:
+        description: The build type with cmake-generator (Visual Studio's builds Release)
+        type: string
+        default: Release
 
 permissions:
   contents: read
@@ -79,7 +83,15 @@ jobs:
         shell: cmd
         env:
           GENERATOR: ${{ inputs.cmake-generator }}
-        run: call src\audio2\ci\build-test-windows.bat C:\pixi_ws "%ROS2_DIR%" "%GENERATOR%"
+          BUILD_TYPE: ${{ inputs.build-type }}
+        run: call src\audio2\ci\build-test-windows.bat C:\pixi_ws "%ROS2_DIR%" "%GENERATOR%" "%BUILD_TYPE%"
+
+      # Where a node crashes, if one does: the tests only report its exit code
+      - name: Stack of a crashing node
+        if: failure()
+        working-directory: ws
+        shell: pwsh
+        run: src\audio2\ci\crash-stack-windows.ps1 C:\pixi_ws $env:ROS2_DIR audio2_play_node
 
       - name: Upload logs and test results
         if: always()
