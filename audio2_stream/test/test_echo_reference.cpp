@@ -244,6 +244,29 @@ TEST(EchoReferenceCursor, TakesOutTheFirstChunksJitter)
   }
 }
 
+// A playback device's first chunk is measured as much as 37 ms early (its delay reading does not
+// count the time until it starts playing), every later chunk being right. Placement
+// stays at the first chunk while settling, then moves there in one step, not a sample per
+// chunk, and stays.
+TEST(EchoReferenceCursor, MovesAtOnceWhenTheFirstChunkIsFarOff)
+{
+  for (uint64_t seed = 1; seed <= 10; ++seed) {
+    for (int first_error : {-1794, 1794, -RATE * 7 / 1000}) {
+      SCOPED_TRACE("seed " + std::to_string(seed) + ", first chunk off by " +
+        std::to_string(first_error));
+      const auto errors = place_chunks(seed, first_error, {});
+      for (int i = 1; i < SETTLING_CHUNKS; ++i) {
+        ASSERT_EQ(errors[i], first_error) << "chunk " << i;
+      }
+      const size_t settled = SETTLING_CHUNKS + 1;
+      EXPECT_LE(std::llabs(errors[settled]), RATE / 1000);
+      for (size_t i = settled + 1; i < errors.size(); ++i) {
+        ASSERT_EQ(errors[i], errors[settled]) << "chunk " << i;
+      }
+    }
+  }
+}
+
 // Once placement has settled, jitter and a delay reading off by 22 ms for a second must not move
 // it at all: moving it would undo what the echo canceller has learned. Neither does an
 // excursion while settling move it far.

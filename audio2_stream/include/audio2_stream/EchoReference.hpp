@@ -94,7 +94,12 @@ private:
 //  - placement starts at the first chunk's measured time, which is off by that chunk's jitter.
 //    For SMOOTHING_S seconds it is not steered; then it moves one sample per chunk to the median
 //    offset of measured from placed times over that time. That takes out the first chunk's
-//    jitter, which would otherwise use up the deadband, and the median ignores an excursion;
+//    jitter, which would otherwise use up the deadband, and the median ignores an excursion.
+//    A median more than DEADBAND_MS off is not jitter: the first chunk's time was wrong, as a
+//    playback device's is (its delay reading does not count the time until it starts playing:
+//    about 33 ms with ALSA, 37 ms with PipeWire). Placement moves there at once, since moving
+//    tens of milliseconds a sample per chunk would keep the canceller from adapting for many
+//    seconds;
 //  - after that, the offset of measured from placed times is averaged over SMOOTHING_S seconds,
 //    and while that average is more than DEADBAND_MS off, the placement moves by one sample per
 //    chunk toward it, following clock drift between the device and the system clock (up to 100

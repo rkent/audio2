@@ -165,6 +165,16 @@ int64_t EchoReferenceCursor::place(
         std::nth_element(settle_offsets_.begin(), middle, settle_offsets_.end());
         correction_ = *middle;
         settled_ = true;
+        if (static_cast<double>(std::llabs(correction_)) > deadband) {
+          // More than jitter: the first chunk's time was off, as a playback device's is before
+          // it starts playing. Move there at once, so that the canceller re-adapts once, rather
+          // than failing to adapt for as long as it would take to move a sample per chunk.
+          *next_ += correction_;
+          correction_ = 0;
+          // The average, from zero at the anchor, still lags the offset: what is measured from
+          // here on is centred on the new placement
+          offset_ = 0.0;
+        }
       }
     } else if (correction_ != 0) {
       const int64_t step = correction_ > 0 ? 1 : -1;
