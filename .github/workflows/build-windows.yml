@@ -34,14 +34,6 @@ on:
         description: The build type with cmake-generator (Visual Studio's builds Release)
         type: string
         default: Release
-      compile-flags:
-        description: Added to every C and C++ compile (CMake reads CFLAGS and CXXFLAGS)
-        type: string
-        default: ''
-      link-flags:
-        description: Added to every link (CMake reads LDFLAGS)
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -86,28 +78,15 @@ jobs:
           cache: ${{ inputs.frozen }}
           cache-write: ${{ inputs.frozen }}
 
-      # A dump of any process that crashes during the tests, for the step that reads them
-      - name: Save crash dumps
-        shell: pwsh
-        run: ws\src\audio2\ci\enable-crash-dumps-windows.ps1 "$env:RUNNER_TEMP\dumps"
-
       - name: Build and test
         working-directory: ws
         shell: cmd
         env:
           GENERATOR: ${{ inputs.cmake-generator }}
           BUILD_TYPE: ${{ inputs.build-type }}
-          CFLAGS: ${{ inputs.compile-flags }}
-          CXXFLAGS: ${{ inputs.compile-flags }}
-          LDFLAGS: ${{ inputs.link-flags }}
         run: call src\audio2\ci\build-test-windows.bat C:\pixi_ws "%ROS2_DIR%" "%GENERATOR%" "%BUILD_TYPE%"
 
       # Where a node crashes, if one does: the tests only report its exit code
-      - name: Stacks of crashed processes
-        if: failure()
-        shell: pwsh
-        run: ws\src\audio2\ci\crash-dumps-windows.ps1 "$env:RUNNER_TEMP\dumps"
-
       - name: Stack of a crashing node
         if: failure()
         working-directory: ws
@@ -122,17 +101,4 @@ jobs:
           path: |
             ws/log/
             ws/build/*/test_results/
-          if-no-files-found: ignore
-
-      # The dumps, and the map files a link with /MAP writes, to look at a crash more closely
-      - name: Upload crash dumps
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.environment }}-crash-dumps
-          path: |
-            ${{ runner.temp }}/dumps/
-            ws/build/audio2_*/**/*.map
-            ws/install/audio2_*/**/*.exe
-            ws/install/audio2_*/**/*.dll
           if-no-files-found: ignore
