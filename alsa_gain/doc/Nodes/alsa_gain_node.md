@@ -21,7 +21,7 @@ ROS2 node for monitoring and controlling ALSA mixer volume levels. This node pub
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `control` | string | `"auto"` | Name of the ALSA mixer control to monitor/control, or `"auto"` (or empty) to choose the device's main volume control (see below) |
-| `device` | string | `"default"` | ALSA device identifier |
+| `device` | string | `"default"` | ALSA mixer device, as for `amixer -D`: `default`, a card such as `hw:0` or `hw:CARD=PCH`, or a `ctl.` device of your ALSA configuration. Not a PCM device such as `hw:CARD=PCH,DEV=0`, which has no mixer. If it cannot be opened, the node logs the mixer devices it finds |
 | `publish_period` | double | `5.0` | Seconds between publications of the gain, which is also published whenever it changes. Must be positive |
 
 ## Example Usage

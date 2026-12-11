@@ -93,6 +93,23 @@ def alsa_volume_caps(device: str):
     return volume_caps
 
 
+def mixer_devices() -> list:
+    """
+    Return the names of the ALSA devices that have mixer controls, to suggest for device.
+
+    These are default and each card's hw:CARD=<id>. A device defined in an ALSA configuration
+    file (a ctl. entry) also works, but cannot be listed.
+    """
+    devices = []
+    for name in ['default'] + [f'hw:CARD={card}' for card in aa.cards()]:
+        try:
+            if aa.mixers(device=name):
+                devices.append(name)
+        except aa.ALSAAudioError:
+            pass
+    return devices
+
+
 class MixerThread:
 
     def __init__(self, control, device, publish_guard=None, log=None):
@@ -221,52 +238,17 @@ class MixerThread:
         if self.mixer is not None:
             self.log.warning('Mixer is already being monitored.')
             return True
-        # make sure the device is valid
-        playback_devices = aa.pcms(aa.PCM_PLAYBACK)
-        capture_devices = aa.pcms(aa.PCM_CAPTURE)
-        valid_playback = device in playback_devices
-        valid_capture = device in capture_devices
-        if not (valid_playback or valid_capture):
-            self.log.warning(f"Invalid device '{device}' for mixer.")
-            self.log.info(
-                f'Available playback devices: {playback_devices}'
-            )
-            self.log.info(
-                f'Available capture devices: {capture_devices}'
-            )
-            return False
-        # make sure the control is valid
+        # The device is a mixer (control) device, such as default or hw:CARD=PCH: not a PCM
+        # device, whose names (such as hw:CARD=PCH,DEV=0) a mixer cannot open
         try:
             avail_controls = aa.mixers(device=device)
-        except aa.ALSAAudioError:
-            self.log.error(
-                f'Error retrieving available mixers, '
-                f"device '{device}' probably has no controls"
-            )
-            # which devices are available with controls?
-            # This may display errors, unsuccessful in suppressing.
-            self.log.info(
-                'Checking which devices have available mixer controls. '
-                'This may show ALSA lib errors, ignore them'
-            )
-            valid_devices = set()
-            for playback_device in playback_devices:
-                try:
-                    mixers = aa.mixers(device=playback_device)
-                    if mixers:
-                        valid_devices.add(playback_device)
-                except aa.ALSAAudioError:
-                    pass
-            for capture_device in capture_devices:
-                try:
-                    mixers = aa.mixers(device=capture_device)
-                    if mixers:
-                        valid_devices.add(capture_device)
-                except aa.ALSAAudioError:
-                    pass
-            self.log.info(
-                f'Devices with available mixer controls: {valid_devices}'
-            )
+        except aa.ALSAAudioError as error:
+            self.log.warning(f"Cannot open the mixer of device '{device}': {error}")
+            self.log.info(f'Mixer devices: {", ".join(mixer_devices())}')
+            return False
+        if not avail_controls:
+            self.log.warning(f"Device '{device}' has no mixer controls")
+            self.log.info(f'Mixer devices: {", ".join(mixer_devices())}')
             return False
         if is_auto(control):
             chosen = choose_control(avail_controls, alsa_volume_caps(device))
