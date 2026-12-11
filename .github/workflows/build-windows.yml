@@ -51,7 +51,8 @@ jobs:
           path: ws/src/audio2
           persist-credentials: false
 
-      # windows-modern's nodes crash on some runners and not others (see ci/memchr-demo)
+      # windows-modern's nodes crash on runners whose CPU gets a faulty memchr (AMD EPYC 7763 seen;
+      # see github.com/rkent/demo_memchr_bug)
       - name: CPU
         shell: pwsh
         run: |
