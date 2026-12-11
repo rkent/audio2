@@ -306,8 +306,9 @@ private:
     return std::nullopt;
   }
 
-  void send_all(const std::vector<SpeechSegment> & segments)
+  void send_all(std::vector<SpeechSegment> & segments)
   {
+    drop_superseded_partials(segments);
     for (const auto & segment : segments) {
       if (stop_) {
         return;

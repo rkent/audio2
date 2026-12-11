@@ -59,6 +59,9 @@ public:
   bool safe = false;
   // feed() waits for stop
   bool block_until_stop = false;
+  // feed() waits while this is set, having set held
+  std::atomic<bool> hold{false};
+  std::atomic<bool> held{false};
   // finish() reports one result with these offsets
   double result_start = 1.0;
   double result_end = 2.0;
@@ -66,6 +69,8 @@ public:
   // Records, guarded by mutex
   std::mutex mutex;
   std::size_t frames_fed = 0;
+  // Frames of each feed()
+  std::vector<std::size_t> feeds;
   std::vector<float> samples;
   int sessions = 0;
   int finishes = 0;
@@ -118,9 +123,14 @@ public:
       while (engine_.block_until_stop && !stop_.load()) {
         std::this_thread::sleep_for(1ms);
       }
+      while (engine_.hold.load() && !stop_.load()) {
+        engine_.held = true;
+        std::this_thread::sleep_for(1ms);
+      }
       std::this_thread::sleep_for(1ms);  // So concurrent sessions overlap
       std::lock_guard<std::mutex> lock(engine_.mutex);
       engine_.frames_fed += frames;
+      engine_.feeds.push_back(frames);
       engine_.samples.insert(engine_.samples.end(), samples,
         samples + frames * engine_.format.channels);
       return std::nullopt;
@@ -382,6 +392,31 @@ TEST_F(SttEngineTest, SessionsOfSafeEngineOverlap)
   }
   EXPECT_EQ(engine_->max_running.load(), 2);
   // Destroying the streams stops their blocked sessions
+}
+
+// While the engine is busy, as with a slow transcription, chunks wait; it is then given them
+// all at once, so that it sees the speech it has missed in one piece
+TEST_F(SttEngineTest, FeedsAudioWaitingAllAtOnce)
+{
+  auto registry = make_registry();
+  engine_->hold = true;
+  auto stream = make_stream(registry->find("fake"));
+  const auto now = std::chrono::steady_clock::now();
+  stream->feed(make_chunk(1, 16000, 1, 160), now);
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (!engine_->held && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(1ms);
+  }
+  ASSERT_TRUE(engine_->held) << "the first chunk reached the engine";
+  for (uint32_t seq = 2; seq <= 10; ++seq) {
+    stream->feed(make_chunk(seq, 16000, 1, 160, (seq - 1) * 160), now);
+  }
+  engine_->hold = false;
+  stream->feed(eos_chunk(), now);
+  ASSERT_TRUE(stream->wait_done(5s));
+  EXPECT_FALSE(stream->error().has_value());
+  std::lock_guard<std::mutex> lock(engine_->mutex);
+  EXPECT_EQ(engine_->feeds, (std::vector<std::size_t>{160, 9 * 160}));
 }
 
 TEST_F(SttEngineTest, StopAbandonsSession)

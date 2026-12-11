@@ -270,8 +270,13 @@ struct SttStream::Impl
 
     Converter converter(format);
     std::vector<float> converted;
+    // All the audio waiting is fed at once. An engine that falls behind, waiting on a
+    // transcription, then sees the speech it has missed in one piece: it gives one partial
+    // result for it rather than one per chunk, and finds where the speech ended without first
+    // transcribing each partial on the way.
+    std::deque<Item> taken;
+    std::vector<float> block;
     for (;; ) {
-      Item item;
       {
         std::unique_lock<std::mutex> lock(mutex);
         changed.wait(lock, [this] {return stop || !queue.empty() || finishing;});
@@ -281,13 +286,17 @@ struct SttStream::Impl
         if (queue.empty()) {
           break;  // Finishing, and all the audio has been fed
         }
-        item = std::move(queue.front());
-        queue.pop_front();
-        queued_seconds -= static_cast<double>(item.frames()) / item.samplerate;
+        taken.swap(queue);
+        queued_seconds = 0.0;
       }
-      converter.convert(item.samples.data(), item.frames(), item.samplerate, item.channels,
-        converted);
-      if (auto err = feed(*session, converted, format.channels)) {
+      block.clear();
+      for (const auto & item : taken) {
+        converter.convert(item.samples.data(), item.frames(), item.samplerate, item.channels,
+          converted);
+        block.insert(block.end(), converted.begin(), converted.end());
+      }
+      taken.clear();
+      if (auto err = feed(*session, block, format.channels)) {
         fail(*err);
         return;
       }

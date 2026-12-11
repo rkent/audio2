@@ -145,6 +145,22 @@ private:
   int64_t last_report_ = 0;
 };
 
+// Drops each partial segment but the last: a later segment, partial or final, covers the same
+// speech and more. Transcribing takes time, during which audio builds up, so segments found
+// together are many when transcribing is slow: sending each partial would put transcribing
+// further behind with every one, and the final result after them all.
+inline void drop_superseded_partials(std::vector<SpeechSegment> & segments)
+{
+  if (segments.size() < 2) {
+    return;
+  }
+  const auto last = segments.end() - 1;
+  segments.erase(
+    std::remove_if(segments.begin(), last,
+    [](const SpeechSegment & segment) {return segment.partial;}),
+    last);
+}
+
 }  // namespace audio2_stream
 
 #endif  // AUDIO2_STREAM__SPEECHSEGMENTER_HPP_

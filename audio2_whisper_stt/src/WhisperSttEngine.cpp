@@ -179,8 +179,9 @@ private:
     return std::nullopt;
   }
 
-  std::optional<std::string> transcribe_all(const std::vector<SpeechSegment> & segments)
+  std::optional<std::string> transcribe_all(std::vector<SpeechSegment> & segments)
   {
+    drop_superseded_partials(segments);
     for (const auto & segment : segments) {
       if (stop_) {
         return std::nullopt;

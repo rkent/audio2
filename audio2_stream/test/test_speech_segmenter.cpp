@@ -122,6 +122,36 @@ TEST(SpeechSegmenter, Partials)
   EXPECT_EQ(segments[0].end, 750);
 }
 
+// Partials found together, as when transcribing has fallen behind: only the last is worth sending
+TEST(SpeechSegmenter, DropsSupersededPartials)
+{
+  auto s = settings();
+  s.partial_interval = 300;
+  SpeechSegmenter segmenter(s);
+  auto segments = push(segmenter, 0.9f, 10);
+  ASSERT_EQ(segments.size(), 3u);
+  drop_superseded_partials(segments);
+  ASSERT_EQ(segments.size(), 1u);
+  EXPECT_TRUE(segments[0].partial);
+  EXPECT_EQ(segments[0].end, 900);
+
+  // Partials and then the speech's end: only the final
+  SpeechSegmenter ending(s);
+  segments = push(ending, 0.9f, 7);
+  auto more = push(ending, 0.1f, 3);
+  segments.insert(segments.end(), more.begin(), more.end());
+  ASSERT_EQ(segments.size(), 3u);
+  drop_superseded_partials(segments);
+  ASSERT_EQ(segments.size(), 1u);
+  EXPECT_FALSE(segments[0].partial);
+  EXPECT_EQ(segments[0].end, 750);
+
+  // A final, then a partial of the next speech: both kept
+  std::vector<SpeechSegment> two{{0, 500, false}, {600, 900, true}};
+  drop_superseded_partials(two);
+  EXPECT_EQ(two.size(), 2u);
+}
+
 TEST(SpeechSegmenter, FinishReportsSpeechGoingOn)
 {
   SpeechSegmenter segmenter(settings());
