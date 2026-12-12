@@ -209,10 +209,16 @@ if(installed_models)
   )
 endif()
 
-# The catalog of models, for audio2_sherpa_stt
+# The catalog of models, for audio2_sherpa_stt, and the vocabulary its Zipformer models name
+# (bpe_vocab) for hotwords: the tokens and scores of their LibriSpeech BPE model, which their
+# downloads do not include
 install(
   FILES "${CMAKE_CURRENT_BINARY_DIR}/models.txt"
   DESTINATION "share/${PROJECT_NAME}"
+)
+install(
+  DIRECTORY vocab/
+  DESTINATION "share/${PROJECT_NAME}/vocab"
 )
 
 install(

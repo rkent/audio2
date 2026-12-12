@@ -61,6 +61,9 @@ struct ModelInfo
   std::vector<std::string> languages;
   std::string license;
   std::string about;
+  // A SentencePiece vocabulary (each token and its score), for hotwords: the path from the
+  // catalog's bpe_vocab line, made absolute; empty if it has none
+  std::string bpe_vocab;
 
   // The file of a role, or nullptr
   const ModelFile * file(const std::string & role) const;

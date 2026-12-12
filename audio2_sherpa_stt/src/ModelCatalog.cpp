@@ -334,6 +334,12 @@ std::optional<ModelCatalog> ModelCatalog::parse(
         dir = fs::path(base_dir) / dir;
       }
       model.dir = dir.lexically_normal().string();
+    } else if (key == "bpe_vocab" && values.size() == 1) {
+      fs::path vocab = expand_home(values[0]);
+      if (vocab.is_relative() && !base_dir.empty()) {
+        vocab = fs::path(base_dir) / vocab;
+      }
+      model.bpe_vocab = vocab.lexically_normal().string();
     } else if (key == "file" && (values.size() == 2 || values.size() == 4)) {
       ModelFile file;
       file.role = values[0];

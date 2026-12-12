@@ -13,6 +13,12 @@ zipformer-en, zipformer-en-20m
   Face repositories state:
     https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26
     https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17
+  Their vocabulary for hotwords, share/sherpa_onnx_vendor/vocab/librispeech-bpe-500.vocab, is
+  derived from bpe.model in the first of those (revision
+  672fbf1b30579d6585301139bb363f42a0ad4a24, SHA256
+  c53433de083c4a6ad12d034550ef22de68cec62c4f58932a7b6b8b2f1e743fa5) with sherpa-onnx's
+  scripts/export_bpe_vocab.py, under the same license. Both models use that BPE model: their
+  tokens.txt files are the same.
 
 parakeet-tdt-v2-en, parakeet-tdt-v3
   NVIDIA Parakeet TDT 0.6B v2 and v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2,

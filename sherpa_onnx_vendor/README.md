@@ -21,7 +21,11 @@ Vendor package for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), used by
   or `sherpa_onnx::c_api` (`sherpa-onnx/c-api/c-api.h`);
 - installs `share/sherpa_onnx_vendor/models.txt`: the catalog of the models `audio2_sherpa_stt`
   knows by name. For each it gives where its files come from, a pinned revision, and each file's
-  SHA256 and size, which a download must match;
+  SHA256 and size, which a download must match. The Zipformer models' `bpe_vocab`,
+  `share/sherpa_onnx_vendor/vocab/librispeech-bpe-500.vocab`, is their SentencePiece vocabulary,
+  for hotwords. Their downloads do not include it, so it is in this package: made from
+  `bpe.model` of `sherpa-onnx-streaming-zipformer-en-2023-06-26` with sherpa-onnx's
+  `scripts/export_bpe_vocab.py` (see `licenses/LICENSE.models`);
 - carries no model by default. With `SHERPA_ONNX_VENDOR_MODELS`, it downloads models at build
   time, checks their hashes, and installs them in `share/sherpa_onnx_vendor/models/NAME`, along
   with the Silero voice activity detector and a sample recording,

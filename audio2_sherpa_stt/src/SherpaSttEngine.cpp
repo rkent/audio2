@@ -15,8 +15,11 @@
 #include "SherpaSttEngine.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -148,6 +151,83 @@ std::optional<std::string> load_onnxruntime()
   return std::nullopt;
 #endif
 }
+
+// Whether a model's tokens file has no lower case letters, as for models trained on upper case
+// text (the LibriSpeech Zipformers), whose hotwords must be upper case too. Special tokens, such
+// as <blk> and #0, are not text.
+bool tokens_upper_case(const std::string & tokens_path)
+{
+  std::ifstream in(tokens_path);
+  std::string token;
+  std::string id;
+  bool any_letter = false;
+  while (in >> token >> id) {
+    if (token[0] == '<' || token[0] == '#') {
+      continue;
+    }
+    for (unsigned char c : token) {
+      if (std::islower(c)) {
+        return false;
+      }
+      any_letter = any_letter || std::isupper(c);
+    }
+  }
+  return any_letter;
+}
+
+}  // namespace
+
+std::optional<std::string> hotwords_text(
+  const ModelInfo & model, const std::string & tokens_path,
+  const std::vector<std::string> & hotwords, std::string & text)
+{
+  text.clear();
+  if (hotwords.empty()) {
+    return std::nullopt;
+  }
+  if (model.kind != "online-transducer") {
+    return "hotwords need a streaming transducer model, such as zipformer-en; " + model.name +
+           " is " + model.kind;
+  }
+  if (model.bpe_vocab.empty()) {
+    return "hotwords need a bpe_vocab for model " + model.name + " in the model catalog";
+  }
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(model.bpe_vocab, ec)) {
+    return "the bpe_vocab of model " + model.name + ", " + model.bpe_vocab + ", is missing";
+  }
+  const bool upper = tokens_upper_case(tokens_path);
+  for (const auto & hotword : hotwords) {
+    // Words, then optionally :SCORE
+    std::istringstream fields(hotword);
+    std::string line;
+    bool scored = false;
+    for (std::string field; fields >> field; ) {
+      if (scored) {
+        return "a hotword's score must come last: " + hotword;
+      }
+      if (field[0] == ':') {
+        char * end = nullptr;
+        const double score = std::strtod(field.c_str() + 1, &end);
+        if (line.empty() || end == field.c_str() + 1 || *end != '\0' || !(score > 0.0)) {
+          return "a hotword is words, then optionally :SCORE, a positive number: " + hotword;
+        }
+        scored = true;
+      } else if (upper) {
+        std::transform(field.begin(), field.end(), field.begin(),
+          [](unsigned char c) {return static_cast<char>(std::toupper(c));});
+      }
+      line += (line.empty() ? "" : " ") + field;
+    }
+    if (!line.empty()) {
+      text += line + "\n";
+    }
+  }
+  return std::nullopt;
+}
+
+namespace
+{
 
 std::string path_of(const ModelPaths & paths, const std::string & role)
 {
@@ -466,6 +546,18 @@ std::optional<std::string> SherpaSttEngine::initialize(
   const std::string decoding_method = declare("decoding_method", std::string("greedy_search"),
       "How tokens are chosen", "greedy_search, or modified_beam_search for transducers "
       "(more accurate, and slower).").as_string();
+  std::vector<std::string> hotwords = declare("hotwords", std::vector<std::string>{},
+      "Phrases recognition is biased towards, such as names and commands",
+      "Each words, then optionally :SCORE for its own boost. Streaming transducer models "
+      "(zipformer-en, zipformer-en-20m) only; they then decode with modified_beam_search.")
+    .as_string_array();
+  const std::string hotwords_file = declare("hotwords_file", std::string(),
+      "A file of more hotwords, a phrase a line, as for hotwords",
+      "Blank lines and lines starting with # are skipped. Empty for none.").as_string();
+  const double hotwords_score = declare("hotwords_score", 1.5,
+      "How much hotwords are boosted, unless a phrase gives its own :SCORE",
+      "Positive; larger favors them more, at the risk of hearing them where they were not "
+      "said.").as_double();
   const double vad_threshold = declare("vad_threshold", 0.5,
       "Probability of speech above which audio is speech, for offline models",
       "From 0 to 1.").as_double();
@@ -494,6 +586,21 @@ std::optional<std::string> SherpaSttEngine::initialize(
     return std::string("invalid sherpa parameters: threads must be at least 1, vad_threshold "
              "between 0 and 1, min_silence_ms and endpoint_silence_ms positive, max_segment_s "
              "and max_utterance_s more than 1, and the others not negative");
+  }
+  if (!(hotwords_score > 0.0)) {
+    return std::string("invalid sherpa.hotwords_score: it must be positive");
+  }
+  if (!hotwords_file.empty()) {
+    std::ifstream in(hotwords_file);
+    if (!in) {
+      return "cannot read sherpa.hotwords_file " + hotwords_file;
+    }
+    for (std::string line; std::getline(in, line); ) {
+      const auto start = line.find_first_not_of(" \t\r");
+      if (start != std::string::npos && line[start] != '#') {
+        hotwords.push_back(line.substr(start));
+      }
+    }
   }
   if (decoding_method != "greedy_search" && decoding_method != "modified_beam_search") {
     return "invalid sherpa.decoding_method " + decoding_method +
@@ -548,6 +655,8 @@ std::optional<std::string> SherpaSttEngine::initialize(
   settings.threads = static_cast<int>(threads);
   settings.provider = provider;
   settings.decoding_method = decoding_method;
+  settings.hotwords = hotwords;
+  settings.hotwords_score = static_cast<float>(hotwords_score);
   settings.vad_threshold = static_cast<float>(vad_threshold);
   settings.min_silence_s = static_cast<float>(min_silence_ms / 1000.0);
   settings.min_speech_s = static_cast<float>(min_speech_ms / 1000.0);
@@ -575,6 +684,11 @@ std::optional<std::string> SherpaSttEngine::load(const SherpaSettings & settings
   auto path = [&paths](const char * role) {return path_of(paths, role);};
   RCLCPP_INFO(engine_logger(), "Loading sherpa-onnx model %s (%s)", model.name.c_str(),
     model.kind.c_str());
+  // Fails for a model that cannot use hotwords, rather than ignoring them
+  std::string hotwords;
+  if (auto problem = hotwords_text(model, path("tokens"), settings.hotwords, hotwords)) {
+    return problem;
+  }
 
   if (model.streaming()) {
     sherpa::OnlineRecognizerConfig config;
@@ -594,6 +708,22 @@ std::optional<std::string> SherpaSttEngine::load(const SherpaSettings & settings
       m.paraformer.decoder = path("decoder");
     }
     config.decoding_method = settings.decoding_method;
+    if (!hotwords.empty()) {
+      // sherpa-onnx encodes hotwords into tokens only for beam search
+      if (config.decoding_method != "modified_beam_search") {
+        RCLCPP_INFO(engine_logger(), "Decoding with modified_beam_search, which hotwords need");
+        config.decoding_method = "modified_beam_search";
+        settings_.decoding_method = config.decoding_method;
+      }
+      m.modeling_unit = "bpe";
+      m.bpe_vocab = model.bpe_vocab;
+      config.hotwords_buf = hotwords;
+      config.hotwords_score = settings.hotwords_score;
+      std::string list = hotwords;
+      std::replace(list.begin(), list.end(), '\n', ';');
+      RCLCPP_INFO(engine_logger(), "Hotwords (score %.2f): %s", settings.hotwords_score,
+        list.c_str());
+    }
     config.enable_endpoint = true;
     // Rule 1: a long pause with nothing recognized; rule 2: a pause after speech; rule 3: speech
     // that has gone on too long

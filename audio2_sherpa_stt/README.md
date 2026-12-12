@@ -109,6 +109,9 @@ model sense-voice offline-sense-voice
   language zh en ja ko yue
 ```
 
+A `bpe_vocab PATH` line (relative to the catalog unless absolute) names a model's SentencePiece
+vocabulary, which [hotwords](#hotwords) need.
+
 ```bash
 ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=sherpa \
   -p sherpa.models_file:=/opt/models/my_models.txt -p sherpa.model:=sense-voice
@@ -175,12 +178,41 @@ Declared on `audio2_stt_node` when the engine starts. All are read-only.
 | `sherpa.max_segment_s` | double | `20.0` | Offline models: speech longer than this is split at the next short pause |
 | `sherpa.endpoint_silence_ms` | integer | `800` | Streaming models: pause after speech that ends an utterance |
 | `sherpa.max_utterance_s` | double | `20.0` | Streaming models: an utterance this long is ended |
+| `sherpa.hotwords` | string array | `[]` | Phrases recognition is biased towards, each optionally followed by ` :SCORE`; see [Hotwords](#hotwords). Streaming transducers (`zipformer-en`, `zipformer-en-20m`) only |
+| `sherpa.hotwords_file` | string | `""` | A file of more hotwords, a phrase a line; blank lines and lines starting with `#` are skipped |
+| `sherpa.hotwords_score` | double | `1.5` | How much hotwords are boosted, unless a phrase gives its own score |
 
 Times: an offline model's results start a little before the speech (up to 0.35 s: the voice
 activity detector keeps some audio from before it was sure of speech) and end where it ends. A
 streaming model's start when its first word was recognized.
 
 sherpa-onnx writes its own errors, such as a model that cannot be loaded, to standard error.
+
+### Hotwords
+
+Hotwords bias recognition towards phrases you expect: the robot's name, people's names,
+commands. For example, `zipformer-en-20m` hears the end of the test recording as "the squalid
+quarter of the broffels", and with `brothels` as a hotword, as "brothels":
+
+```bash
+ros2 run audio2_stream audio2_stt_node --ros-args -p stt_default_provider:=sherpa \
+  -p sherpa.model:=zipformer-en -p sherpa.hotwords:="['hey robot', 'kent james :2.5']"
+```
+
+- Only streaming transducer models (`zipformer-en`, `zipformer-en-20m`) take hotwords. Others
+  fail to load with them set, rather than ignoring them.
+- They decode with `modified_beam_search` (sherpa-onnx uses hotwords only there), whatever
+  `sherpa.decoding_method` says: a little slower than greedy search.
+- sherpa-onnx splits each word into the model's tokens with the model's SentencePiece
+  vocabulary, its `bpe_vocab` in the catalog. `sherpa_onnx_vendor` installs the one both
+  Zipformers use. A model of your own needs a `bpe_vocab` line naming one: make it from the
+  model's `bpe.model` with sherpa-onnx's `scripts/export_bpe_vocab.py`.
+- The Zipformers know only upper case, so hotwords are put in upper case for them (for any model
+  whose tokens have no lower case letters). If the vocabulary splits a word into a token the
+  model does not have, that token is left out of the phrase, and sherpa-onnx says so on standard
+  error.
+- A phrase's boost is `sherpa.hotwords_score` (1.5), or its own `:SCORE`. Too high, and the
+  model hears hotwords that were not said.
 
 ### CPU use
 

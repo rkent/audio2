@@ -10,6 +10,9 @@
 #   language CODE...           languages the model knows, such as en
 #   license NAME               license of the model
 #   about TEXT                 a description
+#   bpe_vocab PATH             a SentencePiece vocabulary (each token and its score, as
+#                              sherpa-onnx's scripts/export_bpe_vocab.py writes it), which
+#                              hotwords need; relative to this file unless absolute
 # KIND says how sherpa-onnx runs it, and which files (ROLE) it needs:
 #   online-transducer      streaming: encoder decoder joiner tokens
 #   online-zipformer2-ctc  streaming: model tokens
@@ -62,6 +65,7 @@ model zipformer-en online-transducer
   file decoder decoder-epoch-99-avg-1-chunk-16-left-128.onnx 7bf787f90b194b307e5a4ad6a34fadb4e748304c35f78a8d66358a05b13ee6ef 2092621
   file joiner joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx d944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297 259335
   file tokens tokens.txt 49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb 5048
+  bpe_vocab vocab/librispeech-bpe-500.vocab
   language en
   license Apache-2.0
 
@@ -72,6 +76,7 @@ model zipformer-en-20m online-transducer
   file decoder decoder-epoch-99-avg-1.onnx 45a7f940ecfb53d89fa270ad11b88b961e53a317203eb24b1c8e95ed208b0f30 2092272
   file joiner joiner-epoch-99-avg-1.int8.onnx e085d73b593cf9b0707f370dbd656d58327d3fe36d80d849202ef81df02cb01e 259572
   file tokens tokens.txt 49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb 5048
+  bpe_vocab vocab/librispeech-bpe-500.vocab
   language en
   license Apache-2.0
 

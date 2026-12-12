@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,7 @@
 #include "SherpaSttEngine.hpp"
 
 using audio2_sherpa_stt::ModelCatalog;
+using audio2_sherpa_stt::ModelInfo;
 using audio2_sherpa_stt::SherpaSettings;
 using audio2_sherpa_stt::SherpaSttEngine;
 using audio2_stream::SttParams;
@@ -316,6 +318,109 @@ INSTANTIATE_TEST_SUITE_P(
     }
     return name;
   });
+
+// Hotwords, on the streaming transducers. The recording ends "the squalid quarter of the
+// brothels", which zipformer-en-20m hears as "brothels" only with that as a hotword.
+class HotwordsTest : public SherpaEngineTest
+{
+protected:
+  std::string transcribe_sample()
+  {
+    std::vector<float> audio;
+    append_silence(audio, 1.0);
+    audio.insert(audio.end(), sample_.begin(), sample_.end());
+    append_silence(audio, 1.5);
+    std::string text;
+    for (const auto & result : finals(transcribe(audio))) {
+      text += result.text + " ";
+    }
+    return normalize(text);
+  }
+};
+
+TEST_P(HotwordsTest, HotwordIsHeard)
+{
+  load();
+  const std::string greedy = transcribe_sample();
+  settings_.decoding_method = "modified_beam_search";
+  load();
+  const std::string beam = transcribe_sample();
+  // Lower case, as the model's tokens are not: the engine makes them upper case
+  settings_.decoding_method = "greedy_search";
+  settings_.hotwords = {"brothels"};
+  load();
+  EXPECT_EQ(engine_->settings().decoding_method, "modified_beam_search")
+    << "hotwords need beam search";
+  const std::string with_hotword = transcribe_sample();
+  RecordProperty("greedy", greedy);
+  RecordProperty("beam", beam);
+  RecordProperty("hotword", with_hotword);
+  EXPECT_NE(with_hotword.find("quarter of the brothels"), std::string::npos)
+    << "greedy: " << greedy << "\nbeam: " << beam << "\nwith the hotword: " << with_hotword;
+  EXPECT_NE(with_hotword.find("yellow lamps would light up"), std::string::npos) << with_hotword;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  Models, HotwordsTest, ::testing::Values("zipformer-en", "zipformer-en-20m"),
+  [](const ::testing::TestParamInfo<std::string> & info) {
+    std::string name;
+    for (char c : info.param) {
+      name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+    }
+    return name;
+  });
+
+TEST(SherpaEngine, HotwordsText)
+{
+  const fs::path dir = fs::temp_directory_path() / "test_sherpa_hotwords";
+  fs::create_directories(dir);
+  const fs::path upper = dir / "upper.txt";
+  const fs::path lower = dir / "lower.txt";
+  const fs::path vocab = dir / "bpe.vocab";
+  std::ofstream(upper) << "<blk> 0\n\xe2\x96\x81THE 1\nS 2\n";
+  std::ofstream(lower) << "<blk> 0\n\xe2\x96\x81the 1\ns 2\n";
+  std::ofstream(vocab) << "\xe2\x96\x81THE\t-3.0\n";
+
+  std::string error;
+  auto catalog = ModelCatalog::parse(
+    "model z online-transducer\n dir z\n file encoder e.onnx\n file decoder d.onnx\n"
+    " file joiner j.onnx\n file tokens t.txt\n bpe_vocab " + vocab.string() + "\n"
+    "model novocab online-transducer\n dir z\n file encoder e.onnx\n file decoder d.onnx\n"
+    " file joiner j.onnx\n file tokens t.txt\n"
+    "model ctc online-zipformer2-ctc\n dir z\n file model m.onnx\n file tokens t.txt\n"
+    " bpe_vocab " + vocab.string() + "\n", "", error);
+  ASSERT_TRUE(catalog.has_value()) << error;
+  const auto & z = *catalog->find("z");
+  std::string text;
+
+  // Upper case for a model whose tokens are; scores kept; blank phrases skipped
+  EXPECT_EQ(audio2_sherpa_stt::hotwords_text(z, upper.string(),
+    {"hey robot", "  Kent James  :2.5", ""}, text), std::nullopt);
+  EXPECT_EQ(text, "HEY ROBOT\nKENT JAMES :2.5\n");
+  EXPECT_EQ(audio2_sherpa_stt::hotwords_text(z, lower.string(), {"Hey Robot"}, text),
+    std::nullopt);
+  EXPECT_EQ(text, "Hey Robot\n");
+  // None: nothing to check
+  EXPECT_EQ(audio2_sherpa_stt::hotwords_text(*catalog->find("ctc"), upper.string(), {}, text),
+    std::nullopt);
+  EXPECT_EQ(text, "");
+
+  auto problem = [&](const ModelInfo & model, const std::string & hotword) {
+      auto result = audio2_sherpa_stt::hotwords_text(model, upper.string(), {hotword}, text);
+      return result.value_or("");
+    };
+  EXPECT_NE(problem(*catalog->find("ctc"), "hi").find("streaming transducer"), std::string::npos);
+  EXPECT_NE(problem(*catalog->find("novocab"), "hi").find("need a bpe_vocab"),
+    std::string::npos);
+  EXPECT_NE(problem(z, "hi :2 there").find("score must come last"), std::string::npos);
+  EXPECT_NE(problem(z, ":2").find("optionally :SCORE"), std::string::npos);
+  EXPECT_NE(problem(z, "hi :x").find("optionally :SCORE"), std::string::npos);
+  EXPECT_NE(problem(z, "hi :-1").find("optionally :SCORE"), std::string::npos);
+  ModelInfo moved = z;
+  moved.bpe_vocab = (dir / "missing.vocab").string();
+  EXPECT_NE(problem(moved, "hi").find("is missing"), std::string::npos);
+  fs::remove_all(dir);
+}
 
 TEST(SherpaEngine, NotInitialized)
 {

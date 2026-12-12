@@ -304,6 +304,12 @@ TEST(ModelCatalogParse, Installed)
   EXPECT_FALSE(catalog->find("moonshine-tiny-en")->streaming());
   EXPECT_TRUE(catalog->find("silero-vad")->is_vad());
   EXPECT_EQ(catalog->find("moonshine-tiny-en")->languages, std::vector<std::string>{"en"});
+  // The Zipformers' vocabulary, for hotwords, is installed with the catalog
+  for (const char * name : {"zipformer-en", "zipformer-en-20m"}) {
+    const std::string & vocab = catalog->find(name)->bpe_vocab;
+    EXPECT_TRUE(fs::is_regular_file(vocab)) << name << ": " << vocab;
+  }
+  EXPECT_TRUE(catalog->find("moonshine-tiny-en")->bpe_vocab.empty());
   EXPECT_EQ(catalog->names().find("silero-vad"), std::string::npos) << catalog->names();
   // The default is the first model sherpa_onnx_vendor installed, if it installed any
   const std::string default_model = audio2_sherpa_stt::default_model();
@@ -359,6 +365,18 @@ TEST(ModelCatalogParse, Errors)
   EXPECT_FALSE(parse("model m3 offline-moonshine\n dir m3\n file encoder e.ort\n"
     " file tokens t.txt\n").has_value());
   EXPECT_NE(error.find("needs the files"), std::string::npos) << error;
+
+  // A vocabulary for hotwords, relative to the catalog's folder unless absolute
+  auto vocab = parse("model z online-transducer\n dir z\n file encoder e.onnx\n"
+      " file decoder d.onnx\n file joiner j.onnx\n file tokens t.txt\n bpe_vocab v/bpe.vocab\n"
+      "model y online-transducer\n dir y\n file encoder e.onnx\n file decoder d.onnx\n"
+      " file joiner j.onnx\n file tokens t.txt\n bpe_vocab /abs/bpe.vocab\n");
+  ASSERT_TRUE(vocab.has_value()) << error;
+  EXPECT_EQ(fs::path(vocab->find("z")->bpe_vocab), fs::path("/base/v/bpe.vocab"));
+  EXPECT_EQ(fs::path(vocab->find("y")->bpe_vocab), fs::path("/abs/bpe.vocab"));
+  EXPECT_FALSE(parse("model z vad-silero\n dir z\n file model m.onnx\n bpe_vocab\n")
+    .has_value());
+  EXPECT_NE(error.find("not understood"), std::string::npos) << error;
 }
 
 TEST(ModelCatalogParse, Merge)
