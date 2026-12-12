@@ -46,7 +46,9 @@ endif()
 # rules below copy that into the install space. ament_vendor() would do the same, but is not
 # available on every distribution this repository supports.
 #
-# Only the C and C++ APIs of speech recognition are built, as shared libraries. sherpa-onnx's
+# Only the C and C++ APIs are built, as shared libraries, of speech recognition and
+# text-to-speech. sherpa-onnx's text-to-speech has used no espeak-ng (GPL) since v2.0.0: voices
+# that need phonemes, such as Piper's, are given them by the caller or a lexicon. sherpa-onnx's
 # configuration downloads its dependencies. With SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME (above),
 # it first looks for an installed ONNX Runtime (headers in include/onnxruntime), and links to
 # that; otherwise, or if there is none, it downloads a prebuilt one (1.28.2 for v2.0.3, the
@@ -82,7 +84,7 @@ externalproject_add(sherpa_onnx_upstream
     -DSHERPA_ONNX_ENABLE_WEBSOCKET=OFF
     -DSHERPA_ONNX_ENABLE_BINARY=OFF
     -DSHERPA_ONNX_BUILD_C_API_EXAMPLES=OFF
-    -DSHERPA_ONNX_ENABLE_TTS=OFF
+    -DSHERPA_ONNX_ENABLE_TTS=ON
     -DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=OFF
     -DSHERPA_ONNX_ENABLE_JNI=OFF
     -DSHERPA_ONNX_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE=${SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME}
@@ -235,9 +237,22 @@ install(
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
-  # This package has no source files of its own to check for copyright notices
+  # The vocabulary and catalog are not source files with copyright notices
   set(ament_cmake_copyright_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+
+  # That the libraries include text-to-speech, linked from the staging directory. On Linux only:
+  # elsewhere the libraries' names, and on Windows the loading of onnxruntime.dll, differ.
+  if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    enable_language(CXX)
+    find_package(ament_cmake_gtest REQUIRED)
+    ament_add_gtest(test_tts_api test/test_tts_api.cpp)
+    add_dependencies(test_tts_api sherpa_onnx_upstream)
+    target_include_directories(test_tts_api PRIVATE "${SHERPA_ONNX_STAGING_DIR}/include")
+    target_link_libraries(test_tts_api
+      "${SHERPA_ONNX_STAGING_DIR}/lib/libsherpa-onnx-cxx-api.so"
+      "${SHERPA_ONNX_STAGING_DIR}/lib/libsherpa-onnx-c-api.so")
+  endif()
 endif()
 
 ament_package(CONFIG_EXTRAS sherpa_onnx_vendor-extras.cmake)

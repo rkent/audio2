@@ -5,11 +5,11 @@
   <version>0.1.0</version>
   <description>
     Vendor package for sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), speech recognition
-    with ONNX Runtime. Builds a pinned release's C and C++ APIs as shared libraries, linked to
-    the installed ONNX Runtime on Linux if there is one, or else to one it downloads (targets
-    sherpa_onnx::cxx_api and sherpa_onnx::c_api), and
-    installs the catalog of models that audio2_sherpa_stt downloads, each file pinned by its
-    SHA256 (models.txt). With SHERPA_ONNX_VENDOR_MODELS, also installs models.
+    and text-to-speech with ONNX Runtime. Builds a pinned release's C and C++ APIs as shared
+    libraries, linked to the installed ONNX Runtime on Linux if there is one, or else to one it
+    downloads (targets sherpa_onnx::cxx_api and sherpa_onnx::c_api), and installs the catalog of
+    models that audio2_sherpa_stt downloads, each file pinned by its SHA256 (models.txt). With
+    SHERPA_ONNX_VENDOR_MODELS, also installs models.
   </description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <!-- Apache-2.0: this package's own files, and sherpa-onnx (LICENSE.sherpa-onnx). ONNX Runtime
@@ -28,6 +28,7 @@
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

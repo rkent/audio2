@@ -4,7 +4,11 @@ Vendor package for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), used by
 [`audio2_sherpa_stt`](../audio2_sherpa_stt/README.md) for speech-to-text. It:
 
 - builds a pinned release of sherpa-onnx (v2.0.3): its C and C++ APIs, as shared libraries,
-  without text-to-speech, speaker diarization, programs or Python. sherpa-onnx downloads its
+  with speech recognition and text-to-speech, without speaker diarization, programs or Python.
+  Its text-to-speech contains no espeak-ng (GPL), which sherpa-onnx dropped in v2.0.0: voices
+  that need phonemes, such as Piper's and Kokoro's, take them from the caller
+  (`GenerationConfig.phoneme_codepoints`) or from a lexicon file, and those that read text
+  themselves, such as PocketTTS, need neither. No package here uses the text-to-speech yet. sherpa-onnx downloads its
   dependencies when it is configured. On Linux it uses the
   [ONNX Runtime](https://github.com/microsoft/onnxruntime) installed on the computer, if there
   is one (`sudo apt install libonnxruntime-dev`, on Debian 13 and Ubuntu 25.10 and later), and
