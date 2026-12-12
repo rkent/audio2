@@ -1,4 +1,4 @@
-# The speech recognition models audio2_sherpa_stt knows by name. Each is downloaded, file by
+# The speech recognition and speech synthesis models audio2_sherpa_stt knows by name. Each is downloaded, file by
 # file, from a pinned revision when it is first used, and each file is checked against the
 # SHA256 and size given here. Generated from sherpa_onnx_vendor's models.txt.in.
 #
@@ -13,6 +13,10 @@
 #   bpe_vocab PATH             a SentencePiece vocabulary (each token and its score, as
 #                              sherpa-onnx's scripts/export_bpe_vocab.py writes it), which
 #                              hotwords need; relative to this file unless absolute
+#   voice NAME URL SHA256 SIZE a voice of a speech synthesis model: a recording (WAV) it speaks
+#                              like, downloaded with it. The first is its default.
+#   voice NAME PATH            or instead, a recording of your own; relative to this file
+#                              unless absolute
 # KIND says how sherpa-onnx runs it, and which files (ROLE) it needs:
 #   online-transducer      streaming: encoder decoder joiner tokens
 #   online-zipformer2-ctc  streaming: model tokens
@@ -26,6 +30,9 @@
 #   offline-sense-voice    model tokens
 #   offline-paraformer     model tokens
 #   vad-silero             model: the Silero voice activity detector
+#   tts-pocket             speech synthesis (Kyutai's Pocket TTS), which clones the voice of a
+#                          recording: lm_flow lm_main encoder decoder text_conditioner
+#                          vocab_json token_scores_json
 # Offline models transcribe whole utterances, which the voice activity detector finds.
 # The same format, in a file of your own (the sherpa.models_file parameter), adds models.
 
@@ -100,12 +107,29 @@ model parakeet-tdt-v3 offline-nemo-transducer
   language bg cs da de el en es et fi fr hr hu it lt lv mt nl pl pt ro ru sk sl sv uk
   license CC-BY-4.0
 
+model pocket-tts-en tts-pocket
+  about Kyutai Pocket TTS, English, int8 (200 MB): speaks like a recording, one of its voices or your own
+  url https://huggingface.co/csukuangfj2/sherpa-onnx-pocket-tts-int8-2026-01-26/resolve/4145e1e8ec6c81dc73a28641c6ab031ab57ea5b3
+  file lm_flow lm_flow.int8.onnx 8d627d235c44a597da908e1085ebe241cbbe358964c502c5a5063d18851a5529 9962530
+  file lm_main lm_main.int8.onnx bfc0c7e7e3d72864fa3bb2ee499f62f21ddc1474b885f5f3ca570f8be73e787e 76341079
+  file encoder encoder.onnx e8f2f6d301ffb96e398b138a7dc6d3038622d236044636b73d920bab85890260 72713165
+  file decoder decoder.int8.onnx 12b0857402d31aead94df19d6783b4350d1f740e811f3a3202c70ad89ae11eea 22693618
+  file text_conditioner text_conditioner.onnx 0b84e837d7bfaf2c896627b03e3f080320309f37f4fc7df7698c644f7ba5e6b1 16388343
+  file vocab_json vocab.json 6fb646346cf931016f70c4921aab0900ce7a304b893cb02135c74e294abfea01 69478
+  file token_scores_json token_scores.json 5be2f278caf9b9800741f0fd82bff677f4943ec764c356f907213434b622d958 123616
+  voice alba https://huggingface.co/kyutai/tts-voices/resolve/323332d33f997de8394f24a193e1a76df720e01a/alba-mackenna/casual.wav 46264e83cb99115c3d210260e029117566d9c64f20266d10daa78107759ede3e 958542
+  voice marius https://huggingface.co/kyutai/tts-voices/resolve/323332d33f997de8394f24a193e1a76df720e01a/voice-donations/Selfie.wav 076968c3122520f3412eb7090e8c1c3f75fe57be1e24a2f96465583d84c71e16 480044
+  voice javert https://huggingface.co/kyutai/tts-voices/resolve/323332d33f997de8394f24a193e1a76df720e01a/voice-donations/Butter.wav b889e080eec3efa824bddaf875b4f531d75464f88128d08941ae648d9d3ade70 480044
+  language en
+  license CC-BY-4.0
+
 model silero-vad vad-silero
   about Silero voice activity detector v6.2 (2.3 MB): finds the speech for offline models
   url https://github.com/snakers4/silero-vad/raw/be95df9152c0d7618fa1edfeb296fc3dae32376f/src/silero_vad/data
   file model silero_vad.onnx 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3 2327524
   license MIT
 
-# The engine's default model: the first that sherpa_onnx_vendor installed
-# (SHERPA_ONNX_VENDOR_MODELS), if it installed any; otherwise moonshine-tiny-en
+# The speech recognition engine's default model: the first speech recognition model that
+# sherpa_onnx_vendor installed (SHERPA_ONNX_VENDOR_MODELS), if it installed any; otherwise
+# moonshine-tiny-en
 @SHERPA_ONNX_DEFAULT_LINE@

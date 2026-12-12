@@ -112,6 +112,8 @@ const std::map<std::string, std::set<std::string>> & kind_roles()
     {"offline-sense-voice", {"model", "tokens"}},
     {"offline-paraformer", {"model", "tokens"}},
     {"vad-silero", {"model"}},
+    {"tts-pocket", {"lm_flow", "lm_main", "encoder", "decoder", "text_conditioner", "vocab_json",
+        "token_scores_json"}},
   };
   return roles;
 }
@@ -208,6 +210,18 @@ const ModelFile * ModelInfo::file(const std::string & role) const
   return nullptr;
 }
 
+std::vector<std::string> ModelInfo::voices() const
+{
+  const std::string prefix = VOICE_ROLE_PREFIX;
+  std::vector<std::string> names;
+  for (const auto & f : files) {
+    if (f.role.rfind(prefix, 0) == 0) {
+      names.push_back(f.role.substr(prefix.size()));
+    }
+  }
+  return names;
+}
+
 std::uint64_t ModelInfo::size() const
 {
   std::uint64_t total = 0;
@@ -242,6 +256,12 @@ std::optional<std::string> check_model(const ModelInfo & model)
   }
   std::set<std::string> roles;
   for (const auto & f : model.files) {
+    if (f.role.rfind(VOICE_ROLE_PREFIX, 0) == 0) {
+      if (!model.is_tts()) {
+        return prefix + "only speech synthesis models have voices";
+      }
+      continue;
+    }
     if (!roles.insert(f.role).second) {
       return prefix + "two files are given as " + f.role;
     }
@@ -262,7 +282,9 @@ std::optional<std::string> check_model(const ModelInfo & model)
     return prefix + "give either a url or a dir";
   }
   for (const auto & f : model.files) {
-    if (!model.url.empty() && (!is_sha256(f.sha256) || f.size == 0)) {
+    // A voice that is a file of your own (absolute) is not downloaded
+    const bool local = f.url.empty() && fs::path(f.name).is_absolute();
+    if (!model.url.empty() && !local && (!is_sha256(f.sha256) || f.size == 0)) {
       return prefix + "file " + f.name + " needs its SHA256 and size, to be downloaded";
     }
   }
@@ -340,6 +362,37 @@ std::optional<ModelCatalog> ModelCatalog::parse(
         vocab = fs::path(base_dir) / vocab;
       }
       model.bpe_vocab = vocab.lexically_normal().string();
+    } else if (key == "voice" && (values.size() == 2 || values.size() == 4)) {
+      ModelFile file;
+      if (values[0].find_first_not_of(
+          "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") !=
+        std::string::npos)
+      {
+        return fail("a voice name may have only letters, digits, '.', '_' and '-'");
+      }
+      file.role = VOICE_ROLE_PREFIX + values[0];
+      if (model.file(file.role)) {
+        return fail("voice " + values[0] + " is given twice");
+      }
+      if (values.size() == 4) {
+        if (!is_sha256(values[2]) || values[3].find_first_not_of("0123456789") !=
+          std::string::npos)
+        {
+          return fail("expected voice NAME URL SHA256 SIZE, or voice NAME PATH");
+        }
+        file.url = values[1];
+        file.name = "voices/" + values[0] + ".wav";
+        file.sha256 = values[2];
+        file.size = std::stoull(values[3]);
+      } else {
+        fs::path path = expand_home(values[1]);
+        if (path.is_relative() && !base_dir.empty()) {
+          path = fs::path(base_dir) / path;
+        }
+        path = fs::absolute(path).lexically_normal();
+        file.name = path.string();
+      }
+      model.files.push_back(file);
     } else if (key == "file" && (values.size() == 2 || values.size() == 4)) {
       ModelFile file;
       file.role = values[0];
@@ -428,11 +481,11 @@ const ModelInfo * ModelCatalog::find(const std::string & name) const
   return nullptr;
 }
 
-std::string ModelCatalog::names() const
+std::string ModelCatalog::names(bool tts) const
 {
   std::string text;
   for (const auto & model : models) {
-    if (!model.is_vad()) {
+    if (!model.is_vad() && model.is_tts() == tts) {
       text += (text.empty() ? "" : ", ") + model.name;
     }
   }
@@ -554,7 +607,14 @@ std::optional<ModelPaths> find_model(
 
   std::vector<const ModelFile *> missing;
   for (const auto & file : model.files) {
-    if (usable(installed / model.name / file.name, file)) {
+    if (fs::path(file.name).is_absolute()) {
+      // A voice of your own
+      if (!usable(file.name, file)) {
+        error = "model " + model.name + ": file " + file.name + " does not exist";
+        return std::nullopt;
+      }
+      paths[file.role] = file.name;
+    } else if (usable(installed / model.name / file.name, file)) {
       paths[file.role] = (installed / model.name / file.name).string();
     } else if (!cached.empty() && usable(cached / file.name, file)) {
       paths[file.role] = (cached / file.name).string();
@@ -580,7 +640,7 @@ std::optional<ModelPaths> find_model(
   RCLCPP_INFO(catalog_logger(), "Downloading model %s (%s) into %s", model.name.c_str(),
     megabytes(bytes).c_str(), cached.string().c_str());
   for (const auto * file : missing) {
-    auto path = download_file(model.url + "/" + file->name, *file,
+    auto path = download_file(file->url.empty() ? model.url + "/" + file->name : file->url, *file,
         (cached / file->name).string(), search.abort, error);
     if (!path) {
       error = "model " + model.name + ": " + error;

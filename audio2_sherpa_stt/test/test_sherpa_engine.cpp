@@ -438,7 +438,7 @@ TEST(SherpaEngine, MissingFiles)
   settings.model.kind = "online-transducer";
   settings.model.dir = "/no/such/folder";
   for (const char * role : {"encoder", "decoder", "joiner", "tokens"}) {
-    settings.model.files.push_back({role, std::string(role) + ".onnx", "", 0});
+    settings.model.files.push_back({role, std::string(role) + ".onnx", "", 0, ""});
     settings.paths[role] = std::string("/no/such/folder/") + role + ".onnx";
   }
   SherpaSttEngine engine;

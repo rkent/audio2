@@ -1,0 +1,8 @@
+<library path="audio2_sherpa_stt_tts">
+  <class name="sherpa" type="audio2_sherpa_stt::SherpaTtsEngine" base_class_type="audio2_stream::TtsEngine">
+    <description>
+      Speech synthesis with sherpa-onnx: Kyutai's Pocket TTS, which speaks like a recording,
+      either one of its voices (alba, marius, javert) or a WAV file of your own.
+    </description>
+  </class>
+</library>

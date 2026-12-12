@@ -15,8 +15,8 @@
 #ifndef MODELCATALOG_HPP_
 #define MODELCATALOG_HPP_
 
-// The catalog of sherpa-onnx models, and finding and downloading their files. Internal to
-// audio2_sherpa_stt.
+// The catalog of sherpa-onnx models, for speech recognition and speech synthesis, and finding
+// and downloading their files. Internal to audio2_sherpa_stt.
 
 #include <cstdint>
 #include <functional>
@@ -32,6 +32,10 @@ namespace audio2_sherpa_stt
 // first of which is then the default (see default_model()).
 constexpr const char * DEFAULT_MODEL = "moonshine-tiny-en";
 constexpr const char * DEFAULT_VAD_MODEL = "silero-vad";
+// The speech synthesis model the text-to-speech engine uses unless told otherwise
+constexpr const char * DEFAULT_TTS_MODEL = "pocket-tts-en";
+// The role of a model's voice NAME (voice lines of the catalog) among its files
+constexpr const char * VOICE_ROLE_PREFIX = "voice:";
 // Folder of downloaded models, relative to the working directory, as for the whisper models
 constexpr const char * DEFAULT_CACHE_DIR = ".cache/sherpa_onnx";
 
@@ -40,11 +44,14 @@ struct ModelFile
 {
   // What it is to sherpa-onnx, such as encoder or tokens
   std::string role;
-  // Its name, in the model's url or dir
+  // Its name, in the model's url or dir. A voice that is a file of your own has its absolute
+  // path here.
   std::string name;
   // Its SHA256 and size; empty and 0 if not given (only for a model in a dir)
   std::string sha256;
   std::uint64_t size = 0;
+  // Where it is downloaded from, if not the model's url (a voice); otherwise empty
+  std::string url;
 };
 
 // A model, as the catalog describes it (models.txt in sherpa_onnx_vendor)
@@ -70,6 +77,11 @@ struct ModelInfo
   // Streaming (online-*): the recognizer takes audio as it comes, and finds where speech ends
   bool streaming() const {return kind.rfind("online-", 0) == 0;}
   bool is_vad() const {return kind.rfind("vad-", 0) == 0;}
+  // Speech synthesis (tts-*), rather than speech recognition
+  bool is_tts() const {return kind.rfind("tts-", 0) == 0;}
+  // The names of its voices (recordings a voice cloning model speaks like), in the catalog's
+  // order: the first is its default
+  std::vector<std::string> voices() const;
   // Total size of its files, in bytes
   std::uint64_t size() const;
 };
@@ -100,8 +112,9 @@ struct ModelCatalog
   void merge(const ModelCatalog & other);
   // The model of a name, or nullptr
   const ModelInfo * find(const std::string & name) const;
-  // The names of the speech recognition models, as a list for messages
-  std::string names() const;
+  // The names of the speech recognition models, or with tts of the speech synthesis models, as
+  // a list for messages
+  std::string names(bool tts = false) const;
 };
 
 // The model to use when none is named: the first sherpa_onnx_vendor installed, if it installed
@@ -131,7 +144,7 @@ struct ModelSearch
   DownloadAbort abort;
 };
 
-// The files of a model, by role
+// The files of a model, by role; a voice NAME's is VOICE_ROLE_PREFIX + NAME
 using ModelPaths = std::map<std::string, std::string>;
 
 // Find the files of a model: for a model with a dir, in it; otherwise each in installed_dir/NAME,

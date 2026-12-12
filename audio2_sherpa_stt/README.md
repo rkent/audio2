@@ -14,6 +14,11 @@ This engine runs two kinds:
   speech as audio arrives, and each piece is transcribed once a pause ends it, as one final
   `SttResult`. They are generally more accurate than streaming models of their size.
 
+It also speaks: a text-to-speech engine plugin of
+[`audio2_play_node`](../audio2_stream/doc/Nodes/audio2_play_node.md), also provider `sherpa`,
+with Kyutai's [Pocket TTS](https://github.com/kyutai-labs/pocket-tts). See
+[Speech synthesis](#speech-synthesis).
+
 ## Installing
 
 sherpa-onnx comes from [`sherpa_onnx_vendor`](../sherpa_onnx_vendor/README.md), which builds a
@@ -226,6 +231,52 @@ a file of its own (`cuda:/path/to/options.config`) is passed as it is; copy the 
 `SessionConfig` lines into that file to keep them. The format is
 [sherpa-onnx's](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.3/sherpa-onnx/csrc/session.cc).
 
+## Speech synthesis
+
+The text-to-speech engine `sherpa` speaks with `pocket-tts-en`, Kyutai's
+[Pocket TTS](https://huggingface.co/kyutai/pocket-tts) (English, 200 MB), which reads plain
+text: no phonemizer, so no GPL code. It speaks like a recording it is given, a few seconds of
+someone talking. The voice of a request is one of the model's voices, or the path of a WAV file
+(mono) of your own:
+
+| Voice | Recording |
+|-------|-----------|
+| `alba` (the default) | Voice-acted by Alba MacKenna (CC-BY-4.0) |
+| `marius` | A volunteer of Kyutai's Unmute Voice Donation Project (CC0) |
+| `javert` | Likewise (CC0) |
+
+They are the recordings Pocket TTS itself uses for these names, from
+[kyutai/tts-voices](https://huggingface.co/kyutai/tts-voices). Kyutai's terms prohibit cloning
+a voice without its owner's explicit and lawful consent, and presenting generated speech as a
+real person's: use recordings of your own voice, or of people who have agreed.
+
+```bash
+ros2 run audio2_stream audio2_play_node
+ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
+  "{text: 'Hello from Pocket TTS.', provider: {name: 'sherpa', voice: 'marius'}}"
+```
+
+The model and its voices are downloaded the first time the engine is used, as the speech
+recognition models are (`ros2 run audio2_sherpa_stt download_models pocket-tts-en` downloads
+them ahead of time), or installed with `-DSHERPA_ONNX_VENDOR_MODELS=pocket-tts-en`. With two
+threads of a desktop computer, speech comes 2 to 3 times faster than it plays, the first of it after
+1 to 2 seconds; it plays as it is made. Requests are spoken one at a time. A recording is read
+the first time its voice is used, and kept; a quiet one is made louder first, since the model
+speaks about as loudly as its recording.
+
+Declared on `audio2_play_node` when the engine starts. All are read-only.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `sherpa.model` | string | `"pocket-tts-en"` | Speech synthesis model, from the catalog. A request naming another model is an error |
+| `sherpa.voice` | string | `""` | Voice of requests that name none: one of the model's voices, or the path of a WAV file. Empty for the model's first voice |
+| `sherpa.models_file` | string | `""` | A catalog of your own, whose models are added |
+| `sherpa.download` | bool | `true` | Download the model and its voices if not installed, the first time they are used |
+| `sherpa.cache_dir` | string | `".cache/sherpa_onnx"` | Folder of downloaded models |
+| `sherpa.threads` | integer | up to 2 | Threads used to synthesize speech; more did not make it faster |
+| `sherpa.provider` | string | `"cpu"` | ONNX Runtime execution provider, as for speech recognition |
+| `sherpa.steps` | integer | `5` | Flow-matching steps for each piece of audio: more is slower, and may sound better |
+
 ## Tests
 
 `test_sherpa_engine` transcribes a LibriSpeech recording, installed by `sherpa_onnx_vendor`, with
@@ -239,10 +290,14 @@ colcon build --packages-select sherpa_onnx_vendor --cmake-args \
 colcon test --packages-select audio2_sherpa_stt
 ```
 
+`test_sherpa_tts_engine` speaks with `pocket-tts-en` and its voices, if `sherpa_onnx_vendor`
+installed it (add `pocket-tts-en` to the models above), and is skipped otherwise.
+
 `test_model_catalog` tests the catalog, and finding models and downloading them, from a local
 HTTP server rather than the network.
 
 ## License
 
-Apache-2.0. sherpa-onnx is Apache-2.0, and ONNX Runtime MIT. Each model has its own license,
+Apache-2.0. sherpa-onnx is Apache-2.0, and ONNX Runtime MIT; sherpa-onnx is built without its
+phonemizers, so there is no GPL code. Each model has its own license,
 given above and in the catalog; see [`sherpa_onnx_vendor`](../sherpa_onnx_vendor/README.md#license).

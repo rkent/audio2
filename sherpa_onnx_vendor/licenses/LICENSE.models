@@ -26,6 +26,22 @@ parakeet-tdt-v2-en, parakeet-tdt-v3
   for sherpa-onnx by its authors. Creative Commons Attribution 4.0 International (CC-BY-4.0):
   https://creativecommons.org/licenses/by/4.0/
 
+pocket-tts-en
+  Kyutai Pocket TTS (https://huggingface.co/kyutai/pocket-tts, https://github.com/kyutai-labs/pocket-tts),
+  by Kyutai. The model weights are under the Creative Commons Attribution 4.0 International
+  license (CC-BY-4.0): https://creativecommons.org/licenses/by/4.0/. Exported to ONNX by KevinAHM
+  (https://huggingface.co/KevinAHM/pocket-tts-onnx; export code under the Apache License 2.0)
+  and quantized for sherpa-onnx by its authors
+  (https://huggingface.co/csukuangfj2/sherpa-onnx-pocket-tts-int8-2026-01-26).
+  Kyutai's terms prohibit, among other things, voice impersonation or cloning without explicit
+  and lawful consent, and presenting generated speech as genuine recordings of real people.
+  Its voices are recordings from https://huggingface.co/kyutai/tts-voices, the ones Pocket TTS
+  itself uses for these names:
+    alba    alba-mackenna/casual.wav: voice-acted by Alba MacKenna, CC-BY-4.0
+    marius  voice-donations/Selfie.wav: from Kyutai's Unmute Voice Donation Project, whose
+            volunteers gave their voices for this use; CC0
+    javert  voice-donations/Butter.wav: likewise; CC0
+
 silero-vad
   Silero VAD v6.2 (https://github.com/snakers4/silero-vad), by the Silero Team. MIT License;
   see LICENSE.silero-vad.

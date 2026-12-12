@@ -3,7 +3,7 @@
 <package format="3">
   <name>audio2_sherpa_stt</name>
   <version>0.1.0</version>
-  <description>Speech-to-text with sherpa-onnx for audio2_stt_node: an engine plugin, provider sherpa, with a choice of models such as Moonshine, streaming Zipformer and Parakeet</description>
+  <description>Speech-to-text with sherpa-onnx for audio2_stt_node: an engine plugin, provider sherpa, with a choice of models such as Moonshine, streaming Zipformer and Parakeet; and text-to-speech for audio2_play_node, provider sherpa, with Kyutai's Pocket TTS</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>Apache-2.0</license>
 

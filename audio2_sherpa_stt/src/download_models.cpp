@@ -17,9 +17,11 @@
 //
 //   ros2 run audio2_sherpa_stt download_models [--cache-dir DIR] [--models-file FILE] [NAME ...]
 //
-// With no NAME, the models the engine uses by default: moonshine-tiny-en (or the first model
-// sherpa_onnx_vendor installed) and the Silero voice activity detector. Files that are
-// installed or already downloaded are left alone. --list lists the models of the catalog.
+// With no NAME, the models the speech recognition engine uses by default: moonshine-tiny-en (or
+// the first speech recognition model sherpa_onnx_vendor installed) and the Silero voice
+// activity detector. Name pocket-tts-en for the speech synthesis engine's model and voices.
+// Files that are installed or already downloaded are left alone. --list lists the models of the
+// catalog.
 
 #include <cstdio>
 #include <cstring>
@@ -39,8 +41,9 @@ void usage(std::FILE * out)
 {
   std::fprintf(out,
     "Usage: download_models [--cache-dir DIR] [--models-file FILE] [--list] [NAME ...]\n"
-    "Download sherpa-onnx models, such as zipformer-en or parakeet-tdt-v2-en, for\n"
-    "audio2_sherpa_stt. With no NAME, the default models: %s and %s.\n"
+    "Download sherpa-onnx models, such as zipformer-en, parakeet-tdt-v2-en or pocket-tts-en\n"
+    "(speech synthesis), for audio2_sherpa_stt. With no NAME, the default speech recognition\n"
+    "models: %s and %s.\n"
     "  --cache-dir DIR      folder to download into, as the sherpa.cache_dir parameter of\n"
     "                       the node (default: %s, in the working directory)\n"
     "  --models-file FILE   a catalog of your own, as the sherpa.models_file parameter\n"
@@ -106,8 +109,8 @@ int main(int argc, char ** argv)
   for (const auto & name : names) {
     const auto * model = catalog->find(name);
     if (!model) {
-      std::fprintf(stderr, "%s: there is no such model. The models are %s\n", name.c_str(),
-        catalog->names().c_str());
+      std::fprintf(stderr, "%s: there is no such model. The models are %s, %s\n", name.c_str(),
+        catalog->names().c_str(), catalog->names(true).c_str());
       ++failures;
       continue;
     }

@@ -19,12 +19,12 @@ Vendor package for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), used by
   an old `onnxruntime.dll` of its own in System32, which it finds before the one on PATH, and
   sherpa-onnx cannot use it. A program or plugin must load this package's
   `bin/onnxruntime.dll` by its path before sherpa-onnx's DLLs load, which it delay-loads, as
-  `audio2_sherpa_stt` does (`load_onnxruntime()` in `src/SherpaSttEngine.cpp`);
+  `audio2_sherpa_stt` does (`load_onnxruntime()` in `src/OnnxRuntime.cpp`);
 - gives CMake targets for them: `find_package(sherpa_onnx_vendor)` then link to
   `sherpa_onnx::cxx_api` (header `sherpa-onnx/c-api/cxx-api.h`, namespace `sherpa_onnx::cxx`)
   or `sherpa_onnx::c_api` (`sherpa-onnx/c-api/c-api.h`);
 - installs `share/sherpa_onnx_vendor/models.txt`: the catalog of the models `audio2_sherpa_stt`
-  knows by name. For each it gives where its files come from, a pinned revision, and each file's
+  knows by name, for speech recognition and speech synthesis. For each it gives where its files come from, a pinned revision, and each file's
   SHA256 and size, which a download must match. The Zipformer models' `bpe_vocab`,
   `share/sherpa_onnx_vendor/vocab/librispeech-bpe-500.vocab`, is their SentencePiece vocabulary,
   for hotwords. Their downloads do not include it, so it is in this package: made from
@@ -41,7 +41,7 @@ Given with `--cmake-args`:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `SHERPA_ONNX_VENDOR_MODELS` | empty | Models to download and install at build time, separated by `;`, such as `moonshine-tiny-en;zipformer-en`. The first is then `audio2_sherpa_stt`'s default. Needed for the transcription tests, which download nothing |
+| `SHERPA_ONNX_VENDOR_MODELS` | empty | Models to download and install at build time, separated by `;`, such as `moonshine-tiny-en;zipformer-en`. The first speech recognition model is then `audio2_sherpa_stt`'s default. `pocket-tts-en`, the speech synthesis model, is installed with its voices. Needed for the transcription and speech tests, which download nothing |
 | `SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME` | `ON` on Linux, `OFF` elsewhere | Link to an installed ONNX Runtime (headers in `include/onnxruntime`, as `libonnxruntime-dev` installs them) when sherpa-onnx finds one, rather than downloading the version it was tested with (1.28.2). Without one it downloads as with `OFF`. Tested with Ubuntu 26.04's 1.23.2, which passes with every model in the catalog. Debian's build prints about 600 harmless `Schema error: ... already registered` lines to `std::cerr` when a process loads its first model; audio2_sherpa_stt removes them |
 | `SHERPA_ONNX_VENDOR_GPU` | `OFF` | Build with sherpa-onnx's ONNX Runtime for CUDA, for `sherpa.provider:=cuda`. Needs CUDA and cuDNN at run time, of the versions that ONNX Runtime wants. Not tested here |
 

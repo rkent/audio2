@@ -26,8 +26,9 @@ option(SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME
 # Models to download at build time, check and install, such as "moonshine-tiny-en;zipformer-en"
 # (names from models.txt.in). Empty, audio2_sherpa_stt downloads every model, the default ones
 # included, when it is first used, so this package carries no model. With any, the Silero
-# voice activity detector and a sample recording are installed too, and the first model named
-# is then the engine's default.
+# voice activity detector and a sample recording are installed too, and the first speech
+# recognition model named is then the speech recognition engine's default. A speech synthesis
+# model, such as pocket-tts-en, is installed with its voices.
 set(SHERPA_ONNX_VENDOR_MODELS "" CACHE STRING
   "Models to install, separated by ';', such as moonshine-tiny-en;zipformer-en")
 
@@ -117,7 +118,8 @@ function(download_file url path expected)
 endfunction()
 
 # Download the files of model name, as models.txt.in lists them, into
-# ${SHERPA_ONNX_MODEL_DIR}/name
+# ${SHERPA_ONNX_MODEL_DIR}/name, its voices in voices/VOICE.wav. Sets ${name}_KIND in the
+# caller to the model's kind.
 function(download_model name)
   file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/models.txt.in" lines)
   set(current "")
@@ -125,10 +127,11 @@ function(download_model name)
   set(found FALSE)
   foreach(line IN LISTS lines)
     string(STRIP "${line}" line)
-    if(line MATCHES "^model[ \t]+([^ \t]+)")
+    if(line MATCHES "^model[ \t]+([^ \t]+)[ \t]+([^ \t]+)")
       set(current "${CMAKE_MATCH_1}")
       if(current STREQUAL name)
         set(found TRUE)
+        set(${name}_KIND "${CMAKE_MATCH_2}" PARENT_SCOPE)
       endif()
     elseif(current STREQUAL name AND line MATCHES "^url[ \t]+([^ \t]+)$")
       set(url "${CMAKE_MATCH_1}")
@@ -139,6 +142,10 @@ function(download_model name)
       endif()
       download_file("${url}/${CMAKE_MATCH_1}" "${SHERPA_ONNX_MODEL_DIR}/${name}/${CMAKE_MATCH_1}"
         "${CMAKE_MATCH_2}")
+    elseif(current STREQUAL name AND
+      line MATCHES "^voice[ \t]+([^ \t]+)[ \t]+([^ \t]+)[ \t]+([0-9a-f]+)[ \t]+[0-9]+$")
+      download_file("${CMAKE_MATCH_2}" "${SHERPA_ONNX_MODEL_DIR}/${name}/voices/${CMAKE_MATCH_1}.wav"
+        "${CMAKE_MATCH_3}")
     endif()
   endforeach()
   if(NOT found)
@@ -150,8 +157,6 @@ set(SHERPA_ONNX_DEFAULT_LINE "")
 set(installed_models "")
 if(NOT SHERPA_ONNX_VENDOR_MODELS STREQUAL "")
   set(installed_models ${SHERPA_ONNX_VENDOR_MODELS})
-  list(GET installed_models 0 default_model)
-  set(SHERPA_ONNX_DEFAULT_LINE "default ${default_model}")
   if(NOT "silero-vad" IN_LIST installed_models)
     list(APPEND installed_models silero-vad)
   endif()
@@ -168,6 +173,11 @@ if(NOT SHERPA_ONNX_VENDOR_MODELS STREQUAL "")
       message(FATAL_ERROR "SHERPA_ONNX_VENDOR_MODELS must be model names, such as zipformer-en")
     endif()
     download_model("${name}")
+    # The default speech recognition model: the first named, less speech synthesis models
+    if(SHERPA_ONNX_DEFAULT_LINE STREQUAL "" AND name IN_LIST SHERPA_ONNX_VENDOR_MODELS AND
+      NOT ${name}_KIND MATCHES "^(tts|vad)-")
+      set(SHERPA_ONNX_DEFAULT_LINE "default ${name}")
+    endif()
   endforeach()
   # A recording of speech, for tests: LibriSpeech 1089-134686-0000, from the sherpa-onnx
   # Moonshine repository: "After early nightfall the yellow lamps would light up here and there

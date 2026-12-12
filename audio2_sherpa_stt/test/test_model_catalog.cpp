@@ -255,6 +255,10 @@ protected:
           return reply(method, "200 OK", "", model_);
         } else if (path == "/repo/resolve/rev/tokens.txt") {
           return reply(method, "200 OK", "", tokens_);
+        } else if (path.rfind("/tts/", 0) == 0) {
+          return reply(method, "200 OK", "", tokens_);
+        } else if (path == "/voices/v.wav") {
+          return reply(method, "200 OK", "", model_);
         }
         return reply(method, "404 Not Found", "");
       });
@@ -313,7 +317,58 @@ TEST(ModelCatalogParse, Installed)
   EXPECT_EQ(catalog->names().find("silero-vad"), std::string::npos) << catalog->names();
   // The default is the first model sherpa_onnx_vendor installed, if it installed any
   const std::string default_model = audio2_sherpa_stt::default_model();
-  EXPECT_NE(catalog->find(default_model), nullptr) << default_model;
+  ASSERT_NE(catalog->find(default_model), nullptr) << default_model;
+  EXPECT_FALSE(catalog->find(default_model)->is_tts()) << default_model;
+
+  // Speech synthesis, with its voices, each downloaded from a URL of its own
+  const auto * tts = catalog->find(audio2_sherpa_stt::DEFAULT_TTS_MODEL);
+  ASSERT_NE(tts, nullptr);
+  EXPECT_TRUE(tts->is_tts());
+  EXPECT_FALSE(tts->streaming());
+  EXPECT_EQ(tts->voices(), (std::vector<std::string>{"alba", "marius", "javert"}));
+  for (const auto & voice : tts->voices()) {
+    const auto * file = tts->file("voice:" + voice);
+    ASSERT_NE(file, nullptr) << voice;
+    EXPECT_EQ(file->name, "voices/" + voice + ".wav");
+    EXPECT_EQ(file->url.rfind("https://huggingface.co/kyutai/tts-voices/resolve/", 0), 0u)
+      << file->url;
+  }
+  EXPECT_EQ(catalog->names().find("pocket-tts-en"), std::string::npos) << catalog->names();
+  EXPECT_EQ(catalog->names(true), "pocket-tts-en");
+}
+
+TEST(ModelCatalogParse, Voices)
+{
+  const std::string sha(64, 'a');
+  const std::string tts =
+    "model t tts-pocket\n url https://x\n"
+    " file lm_flow f " + sha + " 1\n file lm_main m " + sha + " 1\n"
+    " file encoder e " + sha + " 1\n file decoder d " + sha + " 1\n"
+    " file text_conditioner c " + sha + " 1\n file vocab_json v " + sha + " 1\n"
+    " file token_scores_json s " + sha + " 1\n";
+  std::string error;
+  auto catalog = ModelCatalog::parse(
+    tts + " voice b https://y/b.wav " + sha + " 2\n voice a mine/a.wav\n", "/base", error);
+  ASSERT_TRUE(catalog.has_value()) << error;
+  const auto & model = catalog->models.at(0);
+  EXPECT_EQ(model.voices(), (std::vector<std::string>{"b", "a"}));
+  EXPECT_EQ(model.file("voice:b")->url, "https://y/b.wav");
+  EXPECT_EQ(model.file("voice:b")->name, "voices/b.wav");
+  // A recording of your own, relative to the catalog
+  EXPECT_EQ(model.file("voice:a")->name,
+    fs::absolute(fs::path("/base") / "mine" / "a.wav").lexically_normal().string());
+  EXPECT_TRUE(model.file("voice:a")->url.empty());
+
+  auto fails = [&](const std::string & text, const std::string & why) {
+      error.clear();
+      EXPECT_FALSE(ModelCatalog::parse(text, "/base", error).has_value()) << text;
+      EXPECT_NE(error.find(why), std::string::npos) << error;
+    };
+  fails(tts + " voice a x.wav\n voice a y.wav\n", "voice a is given twice");
+  fails(tts + " voice a/b x.wav\n", "a voice name may have only");
+  fails(tts + " voice a https://y/a.wav nothex 2\n", "expected voice NAME URL SHA256 SIZE");
+  fails("model s offline-sense-voice\n dir d\n file model m\n file tokens t\n voice a x.wav\n",
+    "only speech synthesis models have voices");
 }
 
 TEST(ModelCatalogParse, Errors)
@@ -468,6 +523,30 @@ TEST_F(ModelCatalogTest, Abort)
   std::string error;
   EXPECT_FALSE(find_model(model_info_, search_, error).has_value());
   EXPECT_NE(error.find("interrupted"), std::string::npos) << error;
+}
+
+TEST_F(ModelCatalogTest, DownloadsVoices)
+{
+  const std::string sha_tokens = sha256(tokens_);
+  const std::string size = std::to_string(tokens_.size());
+  std::string text = "model tts-model tts-pocket\n url " + server_->url() + "/tts\n";
+  for (const char * role : {"lm_flow", "lm_main", "encoder", "decoder", "text_conditioner",
+      "vocab_json", "token_scores_json"})
+  {
+    text += " file " + std::string(role) + " " + role + ".onnx " + sha_tokens + " " + size +
+      "\n";
+  }
+  text += " voice v " + server_->url() + "/voices/v.wav " + sha256(model_) + " " +
+    std::to_string(model_.size()) + "\n";
+  std::string error;
+  auto catalog = ModelCatalog::parse(text, "", error);
+  ASSERT_TRUE(catalog.has_value()) << error;
+  auto paths = find_model(catalog->models.at(0), search_, error);
+  ASSERT_TRUE(paths.has_value()) << error;
+  const fs::path voice = root_ / "cache" / "tts-model" / "voices" / "v.wav";
+  EXPECT_EQ(paths->at("voice:v"), voice.string());
+  EXPECT_EQ(fs::file_size(voice), model_.size());
+  EXPECT_EQ(paths->at("lm_flow"), (root_ / "cache" / "tts-model" / "lm_flow.onnx").string());
 }
 
 TEST_F(ModelCatalogTest, ModelInDir)
