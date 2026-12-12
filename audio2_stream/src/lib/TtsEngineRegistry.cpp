@@ -134,8 +134,9 @@ std::string TtsEngineRegistry::choose_default_provider(
   const std::string & requested, const std::vector<std::string> & workers,
   const std::vector<std::string> & names)
 {
-  // Workers run locally, needing no server or account. Plugins are not chosen (the built-in
-  // "tone" beeps rather than speaks), nor HTTP templates (each needs a server or an API key).
+  // Used when the requested provider (by default flite) is missing. Workers run locally, needing
+  // no server or account. Plugins are not chosen (the built-in "tone" beeps rather than speaks),
+  // nor HTTP templates (each needs a server or an API key).
   return audio2_stream::choose_default_provider(requested, workers, names);
 }
 

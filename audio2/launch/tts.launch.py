@@ -37,8 +37,8 @@ def generate_launch_description():
             'provider',
             default_value='',
             description='Text-to-speech provider: a worker (piper, espeak, voca), '
-                        'the tone plugin, or an HTTP template (piper-http, ...). '
-                        'Empty for the default provider, piper'),
+                        'a plugin (flite, tone), or an HTTP template (piper-http, ...). '
+                        'Empty for the default provider, flite'),
         DeclareLaunchArgument(
             'voice',
             default_value='',

@@ -16,8 +16,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <future>
 #include <memory>
 #include <optional>
@@ -386,17 +389,19 @@ TEST_F(TtsEngineTest, ShutdownWakesStreamWaitingForInitialization)
 TEST_F(TtsEngineTest, InvalidNamesIgnored)
 {
   std::map<std::string, TtsEngineSlot::EnginePtr> engines;
-  for (const char * name : {"espeak", "piper", "bad/name", "ok-name_2"}) {
+  for (const char * name : {"espeak", "flite", "piper", "bad/name", "ok-name_2"}) {
     engines[name] = TtsEngineSlot::EnginePtr(new FakeEngine(), [](TtsEngine * e) {delete e;});
   }
   TtsEngineRegistry registry(*node_, std::move(engines));
-  // No names are reserved: espeak and piper are workers in their own packages
-  EXPECT_EQ(registry.names(), (std::vector<std::string>{"espeak", "ok-name_2", "piper"}));
+  // No names are reserved: espeak and piper are workers in their own packages, and flite a
+  // plugin that may not be built
+  EXPECT_EQ(registry.names(),
+    (std::vector<std::string>{"espeak", "flite", "ok-name_2", "piper"}));
   ASSERT_NE(registry.find("espeak"), nullptr);
   EXPECT_EQ(registry.find("missing"), nullptr);
   // The node does not declare tts_default_provider, so the default is DEFAULT_PROVIDER
-  EXPECT_EQ(registry.default_provider(), "piper");
-  EXPECT_EQ(registry.find(""), registry.find("piper"));
+  EXPECT_EQ(registry.default_provider(), "flite");
+  EXPECT_EQ(registry.find(""), registry.find("flite"));
 }
 
 TEST(TtsEngineRegistryDefault, ChooseDefaultProvider)
@@ -430,7 +435,7 @@ TEST_F(TtsEngineTest, DefaultProviderParameter)
     };
   auto chosen = make_node("espeak");
   TtsEngineRegistry registry(*chosen, make_engines());
-  EXPECT_EQ(registry.default_provider(), "espeak") << "the parameter overrides piper";
+  EXPECT_EQ(registry.default_provider(), "espeak") << "the parameter overrides flite";
   ASSERT_NE(registry.find(""), nullptr);
   EXPECT_EQ(registry.find(""), registry.find("espeak"));
 
@@ -463,6 +468,108 @@ TEST_F(TtsEngineTest, PluginlibFindsToneEngine)
   }
   EXPECT_EQ(samples, 2u * 1600u) << "0.2 s for each word at 8000 Hz";
 }
+
+#ifdef AUDIO2_STREAM_FLITE
+// The installed "flite" plugin, built when libflite was found. Its audio is read straight from
+// the engine: speech is longer than an AudioStream's queue holds.
+TEST_F(TtsEngineTest, PluginlibFindsFliteEngine)
+{
+  TtsEngineRegistry registry(*node_);
+  auto slot = registry.find("flite");
+  ASSERT_NE(slot, nullptr) << "the flite engine plugin should be installed";
+  std::atomic<bool> stop{false};
+  ASSERT_EQ(slot->ensure_ready(stop), std::nullopt);
+
+  TtsAudioFormat format;
+  int format_calls = 0;
+  std::size_t samples = 0;
+  int pieces = 0;
+  int peak = 0;
+  // Two sentences, synthesized as two utterances
+  auto result = slot->engine().synthesize(
+    TtsParams{"Hello there. How are you?", "slt", "", ""},
+    [&](const TtsAudioFormat & f) {format = f; format_calls++; return true;},
+    [&](const void * data, std::size_t frames) {
+      const auto * s16 = static_cast<const int16_t *>(data);
+      for (std::size_t i = 0; i < frames; i++) {
+        peak = std::max(peak, std::abs(static_cast<int>(s16[i])));
+      }
+      samples += frames;
+      pieces++;
+      return true;
+    }, stop);
+  EXPECT_EQ(result, std::nullopt);
+  EXPECT_EQ(format_calls, 1);
+  EXPECT_EQ(format.samplerate, 16000) << "the slt voice is 16 kHz";
+  EXPECT_EQ(format.channels, 1);
+  EXPECT_EQ(format.sample_format, TtsSampleFormat::S16);
+  EXPECT_GT(samples, 16000u) << "more than a second of speech";
+  EXPECT_LT(samples, 16000u * 5) << "less than five seconds of speech";
+  EXPECT_GT(pieces, 2) << "audio streamed in pieces";
+  EXPECT_GT(peak, 1000) << "speech, not silence";
+
+  auto voices = slot->engine().voices();
+  EXPECT_NE(std::find(voices.begin(), voices.end(), "slt"), voices.end());
+}
+
+TEST_F(TtsEngineTest, FliteUnknownVoiceIsAnError)
+{
+  TtsEngineRegistry registry(*node_);
+  auto slot = registry.find("flite");
+  ASSERT_NE(slot, nullptr);
+  std::atomic<bool> stop{false};
+  ASSERT_EQ(slot->ensure_ready(stop), std::nullopt);
+  bool format_called = false;
+  auto result = slot->engine().synthesize(
+    TtsParams{"Hello.", "no-such-voice", "", ""},
+    [&](const TtsAudioFormat &) {format_called = true; return true;},
+    [](const void *, std::size_t) {return true;}, stop);
+  ASSERT_TRUE(result.has_value());
+  EXPECT_NE(result->find("no-such-voice"), std::string::npos) << *result;
+  EXPECT_FALSE(format_called);
+}
+
+TEST_F(TtsEngineTest, FliteStopsWhenAudioIsRefused)
+{
+  TtsEngineRegistry registry(*node_);
+  auto slot = registry.find("flite");
+  ASSERT_NE(slot, nullptr);
+  std::atomic<bool> stop{false};
+  ASSERT_EQ(slot->ensure_ready(stop), std::nullopt);
+  int audio_calls = 0;
+  auto result = slot->engine().synthesize(
+    TtsParams{"One sentence. Another sentence. And a third one.", "", "", ""},
+    [](const TtsAudioFormat &) {return true;},
+    [&](const void *, std::size_t) {audio_calls++; return false;}, stop);
+  EXPECT_EQ(result, std::nullopt);
+  EXPECT_EQ(audio_calls, 1) << "no audio after the first piece is refused";
+}
+
+TEST_F(TtsEngineTest, FliteStopsWhenStopIsSet)
+{
+  TtsEngineRegistry registry(*node_);
+  auto slot = registry.find("flite");
+  ASSERT_NE(slot, nullptr);
+  std::atomic<bool> stop{false};
+  ASSERT_EQ(slot->ensure_ready(stop), std::nullopt);
+  int audio_calls = 0;
+  auto result = slot->engine().synthesize(
+    TtsParams{"One sentence. Another sentence. And a third one.", "", "", ""},
+    [](const TtsAudioFormat &) {return true;},
+    [&](const void *, std::size_t) {audio_calls++; stop = true; return true;}, stop);
+  EXPECT_EQ(result, std::nullopt);
+  EXPECT_EQ(audio_calls, 1) << "no audio after stop is set";
+
+  // Stopped before it starts: no audio, and no error
+  audio_calls = 0;
+  result = slot->engine().synthesize(
+    TtsParams{"Hello.", "", "", ""},
+    [](const TtsAudioFormat &) {return true;},
+    [&](const void *, std::size_t) {audio_calls++; return true;}, stop);
+  EXPECT_EQ(result, std::nullopt);
+  EXPECT_EQ(audio_calls, 0);
+}
+#endif
 
 int main(int argc, char ** argv)
 {

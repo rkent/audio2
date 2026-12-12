@@ -3,3 +3,6 @@ alsa-utils
 sndfile-programs
 # Echo cancellation, noise suppression and resampling (SpeexDSP); no rosdep key exists for it
 libspeexdsp-dev
+# Flite text-to-speech library and voices, for the built-in "flite" engine; rosdep's flite key
+# installs only the program
+flite1-dev

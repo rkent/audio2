@@ -21,6 +21,8 @@
   <depend>ament_index_cpp</depend>
   <depend>pluginlib</depend>
   <!-- libspeexdsp-dev has no rosdep key; apt_requirements.txt installs it -->
+  <!-- Neither has flite1-dev (rosdep's flite key is only the program); apt_requirements.txt
+       installs it, and the flite engine is built only when it is found -->
   <buildtool_depend>pkg-config</buildtool_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

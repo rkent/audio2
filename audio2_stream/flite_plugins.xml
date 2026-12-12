@@ -1,0 +1,11 @@
+<class_libraries>
+  <library path="audio2_stream_flite_engine">
+    <class name="flite" type="audio2_stream::FliteEngine" base_class_type="audio2_stream::TtsEngine">
+      <description>
+        Speech from Flite (CMU's festival-lite), linked as a library: small and fast, English only.
+        The voice is a built-in voice (slt, kal, kal16, awb or rms) or the path of a .flitevox
+        file. Built when libflite is found (Debian and Ubuntu: flite1-dev).
+      </description>
+    </class>
+  </library>
+</class_libraries>

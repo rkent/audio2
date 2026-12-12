@@ -22,6 +22,10 @@ Echo cancellation uses SpeexDSP, found with pkg-config. It has no rosdep key, so
 yourself: `sudo apt install libspeexdsp-dev` on Debian and Ubuntu, `brew install speexdsp` on
 macOS, or the conda-forge `speexdsp` package in a pixi or conda environment on Windows.
 
+The `flite` text-to-speech provider is built in when Flite's library is found:
+`sudo apt install flite1-dev` on Debian and Ubuntu. Without it the package builds as before, and
+CMake says the engine is skipped. No macOS or Windows package provides the library.
+
 From the root of your workspace:
 
 ```bash
@@ -29,11 +33,12 @@ colcon build --packages-up-to audio2_stream audio2_piper_tts audio2_espeak_tts
 source install/setup.bash
 ```
 
-`audio2_piper_tts` provides the `piper` text-to-speech provider, which is used when a request
-names none (unless the `tts_default_provider` parameter chooses another); it needs a voice (see
-its [README](../audio2_piper_tts/README.md#voices)). `audio2_espeak_tts` provides the `espeak`
-provider, which is used instead, with a warning, if piper is not installed. Leave out either if
-you do not need it.
+The built-in `flite` provider is used when a request names none (unless the
+`tts_default_provider` parameter chooses another), and speaks English with no other package.
+`audio2_piper_tts` provides the more natural `piper` provider, which needs a voice (see its
+[README](../audio2_piper_tts/README.md#voices)), and `audio2_espeak_tts` the `espeak` provider,
+which speaks many languages. Leave out either if you do not need it. Where flite is not built
+(macOS and Windows), the first installed of these workers is the default instead, with a warning.
 
 ## Running the play node
 
@@ -72,8 +77,7 @@ ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
   "{path: '$(ros2 pkg prefix --share audio2_samples)/test_formats/test.wav'}"
 ```
 
-Speak some text with the default provider, piper (the `audio2_piper_tts` package and its
-default voice, `en_US-joe-medium`, must be installed):
+Speak some text with the default provider, flite:
 
 ```bash
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest "{text: 'Hello from audio two'}"

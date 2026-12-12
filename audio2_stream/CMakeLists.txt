@@ -227,6 +227,55 @@ add_library(${PROJECT_NAME}_level_engine SHARED src/plugins/LevelSttEngine.cpp)
 target_link_libraries(${PROJECT_NAME}_level_engine PRIVATE stt_engine pluginlib::pluginlib)
 pluginlib_export_plugin_description_file(${PROJECT_NAME} plugins.xml)
 
+# Built-in text-to-speech engine plugin "flite", linked to Flite's library and voices. It is
+# built when they are found (Debian and Ubuntu: flite1-dev, from apt_requirements.txt), and
+# skipped otherwise: no macOS or Windows package provides the library.
+find_path(FLITE_INCLUDE_DIR flite/flite.h)
+find_library(FLITE_LIBRARY flite)
+find_library(FLITE_USENGLISH_LIBRARY flite_usenglish)
+find_library(FLITE_CMULEX_LIBRARY flite_cmulex)
+set(FLITE_VOICE_LIBRARIES)
+set(FLITE_VOICE_NAMES)
+set(FLITE_VOICES_INC "")
+foreach(voice slt kal kal16 awb rms)
+  find_library(FLITE_VOICE_${voice}_LIBRARY flite_cmu_us_${voice})
+  if(FLITE_VOICE_${voice}_LIBRARY)
+    list(APPEND FLITE_VOICE_LIBRARIES ${FLITE_VOICE_${voice}_LIBRARY})
+    list(APPEND FLITE_VOICE_NAMES ${voice})
+    string(APPEND FLITE_VOICES_INC "AUDIO2_FLITE_VOICE(${voice})\n")
+  endif()
+endforeach()
+if(FLITE_INCLUDE_DIR AND FLITE_LIBRARY AND FLITE_USENGLISH_LIBRARY AND FLITE_CMULEX_LIBRARY
+    AND FLITE_VOICE_LIBRARIES)
+  set(AUDIO2_STREAM_FLITE TRUE)
+  # The voices found, for FliteEngine.cpp: one AUDIO2_FLITE_VOICE(name) line each
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/flite/flite_voices.inc.tmp "${FLITE_VOICES_INC}")
+  configure_file(${CMAKE_CURRENT_BINARY_DIR}/flite/flite_voices.inc.tmp
+    ${CMAKE_CURRENT_BINARY_DIR}/flite/flite_voices.inc COPYONLY)
+  add_library(${PROJECT_NAME}_flite_engine SHARED src/plugins/FliteEngine.cpp)
+  target_include_directories(${PROJECT_NAME}_flite_engine PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}/flite)
+  target_include_directories(${PROJECT_NAME}_flite_engine SYSTEM PRIVATE ${FLITE_INCLUDE_DIR})
+  # Voices before the language and lexicon libraries they use, and those before libflite
+  target_link_libraries(${PROJECT_NAME}_flite_engine PRIVATE
+    tts_engine
+    pluginlib::pluginlib
+    ${FLITE_VOICE_LIBRARIES}
+    ${FLITE_USENGLISH_LIBRARY}
+    ${FLITE_CMULEX_LIBRARY}
+    ${FLITE_LIBRARY})
+  pluginlib_export_plugin_description_file(${PROJECT_NAME} flite_plugins.xml)
+  install(TARGETS ${PROJECT_NAME}_flite_engine
+    LIBRARY DESTINATION lib
+    ARCHIVE DESTINATION lib
+    RUNTIME DESTINATION bin)
+  message(STATUS "Building the flite text-to-speech engine, with voices: ${FLITE_VOICE_NAMES}")
+else()
+  set(AUDIO2_STREAM_FLITE FALSE)
+  message(STATUS "Flite library not found (Debian and Ubuntu: flite1-dev): "
+    "the flite text-to-speech engine is not built")
+endif()
+
 # Attach sndfile headers to the library (SYSTEM, propagated to everything linking it) rather
 # than directory-wide. A directory-wide include of a shared prefix such as the pixi/conda
 # Library/include would shadow the vendored gtest headers, which ament adds as SYSTEM.
@@ -325,6 +374,10 @@ if(BUILD_TESTING)
     rclcpp::rclcpp
     ${audio2_stream_msgs_TARGETS}
   )
+  if(AUDIO2_STREAM_FLITE)
+    # Also test the flite engine plugin
+    target_compile_definitions(test_tts_engine PRIVATE AUDIO2_STREAM_FLITE)
+  endif()
 
   # The Python package shared by the text-to-speech packages (audio2_stream_tts)
   find_package(ament_cmake_pytest REQUIRED)

@@ -27,7 +27,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `device_name` | string | `"default"` | Audio device for playback. Linux: ALSA device name. Windows: `"default"` for the default endpoint, or part of a device's friendly name, or its endpoint ID |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
 | `tts_preload` | string array | `[]` | Text-to-speech engines (plugins or workers) to initialize at startup (in the background), by provider name. Other engines are initialized on first use. Read-only |
-| `tts_default_provider` | string | `piper` | Text-to-speech provider for requests that name none. If it is empty or not installed, a warning is logged and the first installed worker in name order is used. Read-only |
+| `tts_default_provider` | string | `flite` | Text-to-speech provider for requests that name none. If it is empty or not installed, a warning is logged and the first installed worker in name order is used. Read-only |
 | `tts_worker_start_timeout` | double | `60.0` | Seconds a text-to-speech worker may take from starting until it is ready (its models loaded). Read-only |
 | `log_frames` | bool | `false` | Log every audio chunk (debug output of the `audio2_stream.frames` logger), about 100 lines a second for each stream. For debugging; can be changed while the node runs. See [Logging](../../README.md#logging) |
 
@@ -35,15 +35,33 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 
 `TtsRequest.provider.name` selects how the text is spoken. It may contain only letters, digits, `-` and `_`. Names are looked up in this order:
 
-1. **Engine plugins:** pluginlib classes derived from `audio2_stream::TtsEngine` ([`TtsEngine.hpp`](../../include/audio2_stream/TtsEngine.hpp)), from any installed package. The provider name is the class's lookup name in the package's plugin description file. Each engine is created when the node starts and initialized (for example, loading its models) once, on first use or at startup if listed in `tts_preload`. Engines deliver audio as they produce it, and are used by one stream at a time unless they declare themselves thread-safe. `audio2_stream` installs one, `tone`, which plays a beep per word (the voice, if set, is the frequency in Hz) for testing audio output without a speech engine.
+1. **Engine plugins:** pluginlib classes derived from `audio2_stream::TtsEngine` ([`TtsEngine.hpp`](../../include/audio2_stream/TtsEngine.hpp)), from any installed package. The provider name is the class's lookup name in the package's plugin description file. Each engine is created when the node starts and initialized (for example, loading its models) once, on first use or at startup if listed in `tts_preload`. Engines deliver audio as they produce it, and are used by one stream at a time unless they declare themselves thread-safe. `audio2_stream` installs `tone`, which plays a beep per word (the voice, if set, is the frequency in Hz) for testing audio output without a speech engine, and, when Flite's library is found at build time (Debian and Ubuntu: `flite1-dev`), `flite` (see [The flite provider](#the-flite-provider)).
 2. **Workers:** programs registered by any installed package in the ament resource index (type `audio2_stream_tts_workers`), which the node starts once and keeps running, sending requests over their stdin and reading audio from their stdout as it is produced. Suited to engines written in Python: the model loads once, and a crash in the worker cannot stop playback (it is restarted for the next request). See the [worker protocol](../tts_worker_protocol.md); the `audio2_stream_tts_worker` Python module implements the worker side. Packaged workers: `espeak` ([`audio2_espeak_tts`](../../../audio2_espeak_tts/README.md)), `piper` ([`audio2_piper_tts`](../../../audio2_piper_tts/README.md)) and `voca` ([`audio2_voca_tts`](../../../audio2_voca_tts/README.md)).
 3. **HTTP templates:** `templates/tts/<name>.json` in this package's share directory, describing a request to a speech server. The reply (a sound file in any format libsndfile reads) plays once it has arrived. Templates are found when the node starts; a template's contents are read for each request.
 
-An empty name means the default provider, set by the `tts_default_provider` parameter. Its default is `piper` (`TtsEngineRegistry::DEFAULT_PROVIDER`, a worker provided by [`audio2_piper_tts`](../../../audio2_piper_tts/README.md)). If the parameter is an empty string or names a provider that is not installed, the node logs a warning at startup and uses the first installed worker in name order instead; plugins and HTTP templates are never chosen that way, since `tone` beeps rather than speaks, and each template needs a server or an API key. The node logs its choice at startup. If there is no default (no worker is installed to fall back to, which is logged as an error at startup), a request with no provider name is rejected.
+An empty name means the default provider, set by the `tts_default_provider` parameter. Its default is `flite` (`TtsEngineRegistry::DEFAULT_PROVIDER`, the built-in engine; see [The flite provider](#the-flite-provider)). If the parameter is an empty string or names a provider that is not installed (as `flite` is not where Flite's library was missing at build time, such as macOS and Windows), the node logs a warning at startup and uses the first installed worker in name order instead; plugins and HTTP templates are never chosen that way, since `tone` beeps rather than speaks, and each template needs a server or an API key. The node logs its choice at startup. If there is no default (no worker is installed to fall back to, which is logged as an error at startup), a request with no provider name is rejected.
 
 A request with empty text, an invalid provider name or an unknown provider is rejected with an error before any stream is created, so it does not affect streams already playing.
 
 A plugin package links to `audio2_stream::tts_engine` and exports its classes with `pluginlib_export_plugin_description_file(audio2_stream plugins.xml)`; see [`ToneEngine.cpp`](../../src/plugins/ToneEngine.cpp) and [`plugins.xml`](../../plugins.xml).
+
+### The flite provider
+
+`flite` speaks with [Flite](http://cmuflite.org) (CMU's festival-lite), linked into the plugin as a library: no server or model download, small and fast, English only, and plainer speech than piper. It is built when CMake finds Flite's headers, `libflite`, `libflite_usenglish`, `libflite_cmulex` and at least one of the voice libraries; on Debian and Ubuntu, `flite1-dev` provides them all, and `apt_requirements.txt` lists it. Otherwise CMake logs that the engine is not built, and the provider is not installed.
+
+| Voice | Meaning |
+|---|---|
+| `slt` | US English female, 16 kHz (the default) |
+| `rms`, `awb` | US English male, and Scottish English male, 16 kHz |
+| `kal16`, `kal` | US English male diphone voices, 16 kHz and 8 kHz: robotic, but the fastest |
+| a path to a `.flitevox` file | A voice loaded from that file on first use, and kept |
+
+An empty voice uses the `flite.voice` parameter (read-only, default `slt`), which the engine declares on the node when it initializes. An unknown voice is an error. The text is split into utterances of about a sentence each, and each one plays as it is synthesized. Requests are serialized, across all streams, as Flite is not thread-safe.
+
+```bash
+ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
+  "{text: 'Hello from flite.', provider: {name: 'flite', voice: 'rms'}}"
+```
 
 ## Stream Handling
 
@@ -92,6 +110,10 @@ ros2 run audio2_stream audio2_play_node --ros-args \
 # Test TTS playback (needs audio2_piper_tts)
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
   "{text: 'Hello world', provider: {name: 'piper', voice: 'en_US-joe-medium'}}"
+
+# Test the flite engine plugin (built when flite1-dev is installed)
+ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
+  "{text: 'Hello world', provider: {name: 'flite'}}"
 
 # Test the tone engine plugin
 ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \

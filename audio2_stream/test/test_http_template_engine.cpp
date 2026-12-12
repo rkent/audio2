@@ -436,8 +436,10 @@ TEST(TtsEngineRegistry, TemplatesRegistered)
   auto node = std::make_shared<rclcpp::Node>("http_template_engine_test");
   TtsEngineRegistry registry(*node);
   // No name means the default provider: the node does not declare tts_default_provider, so it is
-  // piper if audio2_piper_tts is installed, or else none
-  EXPECT_EQ(registry.default_provider(), registry.find("piper") ? "piper" : "");
+  // flite if it was built, or else an installed worker, if any
+  if (registry.find("flite")) {
+    EXPECT_EQ(registry.default_provider(), "flite");
+  }
   EXPECT_NE(registry.default_provider(), "voca-http");
   EXPECT_NE(registry.default_provider(), "tone");
   if (!registry.default_provider().empty()) {

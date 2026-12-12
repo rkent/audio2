@@ -59,8 +59,9 @@ public:
   // (doc/tts_worker_protocol.md)
   static constexpr const char * WORKER_RESOURCE_TYPE = "audio2_stream_tts_workers";
   // Provider used when a request names none, unless DEFAULT_PROVIDER_PARAMETER says otherwise.
-  // It is not built in: the audio2_piper_tts package registers a worker of that name.
-  static constexpr const char * DEFAULT_PROVIDER = "piper";
+  // The built-in flite engine plugin, built only when Flite's library is found; where it is
+  // not, the first installed worker is used instead.
+  static constexpr const char * DEFAULT_PROVIDER = "flite";
   // Node parameter (a string) naming the provider used when a request names none. If the node
   // does not declare it, DEFAULT_PROVIDER is used. If it is empty or names a provider that is
   // not installed, a warning is logged and the first installed worker in name order is used.
