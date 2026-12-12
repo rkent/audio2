@@ -12,6 +12,17 @@ set(SHERPA_ONNX_GIT_TAG "38016c6e0622e90bf417c35e8b47e0eb805af417")  # v2.0.3
 option(SHERPA_ONNX_VENDOR_GPU
   "Build sherpa-onnx with ONNX Runtime for CUDA (SHERPA_ONNX_ENABLE_GPU); needs CUDA and cuDNN to run"
   OFF)
+# Use the ONNX Runtime installed on the computer (Debian and Ubuntu: libonnxruntime-dev), if
+# sherpa-onnx finds one, rather than downloading one. Without one it downloads as before. On by
+# default on Linux only: on Windows, audio2_sherpa_stt loads the onnxruntime.dll that this
+# package installs by its path, and the Mac has not been tried with an installed one.
+set(SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME_DEFAULT OFF)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+  set(SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME_DEFAULT ON)
+endif()
+option(SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME
+  "Use an installed ONNX Runtime (Debian and Ubuntu: libonnxruntime-dev) when sherpa-onnx finds one, rather than downloading one"
+  ${SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME_DEFAULT})
 # Models to download at build time, check and install, such as "moonshine-tiny-en;zipformer-en"
 # (names from models.txt.in). Empty, audio2_sherpa_stt downloads every model, the default ones
 # included, when it is first used, so this package carries no model. With any, the Silero
@@ -36,10 +47,12 @@ endif()
 # available on every distribution this repository supports.
 #
 # Only the C and C++ APIs of speech recognition are built, as shared libraries. sherpa-onnx's
-# configuration downloads its dependencies, among them a prebuilt ONNX Runtime, which is
-# installed next to its libraries; an ONNX Runtime already on the computer is not used, so that
-# the version is the one sherpa-onnx was tested with. The libraries find each other through
-# their RPATH ($ORIGIN). Windows has no RPATH, and finds the old onnxruntime.dll it ships in
+# configuration downloads its dependencies. With SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME (above),
+# it first looks for an installed ONNX Runtime (headers in include/onnxruntime), and links to
+# that; otherwise, or if there is none, it downloads a prebuilt one (1.28.2 for v2.0.3, the
+# version it was tested with), which is installed next to its libraries. Ubuntu 26.04's 1.23.2
+# passes audio2_sherpa_stt's tests with every model in the catalog. The libraries find each
+# other through their RPATH ($ORIGIN). Windows has no RPATH, and finds the old onnxruntime.dll it ships in
 # System32 before this one on PATH: see the README for what users of the libraries do there.
 # sherpa-onnx picks the ONNX Runtime for Windows by CMAKE_VS_PLATFORM_NAME, which CMake sets
 # only for Visual Studio generators. With another, such as Ninja, give it for 64-bit x86. (This
@@ -72,7 +85,7 @@ externalproject_add(sherpa_onnx_upstream
     -DSHERPA_ONNX_ENABLE_TTS=OFF
     -DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=OFF
     -DSHERPA_ONNX_ENABLE_JNI=OFF
-    -DSHERPA_ONNX_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE=OFF
+    -DSHERPA_ONNX_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE=${SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME}
     -DSHERPA_ONNX_ENABLE_GPU=${SHERPA_ONNX_VENDOR_GPU}
     ${SHERPA_ONNX_PLATFORM_ARGS}
 )

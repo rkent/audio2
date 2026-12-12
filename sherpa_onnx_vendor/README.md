@@ -5,10 +5,13 @@ Vendor package for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), used by
 
 - builds a pinned release of sherpa-onnx (v2.0.3): its C and C++ APIs, as shared libraries,
   without text-to-speech, speaker diarization, programs or Python. sherpa-onnx downloads its
-  dependencies when it is configured, among them a prebuilt
-  [ONNX Runtime](https://github.com/microsoft/onnxruntime), which is installed with it
-  (`lib/libonnxruntime.so`; `bin/onnxruntime.dll` on Windows). An ONNX Runtime already on the
-  computer is not used. On Windows, that needs care from programs using the libraries: Windows ships
+  dependencies when it is configured. On Linux it uses the
+  [ONNX Runtime](https://github.com/microsoft/onnxruntime) installed on the computer, if there
+  is one (`sudo apt install libonnxruntime-dev`, on Debian 13 and Ubuntu 25.10 and later), and
+  otherwise downloads a prebuilt one, which is installed with it (`lib/libonnxruntime.so`).
+  Ubuntu 22.04 and 24.04 have no package, so ROS 2 Humble and Jazzy builds download it. On
+  macOS and Windows it always downloads one (`bin/onnxruntime.dll` on Windows); see
+  `SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME` below. On Windows, that needs care from programs using the libraries: Windows ships
   an old `onnxruntime.dll` of its own in System32, which it finds before the one on PATH, and
   sherpa-onnx cannot use it. A program or plugin must load this package's
   `bin/onnxruntime.dll` by its path before sherpa-onnx's DLLs load, which it delay-loads, as
@@ -31,6 +34,7 @@ Given with `--cmake-args`:
 | Option | Default | Meaning |
 |---|---|---|
 | `SHERPA_ONNX_VENDOR_MODELS` | empty | Models to download and install at build time, separated by `;`, such as `moonshine-tiny-en;zipformer-en`. The first is then `audio2_sherpa_stt`'s default. Needed for the transcription tests, which download nothing |
+| `SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME` | `ON` on Linux, `OFF` elsewhere | Link to an installed ONNX Runtime (headers in `include/onnxruntime`, as `libonnxruntime-dev` installs them) when sherpa-onnx finds one, rather than downloading the version it was tested with (1.28.2). Without one it downloads as with `OFF`. Tested with Ubuntu 26.04's 1.23.2, which passes with every model in the catalog |
 | `SHERPA_ONNX_VENDOR_GPU` | `OFF` | Build with sherpa-onnx's ONNX Runtime for CUDA, for `sherpa.provider:=cuda`. Needs CUDA and cuDNN at run time, of the versions that ONNX Runtime wants. Not tested here |
 
 ```bash
