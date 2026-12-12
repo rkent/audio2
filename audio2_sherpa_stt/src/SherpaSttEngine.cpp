@@ -26,6 +26,7 @@
 
 #include "ament_index_cpp/get_package_prefix.hpp"
 #include "audio2_stream/ament_index.hpp"
+#include "SchemaErrorFilter.hpp"
 #include "sherpa-onnx/c-api/cxx-api.h"
 
 #ifdef _WIN32
@@ -676,6 +677,8 @@ std::optional<std::string> SherpaSttEngine::load(const SherpaSettings & settings
   if (auto problem = load_onnxruntime()) {
     return problem;
   }
+  // Before the first model loads, which is when Debian's ONNX Runtime prints them
+  filter_schema_errors();
   settings_ = settings;
   online_.reset();
   offline_.reset();

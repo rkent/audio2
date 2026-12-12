@@ -38,7 +38,7 @@ Given with `--cmake-args`:
 | Option | Default | Meaning |
 |---|---|---|
 | `SHERPA_ONNX_VENDOR_MODELS` | empty | Models to download and install at build time, separated by `;`, such as `moonshine-tiny-en;zipformer-en`. The first is then `audio2_sherpa_stt`'s default. Needed for the transcription tests, which download nothing |
-| `SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME` | `ON` on Linux, `OFF` elsewhere | Link to an installed ONNX Runtime (headers in `include/onnxruntime`, as `libonnxruntime-dev` installs them) when sherpa-onnx finds one, rather than downloading the version it was tested with (1.28.2). Without one it downloads as with `OFF`. Tested with Ubuntu 26.04's 1.23.2, which passes with every model in the catalog |
+| `SHERPA_ONNX_VENDOR_SYSTEM_ONNXRUNTIME` | `ON` on Linux, `OFF` elsewhere | Link to an installed ONNX Runtime (headers in `include/onnxruntime`, as `libonnxruntime-dev` installs them) when sherpa-onnx finds one, rather than downloading the version it was tested with (1.28.2). Without one it downloads as with `OFF`. Tested with Ubuntu 26.04's 1.23.2, which passes with every model in the catalog. Debian's build prints about 600 harmless `Schema error: ... already registered` lines to `std::cerr` when a process loads its first model; audio2_sherpa_stt removes them |
 | `SHERPA_ONNX_VENDOR_GPU` | `OFF` | Build with sherpa-onnx's ONNX Runtime for CUDA, for `sherpa.provider:=cuda`. Needs CUDA and cuDNN at run time, of the versions that ONNX Runtime wants. Not tested here |
 
 ```bash

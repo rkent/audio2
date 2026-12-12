@@ -36,7 +36,7 @@ target_link_libraries(${PROJECT_NAME}_models
 )
 
 # The engine, without its plugin export, so the tests can use it directly
-add_library(${PROJECT_NAME}_engine STATIC src/SherpaSttEngine.cpp)
+add_library(${PROJECT_NAME}_engine STATIC src/SherpaSttEngine.cpp src/SchemaErrorFilter.cpp)
 set_target_properties(${PROJECT_NAME}_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(${PROJECT_NAME}_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(${PROJECT_NAME}_engine
@@ -87,6 +87,10 @@ if(BUILD_TESTING)
     # Winsock, for the test HTTP server
     target_link_libraries(test_model_catalog ws2_32)
   endif()
+
+  # Removing ONNX's "Schema error: " lines from std::cerr
+  ament_add_gtest(test_schema_error_filter test/test_schema_error_filter.cpp)
+  target_link_libraries(test_schema_error_filter ${PROJECT_NAME}_engine)
 
   # Transcription of a recording with the models sherpa_onnx_vendor installs; each model's
   # tests are skipped unless it was built with it in SHERPA_ONNX_VENDOR_MODELS
