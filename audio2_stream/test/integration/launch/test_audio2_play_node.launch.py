@@ -424,7 +424,7 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         self.assertEqual(status, GoalStatus.STATUS_CANCELED)
         self.assertEqual(result.status, Play.Result.CANCELED, result.message)
 
-    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    @unittest.skipIf(sys.platform != 'linux', 'needs the ALSA null device to play')
     def test_say_action_reports_done(self):
         """Test that a say goal succeeds once its speech has played."""
         client = self.action_client(Say, 'say')
@@ -467,12 +467,12 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         self.assertEqual(result.status, Play.Result.FAILED)
         self.assertIn('Cannot open file </nonexistent/sound.wav>', result.message)
 
-    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    @unittest.skipIf(sys.platform != 'linux', 'needs the ALSA null device to play')
     def test_play_action_cancel_stops_loop(self):
         """Test that cancelling a looping play goal stops it, ending the goal as cancelled."""
         self.cancel(self.play_loop())
 
-    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    @unittest.skipIf(sys.platform != 'linux', 'needs the ALSA null device to play')
     def test_play_action_handles_report_stopped_and_ignored(self):
         """Test the results of goals ignored (HANDLE_IGNORE) and cancelled (HANDLE_CANCEL)."""
         loop = self.play_loop()
@@ -493,7 +493,7 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         status, result = self.wait_result(cancelling)
         self.assertEqual(result.status, Play.Result.DONE, result.message)
 
-    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    @unittest.skipIf(sys.platform != 'linux', 'needs the ALSA null device to play')
     def test_play_action_queued_goal_reports_queued_then_playing(self):
         """Test that a queued goal reports QUEUED, then PLAYING once the streams before it end."""
         loop = self.play_loop()
