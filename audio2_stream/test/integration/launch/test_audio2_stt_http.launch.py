@@ -20,7 +20,6 @@
 import array
 import contextlib
 import http.server
-import io
 import json
 import math
 import os
@@ -29,7 +28,6 @@ import sys
 import threading
 import time
 import unittest
-import wave
 
 from audio2_stream_msgs.msg import AudioChunk, StreamHeader, SttResult
 
@@ -104,17 +102,11 @@ def _start_server():
     return server
 
 
-def make_wav_chunk(amplitude):
-    """Return 10 ms of a 440 Hz sine as a 16-bit PCM WAV file, like one AudioChunk's data."""
+def make_pcm_chunk(amplitude):
+    """Return 10 ms of a 440 Hz sine, mono, as an AudioChunk's data in ENCODING_PCM_S16LE."""
     samples = [int(amplitude * 32767 * math.sin(2 * math.pi * 440 * frame / SAMPLERATE))
                for frame in range(FRAMES)]
-    buffer = io.BytesIO()
-    with wave.open(buffer, 'wb') as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(SAMPLERATE)
-        wav.writeframes(struct.pack(f'<{FRAMES}h', *samples))
-    return buffer.getvalue()
+    return struct.pack(f'<{FRAMES}h', *samples)
 
 
 def generate_test_description():
@@ -176,8 +168,8 @@ class TestAudio2SttHttp(unittest.TestCase):
                            f'audio2_stt_node should subscribe to {AUDIO_TOPIC}')
 
         uuid = UUID(uuid=list(os.urandom(16)))
-        silence = array.array('B', make_wav_chunk(0.0))
-        tone = array.array('B', make_wav_chunk(0.3))
+        silence = array.array('B', make_pcm_chunk(0.0))
+        tone = array.array('B', make_pcm_chunk(0.3))
         # 0.3 s silence, 0.8 s tone, 1 s silence, 0.5 s tone, 0.3 s silence
         pattern = [silence] * 30 + [tone] * 80 + [silence] * 100 + [tone] * 50 + [silence] * 30
         for sequence, data in enumerate(pattern, start=1):
@@ -185,6 +177,9 @@ class TestAudio2SttHttp(unittest.TestCase):
             message.header.uuid = uuid
             message.header.sequence = sequence
             message.header.description = 'http test'
+            message.header.encoding = StreamHeader.ENCODING_PCM_S16LE
+            message.header.sample_rate = SAMPLERATE
+            message.header.channels = 1
             message.header.chunk_start_time.sec = 1000
             message.data = data
             publisher.publish(message)

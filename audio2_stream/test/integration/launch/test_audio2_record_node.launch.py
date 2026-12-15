@@ -16,7 +16,6 @@
 
 import array
 import contextlib
-import io
 import math
 import os
 from pathlib import Path
@@ -25,7 +24,6 @@ import sys
 import tempfile
 import time
 import unittest
-import wave
 
 from audio2_stream_msgs.msg import AudioChunk, RecordFile, StreamHeader
 
@@ -65,19 +63,13 @@ COMMAND_TOPIC = 'commanded_chunks'
 FRAMES = 480
 
 
-def make_wav_chunk(samplerate, channels, frames):
-    """Return a 16-bit PCM WAV file of a sine wave as bytes, like one AudioChunk's data."""
+def make_pcm_chunk(samplerate, channels, frames):
+    """Return a sine wave as an AudioChunk's data in ENCODING_PCM_S16LE."""
     frame_samples = []
     for frame in range(frames):
         value = int(8000 * math.sin(2 * math.pi * 440 * frame / samplerate))
         frame_samples.append(struct.pack('<h', value) * channels)
-    buffer = io.BytesIO()
-    with wave.open(buffer, 'wb') as wav:
-        wav.setnchannels(channels)
-        wav.setsampwidth(2)
-        wav.setframerate(samplerate)
-        wav.writeframes(b''.join(frame_samples))
-    return buffer.getvalue()
+    return b''.join(frame_samples)
 
 
 def wav_info(path):
@@ -149,12 +141,15 @@ class TestAudio2RecordNode(unittest.TestCase):
         publisher = self.test_node.create_publisher(AudioChunk, topic, 100)
         self.wait_for_subscriber(publisher, topic)
         uuid = UUID(uuid=list(os.urandom(16)))
-        data = array.array('B', make_wav_chunk(samplerate, channels, FRAMES))
+        data = array.array('B', make_pcm_chunk(samplerate, channels, FRAMES))
         for sequence in range(1, chunks + 1):
             message = AudioChunk()
             message.header.uuid = uuid
             message.header.sequence = sequence
             message.header.description = description
+            message.header.encoding = StreamHeader.ENCODING_PCM_S16LE
+            message.header.sample_rate = samplerate
+            message.header.channels = channels
             message.data = data
             publisher.publish(message)
             time.sleep(0.01)

@@ -35,6 +35,7 @@
 #include "audio2_stream/IAudioDeviceProxy.hpp"
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/TtsEngineRegistry.hpp"
 #include "audio2_stream/EchoCanceller.hpp"
 #include "audio2_stream/EchoReference.hpp"
@@ -517,9 +518,10 @@ private:
 class AUDIO2_STREAM_PUBLIC MessageSink : public AudioTerminal
 {
 public:
+  // encoding: how the audio of the chunks is encoded (StreamHeader.encoding)
   MessageSink(
     std::string topic,
-    int sfFormat,
+    audio2_stream::ChunkEncoding encoding,
     rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr publisher,
     std::string description,
     uint8_t handle = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX,
@@ -527,7 +529,7 @@ public:
   )
   : AudioTerminal(),
     topic_(std::move(topic)),
-    sfFormat_(sfFormat),
+    encoding_(encoding),
     publisher_(std::move(publisher)),
     description_(std::move(description)),
     handle_(handle),
@@ -545,7 +547,7 @@ protected:
   rclcpp::Time now() const;
 
   std::string topic_;
-  int sfFormat_;
+  audio2_stream::ChunkEncoding encoding_;
   rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr publisher_;
   std::string description_;
   uint8_t handle_;

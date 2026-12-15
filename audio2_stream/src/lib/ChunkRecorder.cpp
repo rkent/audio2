@@ -34,8 +34,6 @@ namespace
 
 namespace fs = std::filesystem;
 
-// Frames read from a chunk at a time
-constexpr int DECODE_FRAMES = 1024;
 // Longest {description} in a file name
 constexpr std::size_t MAX_DESCRIPTION = 60;
 
@@ -78,54 +76,6 @@ std::string uuid_prefix(const std::array<uint8_t, 16> & uuid)
 }
 
 }  // namespace
-
-std::optional<std::string> decode_chunk_audio(const std::vector<uint8_t> & data, DecodedAudio & out)
-{
-  VIO_SOUNDFILE_HANDLE vio;
-  if (auto err = ropen_vio_from_vector(data, vio)) {
-    return err;
-  }
-  out.samplerate = vio.fileh.samplerate();
-  out.channels = vio.fileh.channels();
-  out.samples.clear();
-  if (out.channels <= 0 || out.samplerate <= 0) {
-    return "chunk has no audio format";
-  }
-  // The frame count in the header may be unset (the writer was still open), so read to the end
-  std::vector<float> buffer(static_cast<std::size_t>(DECODE_FRAMES) * out.channels);
-  while (true) {
-    const sf_count_t frames = vio.fileh.readf(buffer.data(), DECODE_FRAMES);
-    if (frames <= 0) {
-      break;
-    }
-    out.samples.insert(out.samples.end(), buffer.begin(),
-      buffer.begin() + frames * out.channels);
-  }
-  return std::nullopt;
-}
-
-std::optional<std::string> encode_chunk_audio(
-  const float * samples, std::size_t frames, int channels, int samplerate, int sf_format,
-  std::vector<uint8_t> & out)
-{
-  std::vector<unsigned char> file_buffer;
-  VIO_SOUNDFILE_HANDLE vio;
-  if (auto err = wopen_vio_to_vector(file_buffer, vio, SFG_FLOAT, sf_format, channels,
-      samplerate, static_cast<int>(frames)))
-  {
-    return err;
-  }
-  std::vector<float> copy(samples, samples + frames * channels);
-  const int count = static_cast<int>(copy.size());
-  const int written = sfg_write_convert(vio.fileh, SFG_FLOAT, SFG_FLOAT,
-      reinterpret_cast<char *>(copy.data()), count);
-  if (written != count) {
-    return "cannot encode audio: wrote " + std::to_string(written) + " of " +
-           std::to_string(count) + " samples";
-  }
-  out.assign(file_buffer.data(), file_buffer.data() + vio.vio_data.length);
-  return std::nullopt;
-}
 
 std::optional<int> record_format_for_path(const std::string & path)
 {
@@ -232,7 +182,7 @@ std::optional<std::string> ChunkRecorder::feed(
   }
 
   DecodedAudio audio;
-  if (auto err = decode_chunk_audio(chunk.data, audio)) {
+  if (auto err = decode_chunk_audio(chunk, audio)) {
     return "cannot decode chunk " + std::to_string(chunk.header.sequence) + ": " + *err;
   }
   const std::size_t frames = audio.frames();

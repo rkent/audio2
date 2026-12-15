@@ -102,6 +102,25 @@ See [Actions](doc/Nodes/audio2_play_node.md#actions).
 
 Stop the node with Ctrl-C.
 
+## Audio chunks
+
+Nodes stream audio to each other as `audio2_stream_msgs/msg/AudioChunk` messages: a
+`StreamHeader`, which identifies the stream (`uuid`, `sequence`, `description`) and gives the
+audio's format, and the audio itself in `data`. The format is in the header's `encoding`,
+`sample_rate` and `channels`:
+
+| `encoding` | `data` |
+|---|---|
+| `ENCODING_PCM_S16LE` (0) | Interleaved 16-bit signed integers, little-endian. What the nodes publish by default |
+| `ENCODING_PCM_F32LE` (1) | Interleaved 32-bit floats, little-endian, full scale ±1 |
+| `ENCODING_SNDFILE` (2) | A complete sound file in any format libsndfile reads, such as WAV or FLAC, which gives its own sample rate and channel count |
+
+The raw encodings can be read by any program, without libsndfile. Nodes that publish chunks
+(`audio2_capture_node`, `audio2_node` and `audio2_play_remote_node`) choose the encoding with
+their `chunk_encoding` parameter: `s16le` (the default), `f32le`, `wav` or `flac`. Nodes that
+receive chunks take any encoding, and a stream's chunks need not all have the same one. The last
+chunk of a stream has `sequence` `SEQUENCE_EOS` and no audio.
+
 ## Echo cancellation
 
 If the microphone can hear the speakers, run `audio2_node` in place of the two nodes. It plays

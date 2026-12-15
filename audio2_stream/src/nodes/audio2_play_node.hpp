@@ -582,11 +582,12 @@ public:
       return;
     }
 
-        // We need to do an initial open of the source to get the format
-    VIO_SOUNDFILE_HANDLE vio_handle;
-    if (auto err = ropen_vio_from_vector(msg->data, vio_handle)) {
-      RCLCPP_ERROR(rcl_logger, "Failed to open sound file for reading from buffer: %s",
-        err->c_str());
+        // The device is opened in the format of the stream's first chunk
+    int samplerate = 0;
+    int channels = 0;
+    if (auto err = audio2_stream::chunk_audio_format(*msg, samplerate, channels)) {
+      RCLCPP_ERROR(rcl_logger, "Cannot play audio chunk %u of <%s>: %s", msg->header.sequence,
+        msg->header.description.c_str(), err->c_str());
       return;
     }
 
@@ -595,10 +596,10 @@ public:
         // The stream has no source to negotiate with, so restrict the sink to the format
         // of the incoming audio. Otherwise the device opens at the sink's preferred rate
         // and channel count, and the audio plays at the wrong speed and pitch.
-    device_sink->config_ranges_->samplerate_values = {vio_handle.fileh.samplerate()};
-    device_sink->config_ranges_->channel_values = {vio_handle.fileh.channels()};
+    device_sink->config_ranges_->samplerate_values = {samplerate};
+    device_sink->config_ranges_->channel_values = {channels};
     RCLCPP_INFO(rcl_logger, "New audio stream: %d Hz, %d channels, handle %u",
-      vio_handle.fileh.samplerate(), vio_handle.fileh.channels(), msg->header.handle);
+      samplerate, channels, msg->header.handle);
     StreamOptions options;
     options.description = std::string("Stream for topic callback: ") + msg->header.description;
     options.queue_frames = queue_frames();

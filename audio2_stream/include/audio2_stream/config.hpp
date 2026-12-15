@@ -67,9 +67,6 @@ const int SOURCE_RESCHEDULE_MS = 50;
 // rather than stepping to silence
 const int FADE_OUT_MS = 10;
 
-// Default sound file format for audio streams in ROS2 messages
-const int SF_FORMAT_DEFAULT = (SF_FORMAT_WAV | SF_FORMAT_FLOAT);
-
 // QOS settings for audio chunk message publishers and subscribers
 const int AUDIO_CHUNK_QOS = 100;
 

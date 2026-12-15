@@ -12,18 +12,27 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Round trip of audio through the in-memory sound file encoding used for AudioChunk messages.
-// encode() and decode() follow MessageSink::run and AudioStream::feed_chunk in AudioStream.cpp.
+
+// Encoding and decoding of the audio of AudioChunk messages (chunk_codec.hpp), which every node
+// that publishes or receives chunks uses.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
 
-#include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/config.hpp"
+#include "rclcpp/rclcpp.hpp"
+
+using audio2_stream::ChunkEncoding;
+using audio2_stream::DecodedAudio;
+using audio2_stream_msgs::msg::AudioChunk;
+using audio2_stream_msgs::msg::StreamHeader;
 
 namespace
 {
@@ -31,7 +40,7 @@ namespace
 struct CodecCase
 {
   std::string name;
-  int sf_format;
+  ChunkEncoding encoding;
   int channels;
   int samplerate;
   int frames;
@@ -52,74 +61,11 @@ std::vector<float> make_samples(int channels, int samplerate, int frames)
   return samples;
 }
 
-// As MessageSink: write float samples to an in-memory sound file, and take the bytes written
-// so far as the message data (the writer is still open, as when the message is published).
-std::vector<unsigned char> encode(const CodecCase & tc, std::vector<float> samples)
-{
-  std::vector<unsigned char> file_buffer;
-  VIO_SOUNDFILE_HANDLE vio;
-  auto err = wopen_vio_to_vector(file_buffer, vio, SFG_FLOAT, tc.sf_format, tc.channels,
-    tc.samplerate, tc.frames);
-  EXPECT_FALSE(err.has_value()) << *err;
-  if (err) {
-    return {};
-  }
-  int count = static_cast<int>(samples.size());
-  int written = sfg_write_convert(vio.fileh, SFG_FLOAT, SFG_FLOAT,
-    reinterpret_cast<char *>(samples.data()), count);
-  EXPECT_EQ(written, count);
-  return std::vector<unsigned char>(file_buffer.data(), file_buffer.data() + vio.vio_data.length);
-}
-
-struct Decoded
-{
-  int channels = 0;
-  int samplerate = 0;
-  std::vector<float> samples;
-};
-
-// As AudioStream::feed_chunk: open the message data as a sound file, read it in its own sample
-// type, and convert to float
-Decoded decode(const std::vector<unsigned char> & data, int chunk_frames)
-{
-  Decoded out;
-  VIO_SOUNDFILE_HANDLE vio;
-  auto err = ropen_vio_from_vector(data, vio);
-  EXPECT_FALSE(err.has_value()) << *err;
-  if (err) {
-    return out;
-  }
-  out.channels = vio.fileh.channels();
-  out.samplerate = vio.fileh.samplerate();
-
-  auto r_format = sfg_format_from_sndfile_format(vio.fileh.format());
-  std::vector<uint8_t> r_buffer;
-  std::vector<uint8_t> w_buffer;
-  auto result = create_convert_vectors(r_format, SFG_FLOAT, chunk_frames * out.channels,
-    r_buffer, w_buffer);
-  EXPECT_FALSE(result.has_value()) << *result;
-  if (result) {
-    return out;
-  }
-  while (true) {
-    int samples_read = sfg_read(vio.fileh, r_format, r_buffer.data(), chunk_frames * out.channels);
-    if (samples_read <= 0) {
-      EXPECT_EQ(samples_read, 0) << "read error";
-      break;
-    }
-    int converted = convert_types(r_format, SFG_FLOAT, r_buffer.data(), w_buffer.data(),
-      samples_read);
-    EXPECT_EQ(converted, samples_read);
-    if (converted <= 0) {
-      break;
-    }
-    const float * values = reinterpret_cast<const float *>(w_buffer.data());
-    out.samples.insert(out.samples.end(), values, values + converted);
-  }
-  return out;
-}
-
 class AudioChunkCodec : public ::testing::TestWithParam<CodecCase> {};
+
+constexpr ChunkEncoding S16{StreamHeader::ENCODING_PCM_S16LE, 0};
+constexpr ChunkEncoding F32{StreamHeader::ENCODING_PCM_F32LE, 0};
+ChunkEncoding sndfile(int sf_format) {return {StreamHeader::ENCODING_SNDFILE, sf_format};}
 
 }  // namespace
 
@@ -128,10 +74,25 @@ TEST_P(AudioChunkCodec, RoundTripPreservesSamples)
   const CodecCase & tc = GetParam();
   const auto original = make_samples(tc.channels, tc.samplerate, tc.frames);
 
-  const auto data = encode(tc, original);
-  ASSERT_FALSE(data.empty());
-  const auto decoded = decode(data, tc.frames);
+  AudioChunk chunk;
+  auto err = audio2_stream::encode_chunk_audio(original.data(), tc.frames, tc.channels,
+      tc.samplerate, tc.encoding, chunk);
+  ASSERT_FALSE(err.has_value()) << *err;
+  ASSERT_FALSE(chunk.data.empty());
+  EXPECT_EQ(chunk.header.encoding, tc.encoding.encoding);
+  EXPECT_EQ(chunk.header.sample_rate, static_cast<uint32_t>(tc.samplerate));
+  EXPECT_EQ(chunk.header.channels, tc.channels);
 
+  int samplerate = 0;
+  int channels = 0;
+  err = audio2_stream::chunk_audio_format(chunk, samplerate, channels);
+  ASSERT_FALSE(err.has_value()) << *err;
+  EXPECT_EQ(samplerate, tc.samplerate);
+  EXPECT_EQ(channels, tc.channels);
+
+  DecodedAudio decoded;
+  err = audio2_stream::decode_chunk_audio(chunk, decoded);
+  ASSERT_FALSE(err.has_value()) << *err;
   EXPECT_EQ(decoded.channels, tc.channels);
   EXPECT_EQ(decoded.samplerate, tc.samplerate);
   ASSERT_EQ(decoded.samples.size(), original.size());
@@ -150,13 +111,125 @@ TEST_P(AudioChunkCodec, RoundTripPreservesSamples)
 INSTANTIATE_TEST_SUITE_P(
   Formats, AudioChunkCodec,
   ::testing::Values(
-    // The format the nodes publish (SF_FORMAT_DEFAULT), at the default chunk size
-    CodecCase{"DefaultStereo", SF_FORMAT_DEFAULT, 2, 48000, STREAM_QUEUE_FRAMES, 0.0f},
-    CodecCase{"DefaultMono", SF_FORMAT_DEFAULT, 1, 24000, STREAM_QUEUE_FRAMES, 0.0f},
-    CodecCase{"DefaultLargeChunk", SF_FORMAT_DEFAULT, 2, 44100, 4800, 0.0f},
-    CodecCase{"WavFloat64", SF_FORMAT_WAV | SF_FORMAT_DOUBLE, 2, 48000, STREAM_QUEUE_FRAMES, 0.0f},
-    // Integer PCM: within one quantization step
-    CodecCase{"WavPcm16", SF_FORMAT_WAV | SF_FORMAT_PCM_16, 2, 48000, STREAM_QUEUE_FRAMES,
-      1.0f / 32768},
-    CodecCase{"WavPcm32", SF_FORMAT_WAV | SF_FORMAT_PCM_32, 2, 48000, STREAM_QUEUE_FRAMES, 1e-6f}),
+    // The nodes' default (chunk_encoding s16le), at the default chunk size: within one
+    // quantization step
+    CodecCase{"S16Stereo", S16, 2, 48000, STREAM_QUEUE_FRAMES, 1.0f / 32768},
+    CodecCase{"S16Mono", S16, 1, 16000, STREAM_QUEUE_FRAMES, 1.0f / 32768},
+    CodecCase{"S16LargeChunk", S16, 2, 44100, 4800, 1.0f / 32768},
+    CodecCase{"F32Stereo", F32, 2, 48000, STREAM_QUEUE_FRAMES, 0.0f},
+    CodecCase{"F32Mono", F32, 1, 24000, STREAM_QUEUE_FRAMES, 0.0f},
+    // Sound files (chunk_encoding wav and flac, and others libsndfile writes)
+    CodecCase{"WavFloat", sndfile(SF_FORMAT_WAV | SF_FORMAT_FLOAT), 2, 48000,
+      STREAM_QUEUE_FRAMES, 0.0f},
+    CodecCase{"WavFloat64", sndfile(SF_FORMAT_WAV | SF_FORMAT_DOUBLE), 2, 48000,
+      STREAM_QUEUE_FRAMES, 0.0f},
+    CodecCase{"WavPcm16", sndfile(SF_FORMAT_WAV | SF_FORMAT_PCM_16), 2, 48000,
+      STREAM_QUEUE_FRAMES, 1.0f / 32768},
+    CodecCase{"WavPcm32", sndfile(SF_FORMAT_WAV | SF_FORMAT_PCM_32), 2, 48000,
+      STREAM_QUEUE_FRAMES, 1e-6f},
+    CodecCase{"Flac", sndfile(SF_FORMAT_FLAC | SF_FORMAT_PCM_16), 2, 48000,
+      STREAM_QUEUE_FRAMES, 1.0f / 32768}),
   [](const ::testing::TestParamInfo<CodecCase> & info) {return info.param.name;});
+
+// The raw encodings are little-endian, whatever the computer, so other programs can read them
+TEST(AudioChunkCodecLayout, RawSamplesAreLittleEndian)
+{
+  const std::vector<float> samples = {0.5f, -0.25f};
+  AudioChunk s16;
+  ASSERT_FALSE(audio2_stream::encode_chunk_audio(samples.data(), 2, 1, 16000, S16, s16));
+  // 0.5 and -0.25 of full scale (32768): 0x4000 and 0xE000
+  EXPECT_EQ(s16.data, (std::vector<uint8_t>{0x00, 0x40, 0x00, 0xE0}));
+
+  AudioChunk f32;
+  ASSERT_FALSE(audio2_stream::encode_chunk_audio(samples.data(), 1, 2, 16000, F32, f32));
+  // 0.5f is 0x3F000000 and -0.25f is 0xBE800000
+  EXPECT_EQ(f32.data, (std::vector<uint8_t>{0, 0, 0, 0x3F, 0, 0, 0x80, 0xBE}));
+}
+
+TEST(AudioChunkCodecLayout, FullScaleS16Clamps)
+{
+  const std::vector<float> samples = {1.0f, -1.0f, 2.0f};
+  AudioChunk chunk;
+  ASSERT_FALSE(audio2_stream::encode_chunk_audio(samples.data(), 3, 1, 16000, S16, chunk));
+  EXPECT_EQ(chunk.data, (std::vector<uint8_t>{0xFF, 0x7F, 0x00, 0x80, 0xFF, 0x7F}));
+}
+
+TEST(AudioChunkCodecErrors, RawChunkNeedsItsFormat)
+{
+  AudioChunk chunk;
+  chunk.header.encoding = StreamHeader::ENCODING_PCM_S16LE;
+  chunk.data = {0, 0, 0, 0};
+  DecodedAudio audio;
+  auto err = audio2_stream::decode_chunk_audio(chunk, audio);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_NE(err->find("no sample rate or channel count"), std::string::npos) << *err;
+
+  // Six bytes are not whole frames of two 16-bit channels
+  chunk.header.sample_rate = 16000;
+  chunk.header.channels = 2;
+  chunk.data = {0, 0, 0, 0, 0, 0};
+  err = audio2_stream::decode_chunk_audio(chunk, audio);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_NE(err->find("not whole frames"), std::string::npos) << *err;
+  int samplerate = 0;
+  int channels = 0;
+  EXPECT_TRUE(audio2_stream::chunk_audio_format(chunk, samplerate, channels).has_value());
+}
+
+TEST(AudioChunkCodecErrors, UnknownEncodingRejected)
+{
+  AudioChunk chunk;
+  chunk.header.encoding = 99;
+  chunk.header.sample_rate = 16000;
+  chunk.header.channels = 1;
+  chunk.data = {0, 0};
+  DecodedAudio audio;
+  auto err = audio2_stream::decode_chunk_audio(chunk, audio);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_EQ(*err, "unknown audio encoding 99");
+
+  const std::vector<float> samples = {0.0f};
+  ChunkEncoding unknown{99, 0};
+  EXPECT_TRUE(audio2_stream::encode_chunk_audio(samples.data(), 1, 1, 16000, unknown, chunk));
+}
+
+TEST(AudioChunkCodecErrors, SndfileChunkMustBeASoundFile)
+{
+  AudioChunk chunk;
+  chunk.header.encoding = StreamHeader::ENCODING_SNDFILE;
+  chunk.data = {1, 2, 3, 4};
+  DecodedAudio audio;
+  EXPECT_TRUE(audio2_stream::decode_chunk_audio(chunk, audio).has_value());
+}
+
+TEST(AudioChunkEncodingNames, ParsedToEncodings)
+{
+  EXPECT_EQ(audio2_stream::parse_chunk_encoding("s16le")->encoding,
+    StreamHeader::ENCODING_PCM_S16LE);
+  EXPECT_EQ(audio2_stream::parse_chunk_encoding("f32le")->encoding,
+    StreamHeader::ENCODING_PCM_F32LE);
+  auto wav = audio2_stream::parse_chunk_encoding("wav");
+  EXPECT_EQ(wav->encoding, StreamHeader::ENCODING_SNDFILE);
+  EXPECT_EQ(wav->sf_format, SF_FORMAT_WAV | SF_FORMAT_FLOAT);
+  auto flac = audio2_stream::parse_chunk_encoding("flac");
+  EXPECT_EQ(flac->encoding, StreamHeader::ENCODING_SNDFILE);
+  EXPECT_EQ(flac->sf_format, SF_FORMAT_FLAC | SF_FORMAT_PCM_16);
+  EXPECT_FALSE(audio2_stream::parse_chunk_encoding("mp3").has_value());
+  EXPECT_FALSE(audio2_stream::parse_chunk_encoding("").has_value());
+}
+
+TEST(AudioChunkEncodingNames, ParameterRejectsUnknownName)
+{
+  if (!rclcpp::ok()) {
+    rclcpp::init(0, nullptr);
+  }
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"chunk_encoding", "mp3"}});
+  rclcpp::Node bad("chunk_encoding_bad", options);
+  EXPECT_THROW(audio2_stream::declare_chunk_encoding_parameter(bad), std::invalid_argument);
+
+  rclcpp::Node good("chunk_encoding_default");
+  EXPECT_EQ(audio2_stream::declare_chunk_encoding_parameter(good).encoding,
+    StreamHeader::ENCODING_PCM_S16LE);
+  rclcpp::shutdown();
+}

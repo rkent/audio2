@@ -92,6 +92,7 @@ add_library(
     src/lib/EchoReference.cpp
     src/lib/EchoCanceller.cpp
     src/lib/ChunkRecorder.cpp
+    src/lib/chunk_codec.cpp
     src/lib/SttEngineRegistry.cpp
     src/lib/SttStream.cpp
     src/lib/HttpSttEngine.cpp
@@ -479,6 +480,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_audio_chunk_codec
     ${PROJECT_NAME}
     ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
   )
 
   # Unit tests for run_process. It is internal to the library (not exported), so compile it in.

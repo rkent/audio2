@@ -67,6 +67,9 @@ TEST(DecideHandle, UnknownHandleMixes)
   EXPECT_TRUE(decision.unknown_handle);
 }
 
+// The chunk encoding the nodes publish by default
+const audio2_stream::ChunkEncoding DEFAULT_CHUNKS{};
+
 namespace
 {
 
@@ -299,7 +302,7 @@ TEST(MessageSinkHandle, HandleInHeader)
 
   auto source = std::make_unique<SndFileSource>(file);
   ASSERT_FALSE(source->open().has_value());
-  auto sink = std::make_unique<MessageSink>(topic, SF_FORMAT_DEFAULT, publisher, "test",
+  auto sink = std::make_unique<MessageSink>(topic, DEFAULT_CHUNKS, publisher, "test",
     SH::HANDLE_QUEUE);
   AudioStream stream(std::move(source), std::move(sink), "message sink handle test");
   ASSERT_FALSE(stream.start().has_value());

@@ -61,7 +61,7 @@ The extension chooses the format:
 
 | Extension | Format |
 |---|---|
-| `.wav` | WAV, 32-bit float samples, as the chunks are sent. The header is kept up to date as audio is written, so the file can be read even if the node is killed |
+| `.wav` | WAV, 32-bit float samples. The header is kept up to date as audio is written, so the file can be read even if the node is killed |
 | `.flac` | FLAC, 16-bit |
 | `.ogg` | Ogg Vorbis |
 | `.opus` | Ogg Opus, the smallest for speech. Only at 8, 12, 16, 24 or 48 kHz |

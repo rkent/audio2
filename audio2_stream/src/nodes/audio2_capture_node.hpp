@@ -36,6 +36,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/AudioStream.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/EchoReference.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
@@ -140,6 +141,8 @@ public:
       "raw_audio_topic. Its echo should appear in the raw audio up to echo_tail_ms later.";
     param_desc.read_only = true;
     this->declare_parameter<std::string>("reference_audio_topic", "", param_desc);
+
+    chunk_encoding_ = audio2_stream::declare_chunk_encoding_parameter(*this);
 
     log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
@@ -354,7 +357,7 @@ private:
         // Create the MessageSink for publishing captured audio chunks
     std::unique_ptr<MessageSink> message_sink = std::make_unique<MessageSink>(
             audio_topic,
-            SF_FORMAT_DEFAULT,
+            chunk_encoding_,
             publisher,
             std::string("Audio capture from ") + get_parameter("device_name").as_string(),
             static_cast<uint8_t>(get_parameter("handle").as_int()),
@@ -435,7 +438,7 @@ private:
     auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(topic,
       AUDIO_CHUNK_QOS);
     copy_publishers_.push_back(publisher);
-    auto sink = std::make_unique<MessageSink>(topic, SF_FORMAT_DEFAULT, publisher,
+    auto sink = std::make_unique<MessageSink>(topic, chunk_encoding_, publisher,
         description + get_parameter("device_name").as_string(),
         static_cast<uint8_t>(get_parameter("handle").as_int()), get_clock());
     // No source to negotiate with: the stream has the capture's format
@@ -476,6 +479,8 @@ private:
   rclcpp::TimerBase::SharedPtr timer_;
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
+  // How the audio of the published chunks is encoded
+  audio2_stream::ChunkEncoding chunk_encoding_;
 };
 
 #endif  // NODES__AUDIO2_CAPTURE_NODE_HPP_

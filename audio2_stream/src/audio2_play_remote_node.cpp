@@ -28,6 +28,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/AudioStream.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 #include "audio2_stream_msgs/msg/play_file.hpp"
@@ -47,6 +48,8 @@ public:
     param_desc.additional_constraints = "Must be a positive integer.";
     param_desc.read_only = false;
     this->declare_parameter<int>("stream_queue_frames", STREAM_QUEUE_FRAMES, param_desc);
+
+    chunk_encoding_ = audio2_stream::declare_chunk_encoding_parameter(*this);
 
     log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
@@ -159,7 +162,7 @@ public:
         // Open the playback device
     std::unique_ptr<MessageSink> message_sink = std::make_unique<MessageSink>(
             msg->topic,
-            SF_FORMAT_DEFAULT,
+            chunk_encoding_,
             publisher,
             file_path,
             msg->handle,
@@ -192,6 +195,8 @@ private:
   std::vector<std::string> topics_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
+  // How the audio of the published chunks is encoded
+  audio2_stream::ChunkEncoding chunk_encoding_;
 };
 
 

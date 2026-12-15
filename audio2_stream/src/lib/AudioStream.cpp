@@ -718,14 +718,6 @@ void MessageSink::run(AudioStream * audio_stream)
 
   std::vector<uint8_t> audio_data;    // to hold popped audio data
 
-    // snd_file_write is used to hold the serialized audio chunk including header
-    // TODO(rkent): determine appropriate buffer size
-  std::vector<unsigned char> snd_file_write;
-  auto bytes_per_chunk = audio_stream->queue_frames() * audio_stream->channels() *
-    sample_size_from_sfg_format(SFG_RW_FORMAT);
-  size_t file_size = bytes_per_chunk + MAX_HEADER;
-  snd_file_write.reserve(file_size);
-
     // Messages will be sent at a constant rate based on samplerate and buffer size.
   auto duration = std::chrono::microseconds(static_cast<int64_t>(1'000'000.0 *
       audio_stream->queue_frames() / (audio_stream->samplerate())));
@@ -752,35 +744,19 @@ void MessageSink::run(AudioStream * audio_stream)
       message->header.chunk_start_time = now();
       message->header.uuid = uuid;
 
-            // Create a virtual sound file in memory for topic publish
-      auto data_size = audio_data.size();
-
-      // An encoding failure ends the stream: the end of stream is still published below, so
-      // that subscribers do not wait for more
-      VIO_SOUNDFILE_HANDLE m_vio_sndfileh;
-      if (auto err = wopen_vio_to_vector(snd_file_write, m_vio_sndfileh, SFG_RW_FORMAT, sfFormat_,
-        audio_stream->channels(), audio_stream->samplerate(), audio_stream->queue_frames()))
+      // The queue holds float audio (SFG_RW_FORMAT). An encoding failure ends the stream: the
+      // end of stream is still published below, so that subscribers do not wait for more.
+      static_assert(SFG_RW_FORMAT == SFG_FLOAT);
+      const std::size_t frames = audio_data.size() /
+        (sizeof(float) * static_cast<std::size_t>(audio_stream->channels()));
+      if (auto err = audio2_stream::encode_chunk_audio(
+          reinterpret_cast<const float *>(audio_data.data()), frames, audio_stream->channels(),
+          audio_stream->samplerate(), encoding_, *message))
       {
-        RCLCPP_ERROR(alog::stream(), "Failed to open sound file for writing to buffer: %s",
-          err->c_str());
+        RCLCPP_ERROR(alog::stream(), "Cannot encode audio chunk of <%s>: %s",
+          audio_stream->description().c_str(), err->c_str());
         break;
       }
-
-      auto data_samples = static_cast<int>(data_size) / sample_size_from_sfg_format(SFG_RW_FORMAT);
-      int samples_written = sfg_write_convert(m_vio_sndfileh.fileh, SFG_RW_FORMAT, SFG_RW_FORMAT,
-                reinterpret_cast<char *>(audio_data.data()), data_samples);
-      if (samples_written != data_samples) {
-        RCLCPP_ERROR(alog::stream(),
-          "Error writing audio data to virtual sound file: expected %d samples, wrote %d samples",
-          data_samples, samples_written);
-        break;
-      }
-
-            // Copy the serialized data into message.data
-      message->data.reserve(samples_written * sample_size_from_sfg_format(SFG_RW_FORMAT) +
-        MAX_HEADER);
-      std::copy(snd_file_write.data(), snd_file_write.data() + m_vio_sndfileh.vio_data.length,
-                      std::back_inserter(message->data));
 
             // Publish the message
       publisher_->publish(std::move(message));
@@ -827,32 +803,26 @@ void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message
     return;
   }
 
-  VIO_SOUNDFILE_HANDLE vio_handle;
-
-  if (auto err = ropen_vio_from_vector(message.data, vio_handle)) {
-    RCLCPP_ERROR(alog::stream(), "Failed to open sound file for reading from buffer: %s",
-      err->c_str());
+  audio2_stream::DecodedAudio audio;
+  if (auto err = audio2_stream::decode_chunk_audio(message, audio)) {
+    RCLCPP_ERROR(alog::stream(), "Cannot decode chunk %u of <%s>: %s", message.header.sequence,
+      description().c_str(), err->c_str());
     return;
   }
 
-  auto r_format = sfg_format_from_sndfile_format(vio_handle.fileh.format());
-  auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
-  std::vector<uint8_t> r_buffer;
+  // Queued in pieces of a queue chunk each, in the sink's format
+  const auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
+  const std::size_t piece_samples = static_cast<std::size_t>(queue_frames_) * audio.channels;
   std::vector<uint8_t> w_buffer;
-  auto result = create_convert_vectors(r_format, w_format,
-    queue_frames_ * vio_handle.fileh.channels(), r_buffer, w_buffer);
-  if (result.has_value()) {
-    RCLCPP_ERROR(alog::stream(), "Failed to create convert vectors: %s", result.value().c_str());
-    return;
-  }
-  while (!shutdown_flag_.load()) {
-    int samples_read = sfg_read(vio_handle.fileh, r_format, r_buffer.data(),
-      queue_frames_ * vio_handle.fileh.channels());
-    if (samples_read <= 0) {
-      break;       // End of file or error
-    }
-    int samples_converted = convert_types(r_format, w_format, r_buffer.data(), w_buffer.data(),
-      samples_read);
+  for (std::size_t offset = 0;
+    offset < audio.samples.size() && !shutdown_flag_.load();
+    offset += piece_samples)
+  {
+    const int samples_read = static_cast<int>(
+      std::min(piece_samples, audio.samples.size() - offset));
+    w_buffer.resize(static_cast<std::size_t>(samples_read) * sample_size_from_sfg_format(w_format));
+    int samples_converted = convert_types(SFG_FLOAT, w_format, audio.samples.data() + offset,
+      w_buffer.data(), samples_read);
     if (samples_converted < 0) {
       RCLCPP_ERROR(alog::stream(), "Error converting audio data for streaming: %d",
         samples_converted);
@@ -862,9 +832,6 @@ void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message
         samples_read, samples_converted);
       break;
     }
-
-        // Resize buffer to actual converted sample count to avoid pushing garbage data
-    w_buffer.resize(samples_converted * sample_size_from_sfg_format(w_format));
 
         // Try to push to the queue without blocking.
         // If the queue is full, drop this chunk to avoid blocking the ROS2 executor.

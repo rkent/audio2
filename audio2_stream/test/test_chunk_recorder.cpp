@@ -28,6 +28,10 @@
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/config.hpp"
 
+// Chunks in raw float samples, which decode to exactly the samples encoded
+const audio2_stream::ChunkEncoding F32_CHUNKS{
+  audio2_stream_msgs::msg::StreamHeader::ENCODING_PCM_F32LE, 0};
+
 namespace fs = std::filesystem;
 using audio2_stream::ChunkRecorder;
 using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
@@ -92,7 +96,7 @@ AudioChunk make_chunk(
     samples[i] = signal(first_sample + i);
   }
   auto err = audio2_stream::encode_chunk_audio(samples.data(), FRAMES, channels, samplerate,
-      SF_FORMAT_DEFAULT, chunk.data);
+      F32_CHUNKS, chunk);
   EXPECT_FALSE(err.has_value()) << *err;
   return chunk;
 }
@@ -138,7 +142,7 @@ TEST(ChunkCodec, EncodeDecodeRoundTrip)
 {
   auto chunk = make_chunk(1, 1, 24000, 1);
   audio2_stream::DecodedAudio audio;
-  ASSERT_FALSE(audio2_stream::decode_chunk_audio(chunk.data, audio).has_value());
+  ASSERT_FALSE(audio2_stream::decode_chunk_audio(chunk, audio).has_value());
   EXPECT_EQ(audio.samplerate, 24000);
   EXPECT_EQ(audio.channels, 1);
   ASSERT_EQ(audio.frames(), static_cast<std::size_t>(FRAMES));

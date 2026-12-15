@@ -27,37 +27,12 @@
 #include <vector>
 
 #include <sndfile.hh>
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/visibility_control.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 
 namespace audio2_stream
 {
-
-// Audio decoded from an AudioChunk's data, as interleaved float samples
-struct DecodedAudio
-{
-  int samplerate = 0;
-  int channels = 0;
-  std::vector<float> samples;
-
-  std::size_t frames() const
-  {
-    return channels > 0 ? samples.size() / static_cast<std::size_t>(channels) : 0;
-  }
-};
-
-// Decode the data of an AudioChunk (an in-memory sound file, as MessageSink writes it)
-AUDIO2_STREAM_PUBLIC
-std::optional<std::string> decode_chunk_audio(
-  const std::vector<uint8_t> & data,
-  DecodedAudio & out);
-
-// Encode frames frames of interleaved float audio as AudioChunk data, as MessageSink does,
-// in sf_format (such as SF_FORMAT_DEFAULT)
-AUDIO2_STREAM_PUBLIC
-std::optional<std::string> encode_chunk_audio(
-  const float * samples, std::size_t frames, int channels, int samplerate, int sf_format,
-  std::vector<uint8_t> & out);
 
 // The libsndfile format for a file name's extension: .wav (float samples), .flac (16 bit),
 // .ogg (Vorbis), .opus (Ogg Opus) or .mp3; nullopt for any other

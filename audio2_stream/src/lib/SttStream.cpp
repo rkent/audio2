@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "audio2_stream/ChunkRecorder.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
 
 namespace audio2_stream
@@ -363,7 +363,7 @@ std::optional<std::string> SttStream::feed(
   }
 
   DecodedAudio audio;
-  if (auto err = decode_chunk_audio(chunk.data, audio)) {
+  if (auto err = decode_chunk_audio(chunk, audio)) {
     return "cannot decode chunk " + std::to_string(chunk.header.sequence) + ": " + *err;
   }
   if (audio.samplerate <= 0 || audio.channels <= 0) {

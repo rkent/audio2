@@ -22,6 +22,17 @@ unique_identifier_msgs/UUID uuid
 uint32 SEQUENCE_EOS=0xFFFFFFFF  # End of stream marker.
 uint32 sequence
 
+# Format of the chunk's audio (AudioChunk.data). The raw encodings are interleaved samples, at
+# sample_rate frames per second with channels samples per frame. ENCODING_SNDFILE data is a
+# complete sound file in any format libsndfile reads (such as WAV or FLAC), which gives its own
+# sample rate and channel count; sample_rate and channels then describe it too.
+uint8 ENCODING_PCM_S16LE=0  # 16-bit signed integers, little-endian (default)
+uint8 ENCODING_PCM_F32LE=1  # 32-bit floats, little-endian, full scale +-1
+uint8 ENCODING_SNDFILE=2    # A sound file
+uint8 encoding 0
+uint32 sample_rate
+uint16 channels
+
 # ROS2 timestamp when this chunk started. For a capture, this would be the 
 # time this audio was captured. For playback, this would be when this message was sent.
 builtin_interfaces/Time chunk_start_time

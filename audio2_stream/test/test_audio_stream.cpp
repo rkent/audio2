@@ -29,8 +29,12 @@
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/buffer_file.hpp"
 
+// The chunk encoding the nodes publish by default
+const audio2_stream::ChunkEncoding DEFAULT_CHUNKS{};
+
 // Count the allocations a thread makes while counting is on: the replacement operator new below
 // serves the whole program, but counts only on a thread that has set allocation_counting.
+
 namespace
 {
 thread_local bool allocation_counting = false;
@@ -582,7 +586,7 @@ TEST_F(AudioStreamTest, MessageSinkStreamParametersResolve)
 
   auto source = std::make_unique<SndFileSource>(test_audio_file_);
   ASSERT_FALSE(source->open().has_value());
-  auto sink = std::make_unique<MessageSink>("test_chunks", SF_FORMAT_DEFAULT, publisher, "test");
+  auto sink = std::make_unique<MessageSink>("test_chunks", DEFAULT_CHUNKS, publisher, "test");
   EXPECT_TRUE(sink->are_parms_bound_);
 
   AudioStream stream(std::move(source), std::move(sink), "message sink test");
@@ -612,7 +616,7 @@ TEST_F(AudioStreamTest, MessageSinkStreamReportsSinkDone)
 
   auto source = std::make_unique<SndFileSource>(path);
   ASSERT_FALSE(source->open().has_value());
-  auto sink = std::make_unique<MessageSink>("done_chunks", SF_FORMAT_DEFAULT, publisher, "test");
+  auto sink = std::make_unique<MessageSink>("done_chunks", DEFAULT_CHUNKS, publisher, "test");
   AudioStream stream(std::move(source), std::move(sink), "sink done test");
   ASSERT_FALSE(stream.start().has_value());
 
@@ -657,7 +661,7 @@ TEST_F(AudioStreamTest, MessageSinkStampsWithItsClock)
   auto clock = std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME);
   auto source = std::make_unique<SndFileSource>(path);
   ASSERT_FALSE(source->open().has_value());
-  auto sink = std::make_unique<MessageSink>("clock_chunks", SF_FORMAT_DEFAULT, publisher, "test",
+  auto sink = std::make_unique<MessageSink>("clock_chunks", DEFAULT_CHUNKS, publisher, "test",
       audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX, clock);
   AudioStream stream(std::move(source), std::move(sink), "clock test");
   ASSERT_FALSE(stream.start().has_value());
@@ -681,6 +685,63 @@ TEST_F(AudioStreamTest, MessageSinkStampsWithItsClock)
 }
 
 /**
+ * Test that a MessageSink, as the capture and play-remote nodes use, publishes chunks whose header
+ * gives their format, and whose audio decodes to all of the file's frames, in every encoding its
+ * chunk_encoding parameter offers.
+ */
+TEST_F(AudioStreamTest, MessageSinkPublishesDecodableChunks)
+{
+  using audio2_stream_msgs::msg::AudioChunk;
+  createTestAudioFile(test_audio_file_, 24000, 2);  // 1 s
+  for (const std::string name : {"s16le", "f32le", "wav", "flac"}) {
+    SCOPED_TRACE(name);
+    const auto encoding = audio2_stream::parse_chunk_encoding(name);
+    ASSERT_TRUE(encoding.has_value());
+    auto node = std::make_shared<rclcpp::Node>("message_sink_encoding_test");
+    const std::string topic = "encoded_chunks_" + name;
+    auto publisher = node->create_publisher<AudioChunk>(topic, 200);
+    std::size_t frames = 0;
+    std::vector<std::string> errors;
+    bool eos = false;
+    auto subscription = node->create_subscription<AudioChunk>(topic, 200,
+        [&](const AudioChunk & chunk) {
+          if (chunk.header.sequence == chunk.header.SEQUENCE_EOS) {
+            eos = true;
+            return;
+          }
+          EXPECT_EQ(chunk.header.encoding, encoding->encoding);
+          EXPECT_EQ(chunk.header.sample_rate, 24000u);
+          EXPECT_EQ(chunk.header.channels, 2u);
+          audio2_stream::DecodedAudio audio;
+          if (auto err = audio2_stream::decode_chunk_audio(chunk, audio)) {
+            errors.push_back(*err);
+            return;
+          }
+          EXPECT_EQ(audio.samplerate, 24000);
+          EXPECT_EQ(audio.channels, 2);
+          frames += audio.frames();
+        });
+
+    auto source = std::make_unique<SndFileSource>(test_audio_file_);
+    ASSERT_FALSE(source->open().has_value());
+    auto sink = std::make_unique<MessageSink>(topic, *encoding, publisher, "test");
+    AudioStream stream(std::move(source), std::move(sink), "encoding test", 480);
+    ASSERT_FALSE(stream.start().has_value());
+
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(node);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!eos && std::chrono::steady_clock::now() < deadline) {
+      executor.spin_some(std::chrono::milliseconds(10));
+    }
+    stream.shutdown();
+    ASSERT_TRUE(eos);
+    EXPECT_TRUE(errors.empty()) << errors.front();
+    EXPECT_EQ(frames, 24000u);
+  }
+}
+
+/**
  * Test that destroying a stream that is still running stops it and waits for its threads,
  * rather than waiting forever for a source that never ends (a looping file).
  */
@@ -693,7 +754,7 @@ TEST_F(AudioStreamTest, DestroyingRunningStreamStopsIt)
   auto source = std::make_unique<SndFileSource>(test_audio_file_);
   source->loop_ = true;
   auto stream = std::make_unique<AudioStream>(std::move(source),
-      std::make_unique<MessageSink>("destroy_chunks", SF_FORMAT_DEFAULT, publisher, "test"),
+      std::make_unique<MessageSink>("destroy_chunks", DEFAULT_CHUNKS, publisher, "test"),
       "destroy test");
   ASSERT_FALSE(stream->start().has_value());
   std::this_thread::sleep_for(std::chrono::milliseconds(100));

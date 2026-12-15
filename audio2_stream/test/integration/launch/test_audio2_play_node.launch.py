@@ -70,8 +70,25 @@ LOCALHOST_ENV = ({'ROS_LOCALHOST_ONLY': '1'} if os.environ.get('ROS_DISTRO') == 
 os.environ.update(LOCALHOST_ENV)
 
 
+def sine_frames(samplerate, frames):
+    """Return a 440 Hz sine at a quarter of full scale, one value per frame."""
+    return [0.25 * math.sin(2 * math.pi * 440 * frame / samplerate) for frame in range(frames)]
+
+
+def make_pcm_s16_chunk(samplerate, channels, frames):
+    """Return a sine wave as an AudioChunk's data in ENCODING_PCM_S16LE."""
+    return b''.join(struct.pack('<h', int(value * 32767)) * channels
+                    for value in sine_frames(samplerate, frames))
+
+
+def make_pcm_f32_chunk(samplerate, channels, frames):
+    """Return a sine wave as an AudioChunk's data in ENCODING_PCM_F32LE."""
+    return b''.join(struct.pack('<f', value) * channels
+                    for value in sine_frames(samplerate, frames))
+
+
 def make_wav_chunk(samplerate, channels, frames):
-    """Return a 16-bit PCM WAV file of a sine wave as bytes, like one AudioChunk's data."""
+    """Return a 16-bit PCM WAV file of a sine wave, as an AudioChunk's data in ENCODING_SNDFILE."""
     frame_samples = []
     for frame in range(frames):
         value = int(8000 * math.sin(2 * math.pi * 440 * frame / samplerate))
@@ -225,14 +242,29 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         self.assertGreater(publisher.get_subscription_count(), 0,
                            'audio2_play_node should subscribe to audio_stream_chunks')
 
-        # Neither format is the device's preferred 24000 Hz mono
-        for samplerate, channels in ((48000, 2), (16000, 1)):
+        # One stream in each encoding. No format is the device's preferred 24000 Hz mono.
+        cases = (
+            ('s16', StreamHeader.ENCODING_PCM_S16LE, 48000, 2),
+            ('f32', StreamHeader.ENCODING_PCM_F32LE, 16000, 1),
+            ('wav', StreamHeader.ENCODING_SNDFILE, 22050, 1),
+        )
+        for name, encoding, samplerate, channels in cases:
+            if encoding == StreamHeader.ENCODING_PCM_S16LE:
+                data = make_pcm_s16_chunk(samplerate, channels, 480)
+            elif encoding == StreamHeader.ENCODING_PCM_F32LE:
+                data = make_pcm_f32_chunk(samplerate, channels, 480)
+            else:
+                data = make_wav_chunk(samplerate, channels, 480)
             uuid = UUID(uuid=list(os.urandom(16)))
             for sequence in range(5):
                 message = AudioChunk()
                 message.header.uuid = uuid
                 message.header.sequence = sequence
-                message.data = array.array('B', make_wav_chunk(samplerate, channels, 480))
+                message.header.description = f'chunk test {name}'
+                message.header.encoding = encoding
+                message.header.sample_rate = samplerate
+                message.header.channels = channels
+                message.data = array.array('B', data)
                 publisher.publish(message)
                 time.sleep(0.01)
             end_of_stream = AudioChunk()
@@ -241,9 +273,27 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
             publisher.publish(end_of_stream)
 
             proc_output.assertWaitFor(
-                re.compile(f'Opening audio device null for playback of <.*>: '
+                re.compile(f'Opening audio device null for playback of '
+                           f'<Stream for topic callback: chunk test {name}>: '
                            f'channels={channels}, samplerate={samplerate},'),
                 process=node_under_test, timeout=10)
+
+    def test_chunk_without_format_reported(self, proc_output, node_under_test):
+        """Test that a raw chunk whose header gives no format is reported, not played."""
+        publisher = self.test_node.create_publisher(AudioChunk, 'audio_stream_chunks', 10)
+        deadline = time.time() + 10.0
+        while publisher.get_subscription_count() == 0 and time.time() < deadline:
+            time.sleep(0.1)
+        message = AudioChunk()
+        message.header.uuid = UUID(uuid=list(os.urandom(16)))
+        message.header.sequence = 1
+        message.header.description = 'formatless chunk'
+        message.data = array.array('B', make_pcm_s16_chunk(48000, 1, 480))
+        publisher.publish(message)
+        proc_output.assertWaitFor(
+            "Cannot play audio chunk 1 of <formatless chunk>: the chunk's header gives no "
+            'sample rate or channel count',
+            process=node_under_test, timeout=10)
 
     def publish_tts(self, name, text, voice=''):
         """Publish a TtsRequest once audio2_play_node subscribes to tts_request."""

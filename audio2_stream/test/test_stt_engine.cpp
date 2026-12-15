@@ -46,6 +46,10 @@ using audio2_stream::SttTranscript;
 using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
 using namespace std::chrono_literals;
 
+// Chunks in raw float samples, which decode to exactly the samples encoded
+const audio2_stream::ChunkEncoding F32_CHUNKS{
+  audio2_stream_msgs::msg::StreamHeader::ENCODING_PCM_F32LE, 0};
+
 namespace
 {
 
@@ -218,7 +222,7 @@ protected:
     chunk.header.chunk_start_time.sec = 100;
     chunk.header.chunk_start_time.nanosec = 0;
     auto err = audio2_stream::encode_chunk_audio(samples.data(), frames, channels, samplerate,
-        SF_FORMAT_DEFAULT, chunk.data);
+        F32_CHUNKS, chunk);
     EXPECT_FALSE(err.has_value()) << *err;
     return chunk;
   }
