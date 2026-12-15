@@ -605,6 +605,10 @@ std::optional<ModelPaths> find_model(
   const fs::path cached = search.cache_dir.empty() ? fs::path() :
     fs::path(search.cache_dir) / model.name;
 
+  // A file's place in a model directory; its name may hold '/', which Windows paths spell '\'
+  const auto in = [](const fs::path & dir, const std::string & name) {
+      return (dir / name).make_preferred();
+    };
   std::vector<const ModelFile *> missing;
   for (const auto & file : model.files) {
     if (fs::path(file.name).is_absolute()) {
@@ -614,10 +618,10 @@ std::optional<ModelPaths> find_model(
         return std::nullopt;
       }
       paths[file.role] = file.name;
-    } else if (usable(installed / model.name / file.name, file)) {
-      paths[file.role] = (installed / model.name / file.name).string();
-    } else if (!cached.empty() && usable(cached / file.name, file)) {
-      paths[file.role] = (cached / file.name).string();
+    } else if (usable(in(installed / model.name, file.name), file)) {
+      paths[file.role] = in(installed / model.name, file.name).string();
+    } else if (!cached.empty() && usable(in(cached, file.name), file)) {
+      paths[file.role] = in(cached, file.name).string();
     } else {
       missing.push_back(&file);
     }
@@ -641,7 +645,7 @@ std::optional<ModelPaths> find_model(
     megabytes(bytes).c_str(), cached.string().c_str());
   for (const auto * file : missing) {
     auto path = download_file(file->url.empty() ? model.url + "/" + file->name : file->url, *file,
-        (cached / file->name).string(), search.abort, error);
+        in(cached, file->name).string(), search.abort, error);
     if (!path) {
       error = "model " + model.name + ": " + error;
       return std::nullopt;
