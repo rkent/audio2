@@ -130,7 +130,17 @@ INSTANTIATE_TEST_SUITE_P(
     CodecCase{"WavPcm32", sndfile(SF_FORMAT_WAV | SF_FORMAT_PCM_32), 2, 48000,
       STREAM_QUEUE_FRAMES, 1e-6f},
     CodecCase{"Flac", sndfile(SF_FORMAT_FLAC | SF_FORMAT_PCM_16), 2, 48000,
-      STREAM_QUEUE_FRAMES, 1.0f / 32768}),
+      STREAM_QUEUE_FRAMES, 1.0f / 32768},
+    // Many channels: the float WAV header grows by 8 bytes a channel
+    CodecCase{"WavFloat8Channels", sndfile(SF_FORMAT_WAV | SF_FORMAT_FLOAT), 8, 16000,
+      STREAM_QUEUE_FRAMES, 0.0f},
+    CodecCase{"WavFloat16Channels", sndfile(SF_FORMAT_WAV | SF_FORMAT_FLOAT), 16, 16000,
+      STREAM_QUEUE_FRAMES, 0.0f},
+    CodecCase{"WavFloat64Channels", sndfile(SF_FORMAT_WAV | SF_FORMAT_FLOAT), 64, 16000, 1,
+      0.0f},
+    CodecCase{"Flac8Channels", sndfile(SF_FORMAT_FLAC | SF_FORMAT_PCM_16), 8, 16000,
+      STREAM_QUEUE_FRAMES, 1.0f / 32768},
+    CodecCase{"S16With16Channels", S16, 16, 16000, STREAM_QUEUE_FRAMES, 1.0f / 32768}),
   [](const ::testing::TestParamInfo<CodecCase> & info) {return info.param.name;});
 
 // The raw encodings are little-endian, whatever the computer, so other programs can read them
@@ -202,6 +212,17 @@ TEST(AudioChunkCodecErrors, SndfileChunkMustBeASoundFile)
   chunk.data = {1, 2, 3, 4};
   DecodedAudio audio;
   EXPECT_TRUE(audio2_stream::decode_chunk_audio(chunk, audio).has_value());
+}
+
+// FLAC holds at most 8 channels: encoding more is an error, not a damaged chunk
+TEST(AudioChunkCodecErrors, FlacOverEightChannelsRejected)
+{
+  const int channels = 16;
+  const auto samples = make_samples(channels, 16000, STREAM_QUEUE_FRAMES);
+  AudioChunk chunk;
+  auto err = audio2_stream::encode_chunk_audio(samples.data(), STREAM_QUEUE_FRAMES, channels,
+      16000, sndfile(SF_FORMAT_FLAC | SF_FORMAT_PCM_16), chunk);
+  EXPECT_TRUE(err.has_value());
 }
 
 TEST(AudioChunkEncodingNames, ParsedToEncodings)

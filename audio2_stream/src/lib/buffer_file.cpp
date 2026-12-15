@@ -164,7 +164,8 @@ std::optional<std::string> wopen_vio_to_vector(
   int sample_size = std::max(sample_size_from_sfg_format(sfg_format),
       sample_size_from_sfg_format(sfg_format_from_sndfile_format(sf_format)));
   auto bytes_per_chunk = frames * channels * sample_size;
-  size_t file_size = bytes_per_chunk + MAX_HEADER;
+  // Headers grow with the channel count: a float WAV file's PEAK chunk has 8 bytes per channel
+  size_t file_size = bytes_per_chunk + MAX_HEADER + HEADER_BYTES_PER_CHANNEL * channels;
   // libsndfile writes through vio_data.data, so the bytes must be elements of the vector, not
   // just reserved capacity. The encoded length is tracked in vio_data.length.
   vector.assign(file_size, 0);

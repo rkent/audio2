@@ -35,8 +35,10 @@ const SfgRwFormat SFG_RW_FORMAT = SFG_FLOAT;
 
 // Preferred rate if multiple compatible rates are found between source and sink
 const int PREFERRED_RATE = 24000;
-// Extra buffer size (on bytes) to allocate for sound file wrapper headers
+// Extra buffer size (in bytes) to allocate for sound file wrapper headers, plus
+// HEADER_BYTES_PER_CHANNEL for each channel. libsndfile's float WAV header is 72 + 8 * channels.
 const int MAX_HEADER = 128;
+const int HEADER_BYTES_PER_CHANNEL = 8;
 
 // Number of frames per audio queue chunk
 const int STREAM_QUEUE_FRAMES = 480;
