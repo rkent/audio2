@@ -11,14 +11,16 @@ set "GENERATOR=%~3"
 set "BUILD_TYPE=%~4"
 if "%BUILD_TYPE%"=="" set "BUILD_TYPE=Release"
 call "%~dp0windows-env.bat" "%~1" "%~2" || exit /b 1
+rem audio2_audio_common needs audio_common_msgs, which the environment does not have
+set "SKIP=--packages-skip audio2_audio_common"
 
 rem A single-configuration generator such as Ninja builds BUILD_TYPE; colcon builds Release with
 rem Visual Studio
 if "%GENERATOR%"=="" (
-  colcon build || exit /b 1
+  colcon build %SKIP% || exit /b 1
 ) else (
-  colcon build --cmake-args -G "%GENERATOR%" "-DCMAKE_BUILD_TYPE=%BUILD_TYPE%" || exit /b 1
+  colcon build %SKIP% --cmake-args -G "%GENERATOR%" "-DCMAKE_BUILD_TYPE=%BUILD_TYPE%" || exit /b 1
 )
-colcon test || exit /b 1
+colcon test %SKIP% || exit /b 1
 rem Lists the failures, and exits non-zero if there are any
 colcon test-result --verbose || exit /b 1

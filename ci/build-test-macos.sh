@@ -16,7 +16,9 @@ fi
 # ament_cmake_gtest compiles gtest_vendor's sources, but conda's clang searches the environment's
 # include/ first, where the conda-forge gtest that RoboStack is built against has its headers, and
 # the build fails. These preset ament's gtest search to use conda's gtest, through the shim.
-colcon build --cmake-args -G Ninja \
+# audio2_audio_common needs audio_common_msgs, which the pixi environments do not have
+SKIP=(--packages-skip audio2_audio_common)
+colcon build "${SKIP[@]}" --cmake-args -G Ninja \
   -DGTEST_FROM_SOURCE_FOUND=TRUE \
   "-DGTEST_FROM_SOURCE_BASE_DIR=$CI_DIR/gtest_conda" \
   "-DGTEST_FROM_SOURCE_INCLUDE_DIRS=$CONDA_PREFIX/include" \
@@ -24,6 +26,6 @@ colcon build --cmake-args -G Ninja \
   -DGTEST_FROM_SOURCE_MAIN_LIBRARIES=gtest_main
 # One package at a time: hosted macOS runners are small shared VMs, and tests that check real-time
 # pacing miss their bounds there when other packages' tests run alongside
-colcon test --executor sequential
+colcon test "${SKIP[@]}" --executor sequential
 # Lists the failures, and exits non-zero if there are any
 colcon test-result --verbose
