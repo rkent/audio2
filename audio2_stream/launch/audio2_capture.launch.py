@@ -31,7 +31,7 @@ def generate_launch_description():
                         'device name, on Windows part of a device name or its endpoint ID'),
         DeclareLaunchArgument(
             'channels',
-            default_value='2',
+            default_value='1',
             description='Number of channels to capture'),
         DeclareLaunchArgument(
             'samplerate',

@@ -49,7 +49,7 @@ const int DEVICE_BUFFER_PERIODS = 4;
 const long unsigned int DEVICE_BUFFER_SIZE = DEVICE_PERIOD_SIZE * DEVICE_BUFFER_PERIODS;
 #define DEFAULT_DEVICE_NAME "default"
 const SampleFormat DEFAULT_SAMPLE_FORMAT = SampleFormat::Float;
-const int DEFAULT_CHANNELS = 2;
+const int DEFAULT_CHANNELS = 1;
 const int DEFAULT_SAMPLERATE = 48000;
 
 // Size of audio queue for buffering between source and sink

@@ -25,7 +25,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `device_name` | string | `"default"` | Audio device for capture. Linux: ALSA device name. Windows: `"default"` for the default endpoint, or part of a device's friendly name, or its endpoint ID |
-| `channels` | integer | `2` | Number of audio channels for capture |
+| `channels` | integer | `1` | Number of audio channels for capture |
 | `samplerate` | integer | `48000` | Sample rate for audio capture (Hz) |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
 | `device_period_ms` | double | `0.0` | Period of the capture device in milliseconds, converted to frames at the stream's sample rate. `0` uses 1024 frames at any rate. The device may round it, and a sound server (PipeWire, PulseAudio) behind the `default` device may ignore it |
