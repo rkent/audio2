@@ -25,6 +25,8 @@ import unittest
 
 from audio2_stream_msgs.msg import PlayFile
 
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
+
 import domain_coordinator
 
 import launch
@@ -97,10 +99,13 @@ def generate_test_description():
             # Not capturing, so that no audio device is needed
             component('audio2_stream::CaptureNode', 'audio2_capture_node',
                       {'auto_start': False}),
-            component('audio2_stream::PlayRemoteNode', 'audio2_play_remote_node', {}),
+            # The stream between these two is best effort, their chunk_qos_reliability
+            component('audio2_stream::PlayRemoteNode', 'audio2_play_remote_node',
+                      {'chunk_qos_reliability': 'best_effort'}),
             component('audio2_stream::RecordNode', 'audio2_record_node', {
                 'audio_topics': [STREAM_TOPIC],
                 'file_pattern': str(RECORD_PATH),
+                'chunk_qos_reliability': 'best_effort',
             }),
             component('audio2_stream::SttNode', 'audio2_stt_node',
                       {'stt_default_provider': 'level'}),
@@ -159,6 +164,37 @@ class TestAudio2Components(unittest.TestCase):
         publisher.publish(PlayFile(path=SHORT_FILE, topic=STREAM_TOPIC))
         proc_output.assertWaitFor(f'Closed {RECORD_PATH}', process=container, timeout=20)
         self.assertEqual(wav_info(RECORD_PATH), (48000, 2, 24000))
+
+    def test_diagnostics(self):
+        """Each component publishes its status on /diagnostics."""
+        statuses = {}
+
+        def receive(array):
+            for status in array.status:
+                statuses[status.name] = status
+
+        self.test_node.create_subscription(DiagnosticArray, '/diagnostics', receive, 10)
+        expected = ['audio2_play_node: playback', 'audio2_capture_node: capture',
+                    'audio2_play_remote_node: remote playback', 'audio2_record_node: recording',
+                    'audio2_stt_node: speech to text']
+        deadline = time.monotonic() + 20.0
+        # The level engine is ready soon after the node starts
+        while time.monotonic() < deadline and not (
+                all(name in statuses for name in expected) and
+                statuses['audio2_stt_node: speech to text'].message == 'Engine ready'):
+            rclpy.spin_once(self.test_node, timeout_sec=0.1)
+        self.assertEqual([name for name in expected if name not in statuses], [])
+
+        def values(name):
+            return {entry.key: entry.value for entry in statuses[name].values}
+
+        capture = statuses['audio2_capture_node: capture']
+        self.assertEqual((capture.level, capture.message), (DiagnosticStatus.OK, 'Not capturing'))
+        stt = statuses['audio2_stt_node: speech to text']
+        self.assertEqual((stt.level, stt.message), (DiagnosticStatus.OK, 'Engine ready'))
+        self.assertEqual(values(stt.name)['provider'], 'level')
+        self.assertEqual(values('audio2_record_node: recording')['topics'], STREAM_TOPIC)
+        self.assertIn('streams_playing', values('audio2_play_node: playback'))
 
 
 @launch_testing.post_shutdown_test()

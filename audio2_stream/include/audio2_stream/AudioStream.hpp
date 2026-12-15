@@ -182,6 +182,13 @@ public:
   std::optional<std::string> error() const;
   // For the stream's terminals: log an error and record it, if it is the first, for error()
   void report_error(const std::string & error);
+  // Frames dropped because the queue was full, for diagnostics. Safe from any thread.
+  uint64_t dropped_frames() const {return dropped_frames_.load(std::memory_order_relaxed);}
+  // Count frames dropped because the queue was full
+  void count_dropped(uint64_t frames)
+  {
+    dropped_frames_.fetch_add(frames, std::memory_order_relaxed);
+  }
 
   // When set, the device sink plays silence in place of this stream's audio
   bool muted() const {return muted_.load();}
@@ -284,6 +291,7 @@ private:
   bool chunk_queued_ = false;
   std::unique_ptr<AudioTerminal> sink_;
   std::unique_ptr<AudioTerminal> source_;
+  std::atomic<uint64_t> dropped_frames_{0};
   int queue_frames_;
   int samplerate_;
   int channels_;

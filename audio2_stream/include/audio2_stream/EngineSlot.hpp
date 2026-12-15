@@ -179,6 +179,27 @@ public:
   // The engine. Use only after ensure_ready() has succeeded.
   Engine & engine() {return *engine_;}
 
+  // For diagnostics, from any thread: "not loaded", "loading", "ready", "failed" (to be retried)
+  // or "unavailable", and the error of a failed or unavailable engine
+  std::string state_name() const
+  {
+    switch (state_.load(std::memory_order_acquire)) {
+      case EMPTY: return "not loaded";
+      case INITIALIZING: return "loading";
+      case READY: return "ready";
+      case FAILED: return "failed";
+      default: return "unavailable";
+    }
+  }
+  std::optional<std::string> last_error() const
+  {
+    const uint8_t state = state_.load(std::memory_order_acquire);
+    if (state == FAILED || state == UNAVAILABLE) {
+      return error();
+    }
+    return std::nullopt;
+  }
+
   // Use of the engine by one stream. Unless the engine is thread-safe, waits until no other
   // stream is using it, or until stop is set; converts to false in that case.
   class Use

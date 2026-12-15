@@ -22,10 +22,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "audio2_stream/chunk_codec.hpp"
+#include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/config.hpp"
 #include "rclcpp/rclcpp.hpp"
 
@@ -231,5 +233,35 @@ TEST(AudioChunkEncodingNames, ParameterRejectsUnknownName)
   rclcpp::Node good("chunk_encoding_default");
   EXPECT_EQ(audio2_stream::declare_chunk_encoding_parameter(good).encoding,
     StreamHeader::ENCODING_PCM_S16LE);
+  rclcpp::shutdown();
+}
+
+// The chunk_qos_* parameters give the QoS of the chunk topics, and refuse values they do not take
+TEST(ChunkQos, MakeAndParameters)
+{
+  std::string error;
+  auto qos = audio2_stream::make_chunk_qos("best_effort", 5, error);
+  ASSERT_TRUE(qos.has_value()) << error;
+  EXPECT_EQ(qos->reliability(), rclcpp::ReliabilityPolicy::BestEffort);
+  EXPECT_EQ(qos->depth(), 5u);
+  qos = audio2_stream::make_chunk_qos("reliable", 1, error);
+  ASSERT_TRUE(qos.has_value()) << error;
+  EXPECT_EQ(qos->reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_FALSE(audio2_stream::make_chunk_qos("lossy", 5, error).has_value());
+  EXPECT_NE(error.find("best_effort"), std::string::npos) << error;
+  EXPECT_FALSE(audio2_stream::make_chunk_qos("reliable", 0, error).has_value());
+  EXPECT_NE(error.find("at least 1"), std::string::npos) << error;
+
+  if (!rclcpp::ok()) {
+    rclcpp::init(0, nullptr);
+  }
+  rclcpp::Node defaults("chunk_qos_default");
+  qos = audio2_stream::declare_chunk_qos_parameters(defaults);
+  EXPECT_EQ(qos->reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_EQ(qos->depth(), static_cast<std::size_t>(AUDIO_CHUNK_QOS));
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"chunk_qos_depth", 0}});
+  rclcpp::Node bad("chunk_qos_bad", options);
+  EXPECT_THROW(audio2_stream::declare_chunk_qos_parameters(bad), std::invalid_argument);
   rclcpp::shutdown();
 }

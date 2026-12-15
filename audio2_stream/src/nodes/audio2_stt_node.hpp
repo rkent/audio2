@@ -23,6 +23,8 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <utility>
+#include <vector>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -30,9 +32,11 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/SttEngineRegistry.hpp"
+#include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/SttStream.hpp"
 #include "audio2_stream/config.hpp"
 #include "audio2_stream/logging.hpp"
+#include "nodes/node_diagnostics.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "audio2_stream_msgs/msg/stt_result.hpp"
 
@@ -107,10 +111,15 @@ public:
     }
 
     result_publisher_ = this->create_publisher<SttResult>("stt_result", 10);
-    audio_subscriber_ = this->create_subscription<AudioChunk>(audio_topic, AUDIO_CHUNK_QOS,
+    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
+    audio_subscriber_ = this->create_subscription<AudioChunk>(audio_topic, chunk_qos_,
         [this](const AudioChunk::SharedPtr msg) {audio_callback(*msg);});
     timer_ = this->create_wall_timer(std::chrono::milliseconds(200),
         [this]() {idle_callback();});
+    diagnostics_ = std::make_unique<audio2_stream::NodeDiagnostics>(*this,
+        [this](std::vector<audio2_stream::NodeDiagnostics::Status> & statuses) {
+          fill_diagnostics(statuses);
+        });
     shutdown_callback_ = get_node_base_interface()->get_context()->add_pre_shutdown_callback(
       [this]() {finish_all();});
 
@@ -190,6 +199,34 @@ private:
       };
     return std::make_unique<audio2_stream::SttStream>(slot_, params, on_result,
         audio2_stream::SttStream::Options{});
+  }
+
+  // The engine's status, for /diagnostics
+  void fill_diagnostics(std::vector<audio2_stream::NodeDiagnostics::Status> & statuses)
+  {
+    using audio2_stream::NodeDiagnostics;
+    using Status = NodeDiagnostics::Status;
+    if (!slot_) {
+      statuses.push_back(NodeDiagnostics::make("speech to text", Status::ERROR,
+        "No speech-to-text engine is installed"));
+      return;
+    }
+    const std::string state = slot_->state_name();
+    const auto error = slot_->last_error();
+    Status status = error ?
+      NodeDiagnostics::make("speech to text", Status::ERROR, "Engine " + state + ": " + *error) :
+      NodeDiagnostics::make("speech to text", Status::OK, "Engine " + state);
+    status.hardware_id = slot_->name();
+    NodeDiagnostics::add(status, "provider", slot_->name());
+    NodeDiagnostics::add(status, "engine", state);
+    NodeDiagnostics::add(status, "topic", audio_subscriber_->get_topic_name());
+    std::size_t streams = 0;
+    {
+      std::lock_guard<std::mutex> lock(streams_mutex_);
+      streams = streams_.size();
+    }
+    NodeDiagnostics::add(status, "streams", std::to_string(streams));
+    statuses.push_back(std::move(status));
   }
 
   // Called from a stream's thread
@@ -284,7 +321,10 @@ private:
   std::mutex streams_mutex_;
   std::map<UuidKey, Stream> streams_;
   rclcpp::Subscription<AudioChunk>::SharedPtr audio_subscriber_;
+  // QoS of the audio chunk topics (chunk_qos_* parameters)
+  rclcpp::QoS chunk_qos_{1};
   rclcpp::TimerBase::SharedPtr timer_;
+  std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
 };

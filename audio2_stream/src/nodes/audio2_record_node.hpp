@@ -25,8 +25,10 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/ChunkRecorder.hpp"
+#include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/config.hpp"
 #include "audio2_stream/logging.hpp"
+#include "nodes/node_diagnostics.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "audio2_stream_msgs/msg/record_file.hpp"
 
@@ -40,6 +42,7 @@ public:
   explicit Audio2RecordNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
   : Node("audio2_record_node", options)
   {
+    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
     auto param_desc = rcl_interfaces::msg::ParameterDescriptor();
     param_desc.description = "Topics of AudioChunk messages to record";
     param_desc.additional_constraints =
@@ -83,6 +86,10 @@ public:
 
     timer_ = this->create_wall_timer(std::chrono::milliseconds(200),
         [this]() {close_idle_callback();});
+    diagnostics_ = std::make_unique<audio2_stream::NodeDiagnostics>(*this,
+        [this](std::vector<audio2_stream::NodeDiagnostics::Status> & statuses) {
+          fill_diagnostics(statuses);
+        });
 
     if (get_parameter("auto_record").as_bool()) {
       const auto topics = get_parameter("audio_topics").as_string_array();
@@ -136,7 +143,7 @@ public:
     Recording recording;
     recording.recorder = std::move(recorder);
     auto * recorder_raw = recording.recorder.get();
-    recording.subscription = this->create_subscription<AudioChunk>(topic, AUDIO_CHUNK_QOS,
+    recording.subscription = this->create_subscription<AudioChunk>(topic, chunk_qos_,
         [recorder_raw, topic](const AudioChunk::SharedPtr msg) {
           RCLCPP_DEBUG(audio2_stream::logging::frames(), "Recording chunk %u of %zu bytes",
           msg->stream.sequence, msg->data.size());
@@ -211,6 +218,24 @@ public:
   }
 
 private:
+  // The recordings, for /diagnostics
+  void fill_diagnostics(std::vector<audio2_stream::NodeDiagnostics::Status> & statuses)
+  {
+    using audio2_stream::NodeDiagnostics;
+    using Status = NodeDiagnostics::Status;
+    Status status = NodeDiagnostics::make("recording", Status::OK,
+        recordings_.empty() ? "Not recording" : "Recording");
+    std::string topics;
+    std::size_t files = 0;
+    for (const auto & [topic, recording] : recordings_) {
+      topics += (topics.empty() ? "" : ", ") + topic;
+      files += recording.recorder->open_files();
+    }
+    NodeDiagnostics::add(status, "topics", topics);
+    NodeDiagnostics::add(status, "open_files", std::to_string(files));
+    statuses.push_back(std::move(status));
+  }
+
   struct Recording
   {
     std::unique_ptr<audio2_stream::ChunkRecorder> recorder;
@@ -220,8 +245,11 @@ private:
 
   // Recordings by topic
   std::map<std::string, Recording> recordings_;
+  // QoS of the audio chunk topics (chunk_qos_* parameters)
+  rclcpp::QoS chunk_qos_{1};
   rclcpp::Subscription<RecordFile>::SharedPtr record_file_subscriber_;
   rclcpp::TimerBase::SharedPtr timer_;
+  std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
 };
 

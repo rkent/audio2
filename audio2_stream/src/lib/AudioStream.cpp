@@ -519,6 +519,8 @@ void DeviceSource::run(AudioStream * audio_stream)
     }
     if (!audio_stream->push_chunk(audio_data)) {
             // We should not reach here since we checked write_available above
+      audio_stream->count_dropped(audio_data.size() /
+        (sizeof(float) * static_cast<std::size_t>(audio_stream->channels())));
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
         "Audio queue is full, dropping captured audio for <%s>",
         audio_stream->description().c_str());
@@ -628,6 +630,8 @@ void DeviceSource::push_copy(
     std::memcpy(chunk.data(), data, chunk.size());
   }
   if (!output.stream->push_chunk(chunk)) {
+    output.stream->count_dropped(chunk.size() /
+      (sizeof(float) * static_cast<std::size_t>(output.stream->channels())));
     RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
       "Audio queue is full, dropping a copy of the captured audio of <%s> for <%s>",
       audio_stream->description().c_str(), output.stream->description().c_str());
@@ -840,6 +844,7 @@ void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message
         // Blocking here would prevent other callbacks from running and cause message delivery
         // delays.
     if (!enqueue(w_buffer.data(), w_buffer.size())) {
+      count_dropped(static_cast<uint64_t>(samples_read / audio.channels));
       RCLCPP_WARN_THROTTLE(alog::stream(), throttle_clock(), WARN_THROTTLE_MS,
         "Audio queue is full, dropping audio chunk of <%s>", description().c_str());
             // TODO(rkent): move this to another thread to avoid blocking the callback?

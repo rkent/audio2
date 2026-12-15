@@ -35,12 +35,14 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/EchoReference.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
+#include "nodes/node_diagnostics.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
 class Audio2CaptureNode : public rclcpp::Node {
@@ -143,6 +145,7 @@ public:
     this->declare_parameter<std::string>("reference_audio_topic", "", param_desc);
 
     chunk_encoding_ = audio2_stream::declare_chunk_encoding_parameter(*this);
+    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
     {
       rcl_interfaces::msg::ParameterDescriptor frame_desc;
       frame_desc.description =
@@ -175,6 +178,11 @@ public:
     timer_ = this->create_wall_timer(
             std::chrono::milliseconds(20),
             std::bind(&Audio2CaptureNode::check_streams_callback, this));
+
+    diagnostics_ = std::make_unique<audio2_stream::NodeDiagnostics>(*this,
+        [this](std::vector<audio2_stream::NodeDiagnostics::Status> & statuses) {
+          fill_diagnostics(statuses);
+        });
 
     start_service_ = create_service<std_srvs::srv::Trigger>("~/start_capture",
         [this](const std::shared_ptr<std_srvs::srv::Trigger::Request>,
@@ -228,6 +236,8 @@ public:
       RCLCPP_ERROR(rcl_logger, "Audio capture from %s stopped unexpectedly; trying to start it "
         "again every %lld s", capture_device().c_str(),
         static_cast<long long>(RETRY_INTERVAL.count()));
+      const auto error = capture_stream_->error();
+      last_failure_ = "capture stopped unexpectedly" + (error ? ": " + *error : std::string());
       stop_streams();
       retry_at_ = Clock::now() + RETRY_INTERVAL;
       ++failures_;
@@ -280,6 +290,44 @@ public:
   }
 
 private:
+  // The capture's status, for /diagnostics
+  void fill_diagnostics(std::vector<audio2_stream::NodeDiagnostics::Status> & statuses)
+  {
+    using audio2_stream::NodeDiagnostics;
+    using Status = NodeDiagnostics::Status;
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    Status status;
+    if (capture_stream_) {
+      status = NodeDiagnostics::make("capture", Status::OK, "Capturing");
+    } else if (capture_wanted_) {
+      status = NodeDiagnostics::make("capture", Status::ERROR, "Cannot capture: " +
+          last_failure_);
+    } else {
+      status = NodeDiagnostics::make("capture", Status::OK, "Not capturing");
+    }
+    status.hardware_id = capture_device();
+    NodeDiagnostics::add(status, "device", capture_device());
+    NodeDiagnostics::add(status, "topic", get_parameter("audio_topic").as_string());
+    if (capture_stream_) {
+      NodeDiagnostics::add(status, "sample_rate", std::to_string(capture_stream_->samplerate()));
+      NodeDiagnostics::add(status, "channels", std::to_string(capture_stream_->channels()));
+    }
+    // Frames the streams dropped since the last report, their queues being full. A restart
+    // replaces the streams, and their counts start again.
+    uint64_t dropped = 0;
+    for (const auto & stream : audio_streams_) {
+      dropped += stream->dropped_frames();
+    }
+    const uint64_t recent = dropped >= dropped_reported_ ? dropped - dropped_reported_ : dropped;
+    dropped_reported_ = dropped;
+    NodeDiagnostics::add(status, "frames_dropped", std::to_string(recent));
+    if (recent > 0) {
+      NodeDiagnostics::raise(status, Status::WARN, "audio dropped: its queue was full");
+    }
+    NodeDiagnostics::add(status, "failed_starts", std::to_string(failures_));
+    statuses.push_back(std::move(status));
+  }
+
   std::string capture_device()
   {
     return get_parameter("device_name").as_string();
@@ -318,6 +366,7 @@ private:
       RCLCPP_DEBUG(rcl_logger, "%s", error->c_str());
     }
     ++failures_;
+    last_failure_ = *error;
     retry_at_ = Clock::now() + RETRY_INTERVAL;
     return error;
   }
@@ -360,7 +409,7 @@ private:
 
         // Create the message publisher
     auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(audio_topic,
-      AUDIO_CHUNK_QOS);
+      chunk_qos_);
 
         // Create the MessageSink for publishing captured audio chunks
     std::unique_ptr<MessageSink> message_sink = std::make_unique<MessageSink>(
@@ -445,7 +494,7 @@ private:
     int channels, const std::string & description)
   {
     auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(topic,
-      AUDIO_CHUNK_QOS);
+      chunk_qos_);
     copy_publishers_.push_back(publisher);
     auto sink = std::make_unique<MessageSink>(topic, chunk_encoding_, publisher,
         description + get_parameter("device_name").as_string(),
@@ -481,16 +530,23 @@ private:
   Clock::time_point retry_at_{};
   // Failed starts in a row, or unexpected stops followed by them
   int failures_ = 0;
+  // Why capture last failed to start or stopped, for diagnostics
+  std::string last_failure_;
+  // Frames dropped by the streams, as last reported to diagnostics
+  uint64_t dropped_reported_ = 0;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr start_service_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr stop_service_;
   std::vector<rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr> copy_publishers_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
+  std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
   // How the audio of the published chunks is encoded
   audio2_stream::ChunkEncoding chunk_encoding_;
   std::string frame_id_;
+  // QoS of the audio chunk topics (chunk_qos_* parameters)
+  rclcpp::QoS chunk_qos_{1};
 };
 
 #endif  // NODES__AUDIO2_CAPTURE_NODE_HPP_

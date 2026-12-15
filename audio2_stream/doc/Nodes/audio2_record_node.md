@@ -43,6 +43,9 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `max_seconds` | double | `0.0` | Most audio recorded from each stream, in seconds, over all its files. The rest of a longer stream is not recorded. 0 for no limit |
 | `split_seconds` | double | `0.0` | Longest file, in seconds; a longer stream continues in a new file. 0 for no limit |
 | `log_frames` | bool | `false` | Log every audio chunk (see [Logging](../../README.md#logging)) |
+| `chunk_qos_reliability` | string | `"reliable"` | Reliability of the audio chunk topics: `reliable` or `best_effort`. A `reliable` subscriber receives nothing from a `best_effort` publisher. See [Quality of service](../../README.md#quality-of-service). Read-only |
+| `chunk_qos_depth` | integer | `100` | Chunks kept for a subscriber that has not yet received them, at least 1. Read-only |
+| `diagnostics_period` | double | `1.0` | How often to publish the node's status on `/diagnostics`, in seconds; 0 for never. See [Diagnostics](../../README.md#diagnostics). Read-only |
 
 ## File names
 

@@ -51,6 +51,9 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `tts_default_provider` | string | `flite` | Text-to-speech provider for requests that name none. If it is empty or not installed, a warning is logged and the first installed worker in name order is used. Read-only |
 | `tts_worker_start_timeout` | double | `60.0` | Seconds a text-to-speech worker may take from starting until it is ready (its models loaded). Read-only |
 | `log_frames` | bool | `false` | Log every audio chunk (debug output of the `audio2_stream.frames` logger), about 100 lines a second for each stream. For debugging; can be changed while the node runs. See [Logging](../../README.md#logging) |
+| `chunk_qos_reliability` | string | `"reliable"` | Reliability of the audio chunk topics: `reliable` or `best_effort`. A `reliable` subscriber receives nothing from a `best_effort` publisher. See [Quality of service](../../README.md#quality-of-service). Read-only |
+| `chunk_qos_depth` | integer | `100` | Chunks kept for a subscriber that has not yet received them, at least 1. Read-only |
+| `diagnostics_period` | double | `1.0` | How often to publish the node's status on `/diagnostics`, in seconds; 0 for never. See [Diagnostics](../../README.md#diagnostics). Read-only |
 
 ## Text-to-Speech Providers
 

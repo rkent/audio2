@@ -212,6 +212,44 @@ OPENAI_API_KEY=sk-... ros2 run audio2_stream audio2_stt_node --ros-args -p stt_d
 See [doc/Nodes/audio2_stt_node.md](doc/Nodes/audio2_stt_node.md), and
 [doc/stt_engine.md](doc/stt_engine.md) for writing an engine.
 
+## Quality of service
+
+The nodes that publish or subscribe to audio chunks take the QoS of those topics as parameters:
+`chunk_qos_reliability` (`reliable`, the default, or `best_effort`) and `chunk_qos_depth` (100
+chunks). Over a lossy link, such as Wi-Fi, `best_effort` keeps a stream current rather than
+waiting for lost chunks to be sent again. The play node plays the chunks that arrive; the
+speech-to-text and record nodes put silence in place of lost ones, so times stay right. A stream
+whose end-of-stream chunk is lost ends after a while without chunks.
+
+Set it on a publisher and its subscribers alike: a `reliable` subscriber receives nothing from a
+`best_effort` publisher, though a `best_effort` subscriber receives from either.
+
+```bash
+ros2 run audio2_stream audio2_capture_node --ros-args -p chunk_qos_reliability:=best_effort
+ros2 run audio2_stream audio2_stt_node --ros-args -p chunk_qos_reliability:=best_effort
+```
+
+## Diagnostics
+
+Each node publishes its status on `/diagnostics` once a second (its `diagnostics_period`
+parameter), as `diagnostic_msgs/DiagnosticArray`, for `rqt_runtime_monitor`, the diagnostic
+aggregator or Foxglove. A status is named after its node:
+
+| Status | Level | Values |
+|---|---|---|
+| `audio2_capture_node: capture` | ERROR while capture cannot start or has failed (it is retried); WARN if audio was dropped since the last report | `device`, `topic`, `sample_rate`, `channels`, `frames_dropped`, `failed_starts` |
+| `audio2_play_node: playback` | ERROR while the device cannot be opened; WARN if a stream failed or audio was dropped since the last report | `device`, `streams_playing`, `streams_queued`, `goals`, `streams_failed`, `frames_dropped` |
+| `audio2_stt_node: speech to text` | ERROR if no engine is installed, or it failed to initialize | `provider`, `engine` (`not loaded`, `loading`, `ready`, `failed` or `unavailable`), `topic`, `streams` |
+| `audio2_record_node: recording` | OK | `topics`, `open_files` |
+| `audio2_play_remote_node: remote playback` | OK | `streams`, `topics` |
+
+Counts such as `frames_dropped` are since the last report. Audio is dropped when a stream's
+queue is full: the device or the network cannot keep up. To watch:
+
+```bash
+ros2 topic echo /diagnostics
+```
+
 ## Logging
 
 By default the nodes log at info level: startup, each request, and each time a stream opens the

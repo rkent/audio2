@@ -67,7 +67,7 @@ const int SOURCE_RESCHEDULE_MS = 50;
 // rather than stepping to silence
 const int FADE_OUT_MS = 10;
 
-// QOS settings for audio chunk message publishers and subscribers
+// Default depth of the QoS of audio chunk topics (the chunk_qos_depth parameter)
 const int AUDIO_CHUNK_QOS = 100;
 
 #endif  // AUDIO2_STREAM__CONFIG_HPP_

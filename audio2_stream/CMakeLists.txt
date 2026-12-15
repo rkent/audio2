@@ -21,6 +21,7 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(std_srvs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 # Find sndfile library from debian package, it does not seem to have a CMake package
 find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
 find_path(SNDFILE_INCLUDE_DIRS sndfile.h REQUIRED)
@@ -94,6 +95,7 @@ add_library(
     src/lib/EchoCanceller.cpp
     src/lib/ChunkRecorder.cpp
     src/lib/chunk_codec.cpp
+    src/lib/chunk_qos.cpp
     src/lib/SttEngineRegistry.cpp
     src/lib/SttStream.cpp
     src/lib/HttpSttEngine.cpp
@@ -128,8 +130,9 @@ foreach(node audio2_play_node audio2_capture_node audio2_node audio2_record_node
   audio2_play_remote_node)
   # The node classes, in src/nodes
   target_include_directories(${node} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  # The ~/shutdown service (src/nodes/shutdown_service.hpp)
-  target_link_libraries(${node} PRIVATE ${std_srvs_TARGETS})
+  # The ~/shutdown service (src/nodes/shutdown_service.hpp), and /diagnostics
+  # (src/nodes/node_diagnostics.hpp)
+  target_link_libraries(${node} PRIVATE ${std_srvs_TARGETS} ${diagnostic_msgs_TARGETS})
 endforeach()
 
 target_link_libraries(audio2_stream
@@ -170,6 +173,7 @@ target_link_libraries(${PROJECT_NAME}_components
     rclcpp_action::rclcpp_action
     rclcpp_components::component
     ${std_srvs_TARGETS}
+    ${diagnostic_msgs_TARGETS}
     ${audio2_stream_msgs_TARGETS}
 )
 rclcpp_components_register_nodes(${PROJECT_NAME}_components

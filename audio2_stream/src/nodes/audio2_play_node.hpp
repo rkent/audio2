@@ -40,6 +40,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/stream_policy.hpp"
@@ -52,6 +53,7 @@
 #include "audio2_stream_msgs/msg/tts_request.hpp"
 #include "audio2_stream_msgs/action/play.hpp"
 #include "audio2_stream_msgs/action/say.hpp"
+#include "nodes/node_diagnostics.hpp"
 
 using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
 using StreamHeader = audio2_stream_msgs::msg::StreamHeader;
@@ -156,9 +158,9 @@ public:
             std::bind(&Audio2PlayNode::play_file_local_callback, this, std::placeholders::_1));
 
         // Subscriber for audio chunks, each fed to its stream
-        // TODO(rkent): Figure out best QOS settings for audio chunk subscription
+    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
     chunk_subscriber_ = this->create_subscription<audio2_stream_msgs::msg::AudioChunk>(
-            "audio_stream_chunks", AUDIO_CHUNK_QOS,
+            "audio_stream_chunks", chunk_qos_,
             std::bind(&Audio2PlayNode::audio_chunk_callback, this, std::placeholders::_1));
 
         // Action servers, which report when the audio has played. Their callbacks are in the
@@ -184,6 +186,11 @@ public:
     timer_ = this->create_wall_timer(
             std::chrono::milliseconds(20),
             std::bind(&Audio2PlayNode::check_streams_callback, this));
+
+    diagnostics_ = std::make_unique<audio2_stream::NodeDiagnostics>(*this,
+        [this](std::vector<audio2_stream::NodeDiagnostics::Status> & statuses) {
+          fill_diagnostics(statuses);
+        });
 
     RCLCPP_INFO(rcl_logger, "Audio2PlayNode initialized.");
   }
@@ -465,9 +472,15 @@ public:
   void check_streams_callback()
   {
     settle_goals();
-        // Clean up any streams that have completed shutdown
-    std::erase_if(audio_streams_, [](const std::unique_ptr<AudioStream> & stream) {
-        return stream->finished();
+        // Clean up any streams that have completed shutdown, counting for diagnostics those
+        // that failed and the audio they dropped
+    std::erase_if(audio_streams_, [this](const std::unique_ptr<AudioStream> & stream) {
+        if (!stream->finished()) {
+          return false;
+        }
+        failed_streams_ += stream->error() ? 1 : 0;
+        dropped_frames_ += stream->dropped_frames();
+        return true;
     });
     // Drop backlogs and chunk times of streams that no longer exist
     std::erase_if(backlog_, [this](const auto & entry) {
@@ -513,12 +526,51 @@ public:
             preopen_result->c_str());
         }
         preopen_failed_ = true;
+        preopen_error_ = *preopen_result;
       } else {
         RCLCPP_INFO(rcl_logger, "Pre-opened audio device for playback: %s", device_name.c_str());
         preopened_proxy_ = std::move(proxy);
         preopen_failed_ = false;
       }
     }
+  }
+
+  // Playback's status, for /diagnostics. In the default callback group, like the other callbacks.
+  void fill_diagnostics(std::vector<audio2_stream::NodeDiagnostics::Status> & statuses)
+  {
+    using audio2_stream::NodeDiagnostics;
+    using Status = NodeDiagnostics::Status;
+    const auto device_name = get_parameter("device_name").as_string();
+    std::size_t playing = 0;
+    uint64_t dropped = dropped_frames_;
+    for (const auto & stream : audio_streams_) {
+      playing += stream->finished() ? 0 : 1;
+      dropped += stream->dropped_frames();
+    }
+    Status status = NodeDiagnostics::make("playback", Status::OK,
+        playing > 0 ? "Playing" : "Idle");
+    status.hardware_id = device_name;
+    NodeDiagnostics::add(status, "device", device_name);
+    NodeDiagnostics::add(status, "streams_playing", std::to_string(playing));
+    NodeDiagnostics::add(status, "streams_queued", std::to_string(pending_.size()));
+    NodeDiagnostics::add(status, "goals", std::to_string(goals_.size()));
+    if (preopen_failed_) {
+      NodeDiagnostics::raise(status, Status::ERROR, "cannot open the device: " + preopen_error_);
+    }
+    // Since the last report
+    const uint64_t failed = failed_streams_ - failed_reported_;
+    const uint64_t dropped_recently = dropped - dropped_reported_;
+    failed_reported_ = failed_streams_;
+    dropped_reported_ = dropped;
+    NodeDiagnostics::add(status, "streams_failed", std::to_string(failed));
+    NodeDiagnostics::add(status, "frames_dropped", std::to_string(dropped_recently));
+    if (failed > 0) {
+      NodeDiagnostics::raise(status, Status::WARN, "streams failed: see the log");
+    }
+    if (dropped_recently > 0) {
+      NodeDiagnostics::raise(status, Status::WARN, "audio dropped: a stream's queue was full");
+    }
+    statuses.push_back(std::move(status));
   }
 
   void stop_streams_callback()
@@ -911,10 +963,20 @@ private:
   std::map<UuidKey, SteadyClock::time_point> dropped_uuids_;
   // Arrival time of the latest chunk of each chunk stream still awaiting its end-of-stream
   std::map<UuidKey, SteadyClock::time_point> last_chunk_times_;
+  // QoS of the audio chunk topics (chunk_qos_* parameters)
+  rclcpp::QoS chunk_qos_{1};
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<IAudioDeviceProxy> preopened_proxy_;
   bool preopen_failed_ = false;
+  std::string preopen_error_;
+  // For diagnostics: streams that ended with an error, and frames dropped by streams that have
+  // ended, since the node started; and the totals (with live streams' frames) last reported
+  uint64_t failed_streams_ = 0;
+  uint64_t dropped_frames_ = 0;
+  uint64_t failed_reported_ = 0;
+  uint64_t dropped_reported_ = 0;
+  std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
   // Played audio goes here too, for echo cancellation, if set
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
   rclcpp::OnShutdownCallbackHandle shutdown_callback_;

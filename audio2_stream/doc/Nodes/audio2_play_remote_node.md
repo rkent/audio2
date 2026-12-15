@@ -24,6 +24,9 @@ ROS2 node for streaming audio files to remote playback devices via ROS2 topics. 
 | `chunk_encoding` | string | `"s16le"` | How the audio of the published chunks is encoded (`stream.encoding`): `s16le` (raw 16-bit PCM), `f32le` (raw 32-bit float PCM), `wav` (a WAV file with float samples in each chunk) or `flac` (a 16-bit FLAC file in each chunk). See [Audio chunks](../../README.md#audio-chunks). Read-only |
 | `frame_id` | string | `""` | The `header.frame_id` of the published chunks, such as the frame of the speaker they are played on. Empty for none. Read-only |
 | `log_frames` | bool | `false` | Log every audio chunk (debug output of the `audio2_stream.frames` logger), about 100 lines a second for each stream. For debugging; can be changed while the node runs. See [Logging](../../README.md#logging) |
+| `chunk_qos_reliability` | string | `"reliable"` | Reliability of the audio chunk topics: `reliable` or `best_effort`. A `reliable` subscriber receives nothing from a `best_effort` publisher. See [Quality of service](../../README.md#quality-of-service). Read-only |
+| `chunk_qos_depth` | integer | `100` | Chunks kept for a subscriber that has not yet received them, at least 1. Read-only |
+| `diagnostics_period` | double | `1.0` | How often to publish the node's status on `/diagnostics`, in seconds; 0 for never. See [Diagnostics](../../README.md#diagnostics). Read-only |
 
 ## Example Usage
 

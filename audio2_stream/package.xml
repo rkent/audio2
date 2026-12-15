@@ -17,6 +17,7 @@
   <depend>rclcpp_action</depend>
   <depend>rclcpp_components</depend>
   <depend>std_srvs</depend>
+  <depend>diagnostic_msgs</depend>
   <depend>audio2_stream_msgs</depend>
   <depend>libcurl-dev</depend>
   <depend>nlohmann-json-dev</depend>

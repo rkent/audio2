@@ -30,9 +30,11 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
+#include "nodes/node_diagnostics.hpp"
 #include "audio2_stream_msgs/msg/play_file.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 
@@ -52,6 +54,7 @@ public:
     this->declare_parameter<int>("stream_queue_frames", STREAM_QUEUE_FRAMES, param_desc);
 
     chunk_encoding_ = audio2_stream::declare_chunk_encoding_parameter(*this);
+    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
     {
       rcl_interfaces::msg::ParameterDescriptor frame_desc;
       frame_desc.description =
@@ -79,6 +82,10 @@ public:
     timer_ = this->create_wall_timer(
             std::chrono::milliseconds(20),
             std::bind(&Audio2PlayRemoteNode::check_streams_callback, this));
+    diagnostics_ = std::make_unique<audio2_stream::NodeDiagnostics>(*this,
+        [this](std::vector<audio2_stream::NodeDiagnostics::Status> & statuses) {
+          fill_diagnostics(statuses);
+        });
 
     RCLCPP_INFO(rcl_logger, "Audio2PlayRemoteNode initialized.");
   }
@@ -102,6 +109,22 @@ public:
         erase_stream(i);
       }
     }
+  }
+
+  // The streams being sent, for /diagnostics
+  void fill_diagnostics(std::vector<audio2_stream::NodeDiagnostics::Status> & statuses)
+  {
+    using audio2_stream::NodeDiagnostics;
+    using Status = NodeDiagnostics::Status;
+    Status status = NodeDiagnostics::make("remote playback", Status::OK,
+        audio_streams_.empty() ? "Idle" : "Sending");
+    NodeDiagnostics::add(status, "streams", std::to_string(audio_streams_.size()));
+    std::string topics;
+    for (const auto & topic : topics_) {
+      topics += (topics.empty() ? "" : ", ") + topic;
+    }
+    NodeDiagnostics::add(status, "topics", topics);
+    statuses.push_back(std::move(status));
   }
 
   void erase_stream(std::size_t i)
@@ -168,7 +191,7 @@ public:
 
         // Create the message publisher
     auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(msg->topic,
-      AUDIO_CHUNK_QOS);
+      chunk_qos_);
     int channels = snd_file_source->sndfileh_.channels();
     int samplerate = snd_file_source->sndfileh_.samplerate();
     int sndfile_format = snd_file_source->sndfileh_.format();
@@ -212,9 +235,12 @@ private:
   std::vector<std::string> topics_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
+  std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
   // How the audio of the published chunks is encoded
   audio2_stream::ChunkEncoding chunk_encoding_;
   std::string frame_id_;
+  // QoS of the audio chunk topics (chunk_qos_* parameters)
+  rclcpp::QoS chunk_qos_{1};
   rclcpp::OnShutdownCallbackHandle shutdown_callback_;
 };
 
