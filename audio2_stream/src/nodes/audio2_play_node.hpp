@@ -33,8 +33,12 @@
 #include <deque>
 #include <map>
 #include <chrono>
+#include <optional>
+#include <tuple>
+#include <variant>
 
 #include "rclcpp/rclcpp.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/logging.hpp"
@@ -46,11 +50,26 @@
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "audio2_stream_msgs/msg/tts_provider.hpp"
 #include "audio2_stream_msgs/msg/tts_request.hpp"
+#include "audio2_stream_msgs/action/play.hpp"
+#include "audio2_stream_msgs/action/say.hpp"
 
 using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
 using StreamHeader = audio2_stream_msgs::msg::StreamHeader;
 // Key for maps indexed by stream UUID
 using UuidKey = std::array<uint8_t, 16>;
+using Say = audio2_stream_msgs::action::Say;
+using Play = audio2_stream_msgs::action::Play;
+using SayGoalHandle = rclcpp_action::ServerGoalHandle<Say>;
+using PlayGoalHandle = rclcpp_action::ServerGoalHandle<Play>;
+// The say and play actions share their result and feedback values; the node uses Say's
+static_assert(Say::Result::DONE == Play::Result::DONE &&
+  Say::Result::CANCELED == Play::Result::CANCELED &&
+  Say::Result::STOPPED == Play::Result::STOPPED &&
+  Say::Result::IGNORED == Play::Result::IGNORED &&
+  Say::Result::FAILED == Play::Result::FAILED &&
+  Say::Feedback::QUEUED == Play::Feedback::QUEUED &&
+  Say::Feedback::PLAYING == Play::Feedback::PLAYING);
+
 // For the play node's timeouts: wall time, not ROS time, which with use_sim_time can stand
 // still or jump
 using SteadyClock = std::chrono::steady_clock;
@@ -142,6 +161,21 @@ public:
             "audio_stream_chunks", AUDIO_CHUNK_QOS,
             std::bind(&Audio2PlayNode::audio_chunk_callback, this, std::placeholders::_1));
 
+        // Action servers, which report when the audio has played. Their callbacks are in the
+        // node's default callback group, like the others, so never run at the same time as them.
+    say_server_ = rclcpp_action::create_server<Say>(this, "say",
+        [](const rclcpp_action::GoalUUID &, std::shared_ptr<const Say::Goal>) {
+          return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+        },
+        [this](const std::shared_ptr<SayGoalHandle> goal) {return cancel_goal(goal);},
+        [this](const std::shared_ptr<SayGoalHandle> goal) {say_accepted(goal);});
+    play_server_ = rclcpp_action::create_server<Play>(this, "play",
+        [](const rclcpp_action::GoalUUID &, std::shared_ptr<const Play::Goal>) {
+          return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+        },
+        [this](const std::shared_ptr<PlayGoalHandle> goal) {return cancel_goal(goal);},
+        [this](const std::shared_ptr<PlayGoalHandle> goal) {play_accepted(goal);});
+
         // Register shutdown callback, removed again when the node is destroyed
     shutdown_callback_ = get_node_base_interface()->get_context()->add_on_shutdown_callback(
             std::bind(&Audio2PlayNode::stop_streams_callback, this));
@@ -195,52 +229,242 @@ public:
         });
   }
 
+  // A new stream, or why it could not be made
+  struct NewStream
+  {
+    std::unique_ptr<AudioStream> stream;
+    std::string error;
+  };
+
+  // Make a stream that speaks text. Bad requests are rejected here, before a stream is made,
+  // so that they do not affect other streams (for example, by cancelling them).
+  NewStream make_tts_stream(
+    const std::string & text, const audio2_stream_msgs::msg::TtsProvider & provider,
+    uint8_t handle)
+  {
+    const std::string & name = provider.name;
+    if (text.empty()) {
+      return {nullptr, "TTS text cannot be empty"};
+    }
+    if (!name.empty() && !audio2_stream::TtsEngineRegistry::is_valid_name(name)) {
+      return {nullptr, "Invalid TTS provider name: " + name};
+    }
+    auto slot = tts_engines_->find(name);
+    if (!slot && name.empty()) {
+      return {nullptr,
+        "The TTS request names no provider, and there is no default provider: name one, or "
+        "see the tts_default_provider parameter"};
+    }
+    if (!slot) {
+      return {nullptr, "Unsupported TTS provider " + name};
+    }
+    auto tts_source = std::make_unique<TtsSource>(
+      audio2_stream::TtsParams{text, provider.voice, provider.model, provider.format}, slot);
+
+    StreamOptions options;
+    options.description = std::string("tts request with text ") + text.substr(0, 20) + "...";
+    options.queue_frames = queue_frames();
+    options.handle = handle;
+    return {std::make_unique<AudioStream>(
+        std::move(tts_source), make_device_sink(), std::move(options)), ""};
+  }
+
+  // Make a stream that plays a sound file, once or in a loop
+  NewStream make_file_stream(const std::string & path, bool loop, uint8_t handle)
+  {
+    if (path.empty()) {
+      return {nullptr, "The path of the file to play cannot be empty"};
+    }
+    auto snd_file_source = std::make_unique<SndFileSource>(path);
+    snd_file_source->loop_ = loop;
+
+    StreamOptions options;
+    options.description = std::string("Local playback of ") + path;
+    options.queue_frames = queue_frames();
+    options.handle = handle;
+    return {std::make_unique<AudioStream>(
+        std::move(snd_file_source), make_device_sink(), std::move(options)), ""};
+  }
+
   void tts_request_callback(const audio2_stream_msgs::msg::TtsRequest::SharedPtr msg)
   {
     RCLCPP_INFO(rcl_logger, "Received TtsRequest message, text: %s",
             msg->text.c_str());
-    // Rejected before a stream is made, so a bad request does not affect other streams (for
-    // example, by cancelling them)
-    const std::string & name = msg->provider.name;
-    if (msg->text.empty()) {
-      RCLCPP_ERROR(rcl_logger, "TTS text cannot be empty");
+    auto made = make_tts_stream(msg->text, msg->provider, msg->handle);
+    if (!made.stream) {
+      RCLCPP_ERROR(rcl_logger, "%s", made.error.c_str());
       return;
     }
-    if (!name.empty() && !audio2_stream::TtsEngineRegistry::is_valid_name(name)) {
-      RCLCPP_ERROR(rcl_logger, "Invalid TTS provider name: %s", name.c_str());
-      return;
-    }
-    auto slot = tts_engines_->find(name);
-    if (!slot && name.empty()) {
-      RCLCPP_ERROR(rcl_logger,
-        "The TTS request names no provider, and there is no default provider: name one, or "
-        "see the tts_default_provider parameter");
-      return;
-    }
-    if (!slot) {
-      RCLCPP_ERROR(rcl_logger, "Unsupported TTS provider %s", name.c_str());
-      return;
-    }
-    auto tts_source = std::make_unique<TtsSource>(
-      audio2_stream::TtsParams{msg->text, msg->provider.voice, msg->provider.model,
-        msg->provider.format},
-      slot);
+    admit_stream(std::move(made.stream));
+  }
 
+  void say_accepted(const std::shared_ptr<SayGoalHandle> goal)
+  {
+    const auto request = goal->get_goal();
+    RCLCPP_INFO(rcl_logger, "Received say goal, text: %s", request->text.c_str());
+    start_goal(make_tts_stream(request->text, request->provider, request->handle), goal);
+  }
 
-        // Use pre-opened device proxy if possible
-    std::unique_ptr<DeviceSink> device_sink = make_device_sink();
+  void play_accepted(const std::shared_ptr<PlayGoalHandle> goal)
+  {
+    const auto request = goal->get_goal();
+    RCLCPP_INFO(rcl_logger, "Received play goal: path=%s, loop=%d", request->path.c_str(),
+      request->loop);
+    start_goal(make_file_stream(request->path, request->loop, request->handle), goal);
+  }
 
-    StreamOptions options;
-    options.description = std::string("tts request with text ") + msg->text.substr(0, 20) + "...";
-    options.queue_frames = queue_frames();
-    options.handle = msg->handle;
-    auto audio_stream = std::make_unique<AudioStream>(
-      std::move(tts_source), std::move(device_sink), std::move(options));
-    admit_stream(std::move(audio_stream));
+  // Admit the stream of a goal, which is settled once the stream ends (settle_goals())
+  template<typename ActionT>
+  void start_goal(
+    NewStream made,
+    const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal)
+  {
+    if (!made.stream) {
+      RCLCPP_ERROR(rcl_logger, "%s", made.error.c_str());
+      end_goal(goal, Say::Result::FAILED, made.error);
+      return;
+    }
+    const UuidKey key = made.stream->uuid().uuid;
+    goals_[key] = ActionGoal{goal, std::nullopt};
+    std::string start_error;
+    switch (admit_stream(std::move(made.stream), &start_error)) {
+      case Admission::StartNow:
+        publish_state(goal, Say::Feedback::PLAYING);
+        break;
+      case Admission::Enqueue:
+        publish_state(goal, Say::Feedback::QUEUED);
+        break;
+      case Admission::Drop:
+        goals_.erase(key);
+        if (start_error.empty()) {
+          end_goal(goal, Say::Result::IGNORED, "Ignored because other streams are playing");
+        } else {
+          end_goal(goal, Say::Result::FAILED, start_error);
+        }
+        break;
+    }
+  }
+
+  // Stop the stream of a goal whose client asked to cancel it. The goal is settled once the
+  // stream has finished.
+  template<typename ActionT>
+  rclcpp_action::CancelResponse cancel_goal(
+    const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal)
+  {
+    using GoalHandlePtr = std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>>;
+    for (auto & [key, entry] : goals_) {
+      auto * handle = std::get_if<GoalHandlePtr>(&entry.handle);
+      if (!handle || *handle != goal) {
+        continue;
+      }
+      if (AudioStream * stream = find_active(key)) {
+        RCLCPP_INFO(rcl_logger, "Cancelling stream <%s> on request", stream->description().c_str());
+        stream->request_shutdown();
+      }
+      std::erase_if(pending_, [&key](const std::unique_ptr<AudioStream> & stream) {
+          return stream->uuid().uuid == key;
+      });
+      refresh_mutes();
+      return rclcpp_action::CancelResponse::ACCEPT;
+    }
+    return rclcpp_action::CancelResponse::REJECT;  // Already ended
+  }
+
+  // Record that the stream with the given UUID was stopped by another request, for its goal's
+  // result, if it has a goal. The first reason is kept.
+  void mark_goal_stopped(const UuidKey & key, uint8_t status, const std::string & message)
+  {
+    if (auto goal = goals_.find(key); goal != goals_.end() && !goal->second.ended_by) {
+      goal->second.ended_by = std::make_pair(status, message);
+    }
+  }
+
+  // End the goals whose streams have finished, or are gone without starting
+  void settle_goals()
+  {
+    for (auto it = goals_.begin(); it != goals_.end(); ) {
+      const UuidKey & key = it->first;
+      AudioStream * active = find_active(key);
+      if (find_pending(key) || (active && !active->finished())) {
+        ++it;
+        continue;
+      }
+      ActionGoal & entry = it->second;
+      const bool canceling = std::visit([](const auto & goal) {return goal->is_canceling();},
+          entry.handle);
+      uint8_t status = Say::Result::DONE;
+      std::string message;
+      if (canceling) {
+        status = Say::Result::CANCELED;
+        message = "Cancelled on request";
+      } else if (entry.ended_by) {
+        std::tie(status, message) = *entry.ended_by;
+      } else if (auto error = active ? active->error() : std::nullopt) {
+        status = Say::Result::FAILED;
+        message = *error;
+      } else if (!active) {
+        status = Say::Result::FAILED;
+        message = "The stream was removed before it played";
+      }
+      std::visit([&](const auto & goal) {end_goal(goal, status, message);}, entry.handle);
+      it = goals_.erase(it);
+    }
+  }
+
+  // End every goal, as the node stops. Called from the destructor, so throws nothing.
+  void end_all_goals() noexcept
+  {
+    try {
+      for (auto & [key, entry] : goals_) {
+        std::visit([](const auto & goal) {
+            end_goal(goal, Say::Result::FAILED, "audio2_play_node is shutting down");
+          }, entry.handle);
+      }
+    } catch (...) {
+      // end_goal() handles the errors of sending a result; this is something unexpected, while
+      // the node stops, so report it without the ROS logger
+      std::fputs("audio2_play_node: cannot end the remaining action goals\n", stderr);
+    }
+    goals_.clear();
+  }
+
+  template<typename ActionT>
+  static void publish_state(
+    const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal, uint8_t state)
+  {
+    auto feedback = std::make_shared<typename ActionT::Feedback>();
+    feedback->state = state;
+    goal->publish_feedback(feedback);
+  }
+
+  // Send the goal's result, with the action status that matches the result's status
+  template<typename ActionT>
+  static void end_goal(
+    const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal, uint8_t status,
+    const std::string & message)
+  {
+    auto result = std::make_shared<typename ActionT::Result>();
+    result->status = status;
+    result->message = message;
+    RCLCPP_INFO(rcl_logger, "Goal ended with status %u%s%s", status,
+      message.empty() ? "" : ": ", message.c_str());
+    try {
+      if (status == ActionT::Result::DONE) {
+        goal->succeed(result);
+      } else if (status == ActionT::Result::CANCELED && goal->is_canceling()) {
+        goal->canceled(result);
+      } else {
+        goal->abort(result);
+      }
+    } catch (const std::exception & e) {
+      // For example, while the context shuts down
+      RCLCPP_WARN(rcl_logger, "Cannot send the result of a goal: %s", e.what());
+    }
   }
 
   void check_streams_callback()
   {
+    settle_goals();
         // Clean up any streams that have completed shutdown
     std::erase_if(audio_streams_, [](const std::unique_ptr<AudioStream> & stream) {
         return stream->finished();
@@ -258,7 +482,13 @@ public:
       auto stream = std::move(pending_.front());
       pending_.pop_front();
       RCLCPP_INFO(rcl_logger, "Starting queued stream <%s>", stream->description().c_str());
-      start_stream(std::move(stream));
+      const UuidKey key = stream->uuid().uuid;
+      if (auto error = start_stream(std::move(stream))) {
+        mark_goal_stopped(key, Say::Result::FAILED, *error);
+      } else if (auto goal = goals_.find(key); goal != goals_.end()) {
+        std::visit([](const auto & handle) {publish_state(handle, Say::Feedback::PLAYING);},
+          goal->second.handle);
+      }
     }
 
     drain_backlogs();
@@ -293,6 +523,7 @@ public:
 
   void stop_streams_callback()
   {
+    end_all_goals();
     pending_.clear();
     backlog_.clear();
     last_chunk_times_.clear();
@@ -406,19 +637,12 @@ public:
         msg->play_type, msg->path.c_str());
     }
 
-    std::unique_ptr<SndFileSource> snd_file_source = std::make_unique<SndFileSource>(msg->path);
-    snd_file_source->loop_ = msg->play_type == PlayFile::PLAY_LOOP;
-
-        // Use pre-opened device proxy if possible
-    std::unique_ptr<DeviceSink> device_sink = make_device_sink();
-
-    StreamOptions options;
-    options.description = std::string("Local playback of ") + msg->path;
-    options.queue_frames = queue_frames();
-    options.handle = msg->handle;
-    auto audio_stream = std::make_unique<AudioStream>(
-      std::move(snd_file_source), std::move(device_sink), std::move(options));
-    admit_stream(std::move(audio_stream));
+    auto made = make_file_stream(msg->path, msg->play_type == PlayFile::PLAY_LOOP, msg->handle);
+    if (!made.stream) {
+      RCLCPP_ERROR(rcl_logger, "%s", made.error.c_str());
+      return;
+    }
+    admit_stream(std::move(made.stream));
   }
 
   // Stop the active and queued streams playing the file at path. Audio already queued for
@@ -429,10 +653,17 @@ public:
         return stream->file_path() == path;
       };
     std::size_t stopped = 0;
+    const std::string reason = "Stopped by a PLAY_STOP request for the file";
     for (auto & stream : audio_streams_) {
       if (plays_file(stream) && !stream->stopping()) {
+        mark_goal_stopped(stream->uuid().uuid, Say::Result::STOPPED, reason);
         stream->request_shutdown();
         ++stopped;
+      }
+    }
+    for (auto & stream : pending_) {
+      if (plays_file(stream)) {
+        mark_goal_stopped(stream->uuid().uuid, Say::Result::STOPPED, reason);
       }
     }
     stopped += std::erase_if(pending_, plays_file);
@@ -445,8 +676,11 @@ public:
   }
 
   // Apply the stream's handle (StreamHeader::HANDLE_*): start it, queue it, or drop it,
-  // cancelling the other streams first for HANDLE_CANCEL. Returns what was done.
-  Admission admit_stream(std::unique_ptr<AudioStream> audio_stream)
+  // cancelling the other streams first for HANDLE_CANCEL. Returns what was done. If the stream
+  // was to start now but could not, returns Drop, with the reason in start_error if given.
+  Admission admit_stream(
+    std::unique_ptr<AudioStream> audio_stream,
+    std::string * start_error = nullptr)
   {
     const bool others_exist = any_running() || !pending_.empty();
     auto decision = decide_handle(audio_stream->handle(), others_exist);
@@ -459,7 +693,12 @@ public:
       RCLCPP_INFO(rcl_logger, "Stream <%s> cancels %zu active and %zu queued streams",
         audio_stream->description().c_str(), audio_streams_.size(), pending_.size());
       const auto now = SteadyClock::now();
+      const std::string reason = "Cancelled by stream <" + audio_stream->description() +
+        "> (HANDLE_CANCEL)";
       for (auto & stream : audio_streams_) {
+        if (!stream->stopping()) {
+          mark_goal_stopped(stream->uuid().uuid, Say::Result::STOPPED, reason);
+        }
         if (!stream->has_source()) {
           // A chunk stream: discard its remaining chunks
           dropped_uuids_[stream->uuid().uuid] = now;
@@ -467,6 +706,7 @@ public:
         stream->request_shutdown();
       }
       for (auto & stream : pending_) {
+        mark_goal_stopped(stream->uuid().uuid, Say::Result::STOPPED, reason);
         if (!stream->has_source()) {
           dropped_uuids_[stream->uuid().uuid] = now;
         }
@@ -480,7 +720,10 @@ public:
       case Admission::StartNow:
         RCLCPP_INFO(rcl_logger, "Starting stream <%s> with handle %u",
           audio_stream->description().c_str(), audio_stream->handle());
-        if (!start_stream(std::move(audio_stream))) {
+        if (auto error = start_stream(std::move(audio_stream))) {
+          if (start_error) {
+            *start_error = *error;
+          }
           admission = Admission::Drop;
         }
         break;
@@ -498,17 +741,17 @@ public:
     return admission;
   }
 
-  // Start a stream and add it to the active streams. Returns false if it could not start.
-  bool start_stream(std::unique_ptr<AudioStream> audio_stream)
+  // Start a stream and add it to the active streams. Returns why, if it could not start.
+  std::optional<std::string> start_stream(std::unique_ptr<AudioStream> audio_stream)
   {
     auto start_result = audio_stream->start();
     if (start_result.has_value()) {
       RCLCPP_ERROR(rcl_logger, "Cannot start audio stream: %s", start_result->c_str());
       backlog_.erase(audio_stream->uuid().uuid);
-      return false;
+      return "Cannot start audio stream: " + *start_result;
     }
     audio_streams_.push_back(std::move(audio_stream));
-    return true;
+    return std::nullopt;
   }
 
   // Feed buffered chunks to started streams, as fast as their audio queues have room.
@@ -645,6 +888,18 @@ private:
   rclcpp::Subscription<audio2_stream_msgs::msg::PlayFile>::SharedPtr play_file_local_subscriber_;
   rclcpp::Subscription<audio2_stream_msgs::msg::AudioChunk>::SharedPtr chunk_subscriber_;
   rclcpp::Subscription<audio2_stream_msgs::msg::TtsRequest>::SharedPtr tts_request_subscriber_;
+  rclcpp_action::Server<Say>::SharedPtr say_server_;
+  rclcpp_action::Server<Play>::SharedPtr play_server_;
+  // A goal of the say or play action, with the stream that plays it
+  struct ActionGoal
+  {
+    std::variant<std::shared_ptr<SayGoalHandle>, std::shared_ptr<PlayGoalHandle>> handle;
+    // Result status and message, when the stream was stopped by another request, or failed
+    // to start
+    std::optional<std::pair<uint8_t, std::string>> ended_by;
+  };
+  // Goals by the UUID of their stream (active or pending) until it ends
+  std::map<UuidKey, ActionGoal> goals_;
   // Started streams, oldest first
   std::vector<std::unique_ptr<AudioStream>> audio_streams_;
   // Streams with HANDLE_QUEUE waiting for the active streams to finish, oldest first

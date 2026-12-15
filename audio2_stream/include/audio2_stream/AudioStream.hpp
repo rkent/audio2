@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <set>
 
@@ -175,6 +176,11 @@ public:
   // The sink thread has finished. A sink that does not shut the stream down itself
   // (MessageSink) leaves finished() false; its owner calls shutdown() to finish.
   bool sink_done() const {return sink_done_.load();}
+  // Why the stream failed to play its audio to the end, if it did: the first error its source or
+  // sink reported. Errors after a stop is requested are not recorded. Safe from any thread.
+  std::optional<std::string> error() const;
+  // For the stream's terminals: log an error and record it, if it is the first, for error()
+  void report_error(const std::string & error);
 
   // When set, the device sink plays silence in place of this stream's audio
   bool muted() const {return muted_.load();}
@@ -286,6 +292,8 @@ private:
 
   const unique_identifier_msgs::msg::UUID stream_uuid_;
   const std::string description_;
+  mutable std::mutex error_mutex_;
+  std::optional<std::string> error_;  // guarded by error_mutex_
   const uint8_t handle_;
   std::atomic<bool> shutdown_complete_{false};
   // Set when the source thread has finished, or at start() if there is no source

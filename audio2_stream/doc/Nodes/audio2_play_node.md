@@ -12,6 +12,27 @@ ROS2 node for playing audio through an audio device (ALSA on Linux, WASAPI on Wi
 | `play_file_local` | `audio2_stream_msgs/msg/PlayFile` | Receives requests to play audio files locally |
 | `audio_stream_chunks` | `audio2_stream_msgs/msg/AudioChunk` | Receives and plays audio chunks from remote sources |
 
+## Actions
+
+| Action | Action Type | Description |
+|--------|-------------|-------------|
+| `say` | `audio2_stream_msgs/action/Say` | Speaks text, like a `TtsRequest`, and ends when the speech has played |
+| `play` | `audio2_stream_msgs/action/Play` | Plays a sound file, like a `PlayFile` request, and ends when the file has played. With `loop` true it plays until the goal is cancelled |
+
+The topics are fire and forget; use an action when you need to know that the audio has played: to wait for the robot to finish speaking before it listens, say, or to say one thing after another. Each goal plays as its own stream, with its `handle` applied as in [Stream Handling](#stream-handling).
+
+Feedback reports the goal's state: `QUEUED` (waiting for other streams, with `HANDLE_QUEUE`), then `PLAYING` once it starts. The result has a `status` and, for every status but `DONE`, a `message` saying why:
+
+| Result `status` | Goal status | When |
+|-----------------|-------------|------|
+| `DONE` | succeeded | The audio played to the end. The goal ends once the audio has been written to the device, after a brief silence that follows it |
+| `CANCELED` | canceled | The client cancelled the goal. Audio already sent to the device plays out |
+| `STOPPED` | aborted | Another request stopped it: a stream with `HANDLE_CANCEL`, or a `PlayFile` with `PLAY_STOP` for the same path |
+| `IGNORED` | aborted | Not played: its handle was `HANDLE_IGNORE` and other streams were playing |
+| `FAILED` | aborted | A bad request (empty text, an unknown provider, an empty path), or an error while playing: a file that cannot be read, a text-to-speech engine that fails, an audio device error |
+
+Every goal is accepted; a bad request ends at once as `FAILED`. Goals still running when the node stops end as `FAILED`.
+
 ## Services
 
 | Service | Service Type | Description |
@@ -65,7 +86,7 @@ ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest \
 
 ## Stream Handling
 
-Each stream carries a `handle` (in `PlayFile`, `TtsRequest`, and the `StreamHeader` of each `AudioChunk`) that says what happens when it arrives while other streams are playing. Values are the `StreamHeader.HANDLE_*` constants:
+Each stream carries a `handle` (in `PlayFile`, `TtsRequest`, the goals of the `say` and `play` actions, and the `StreamHeader` of each `AudioChunk`) that says what happens when it arrives while other streams are playing. Values are the `StreamHeader.HANDLE_*` constants:
 
 | Value | Name | Behavior |
 |-------|------|----------|
@@ -132,6 +153,13 @@ ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
 # Play a file after any current playback finishes
 ros2 topic pub --once /play_file_local audio2_stream_msgs/msg/PlayFile \
   "{path: '/path/to/audio.wav', handle: 2}"
+
+# Speak, and wait until the speech has played (shows feedback and the result)
+ros2 action send_goal --feedback /say audio2_stream_msgs/action/Say \
+  "{text: 'one two three', provider: {name: 'tone'}}"
+
+# Play a file, and wait until it has played
+ros2 action send_goal /play audio2_stream_msgs/action/Play "{path: '/path/to/audio.wav'}"
 ```
 
 ## Notes

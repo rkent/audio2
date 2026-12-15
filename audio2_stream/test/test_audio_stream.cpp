@@ -1129,7 +1129,43 @@ TEST_F(AudioStreamTest, SndFileSourceKeepsAudioWhenQueueFull)
   }
   EXPECT_TRUE(stream->source_done());
   EXPECT_EQ(samples, static_cast<std::size_t>(samplerate * channels));
+  // Played to the end: no error
+  EXPECT_FALSE(stream->error().has_value()) << *stream->error();
   stream->shutdown();
+}
+
+/**
+ * Test that a stream whose source fails reports why, which audio2_play_node gives as the result
+ * of a play goal.
+ */
+TEST_F(AudioStreamTest, StreamReportsSourceError)
+{
+  auto stream = std::make_unique<AudioStream>(
+    std::make_unique<SndFileSource>("/nonexistent/file.wav"), nullptr, "source error test", 100);
+  ASSERT_FALSE(stream->start().has_value());
+  ASSERT_TRUE(wait_for([&] {return stream->source_done();}));
+  auto error = stream->error();
+  ASSERT_TRUE(error.has_value());
+  EXPECT_NE(error->find("Cannot open file </nonexistent/file.wav>"), std::string::npos) << *error;
+  stream->shutdown();
+}
+
+/**
+ * Test that a stream keeps its first error, and none reported once it is stopping, since
+ * stopping a stream partway can make its source or sink fail.
+ */
+TEST_F(AudioStreamTest, StreamKeepsFirstErrorBeforeStop)
+{
+  AudioStream stream(nullptr, nullptr, "error order test");
+  EXPECT_FALSE(stream.error().has_value());
+  stream.report_error("first");
+  stream.report_error("second");
+  EXPECT_EQ(stream.error(), std::optional<std::string>("first"));
+
+  AudioStream stopped(nullptr, nullptr, "stopped error test");
+  stopped.request_shutdown();
+  stopped.report_error("after stop");
+  EXPECT_FALSE(stopped.error().has_value());
 }
 
 int main(int argc, char ** argv)

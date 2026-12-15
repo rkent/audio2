@@ -31,6 +31,9 @@ import time
 import unittest
 import wave
 
+from action_msgs.msg import GoalStatus
+
+from audio2_stream_msgs.action import Play, Say
 from audio2_stream_msgs.msg import AudioChunk, StreamHeader, TtsProvider, TtsRequest
 
 import domain_coordinator
@@ -43,6 +46,7 @@ import launch_testing
 from launch_testing.actions import ReadyToTest
 
 import rclpy
+from rclpy.action import ActionClient
 from rclpy.node import Node
 
 from unique_identifier_msgs.msg import UUID
@@ -79,6 +83,12 @@ def make_wav_chunk(samplerate, channels, frames):
         wav.setframerate(samplerate)
         wav.writeframes(b''.join(frame_samples))
     return buffer.getvalue()
+
+
+# Sound files for the play action: 1 s and 0.5 s of 48000 Hz stereo
+FIXTURES = Path(__file__).resolve().parent.parent / 'test_fixtures'
+LONG_FILE = str(FIXTURES / 'test_audio.wav')
+SHORT_FILE = str(FIXTURES / 'test_audio_short.wav')
 
 
 # The port in the installed voca-http template, which the fake server stands in for
@@ -316,6 +326,139 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         self.publish_tts('tone', '')
         proc_output.assertWaitFor('TTS text cannot be empty', process=node_under_test,
                                   timeout=10)
+
+    def action_client(self, action_type, name):
+        """Return a client of one of the node's actions, once its server is found."""
+        client = ActionClient(self.test_node, action_type, name)
+        self.addCleanup(client.destroy)
+        self.assertTrue(client.wait_for_server(timeout_sec=10.0),
+                        f'audio2_play_node should serve the {name} action')
+        return client
+
+    def spin_until(self, done, timeout=10.0):
+        """Spin the test node until done() is true, or timeout. Return done()."""
+        deadline = time.monotonic() + timeout
+        while not done() and time.monotonic() < deadline:
+            rclpy.spin_once(self.test_node, timeout_sec=0.05)
+        return done()
+
+    def send_goal(self, client, goal):
+        """Send a goal, and return its handle and the list its feedback states are added to."""
+        states = []
+        future = client.send_goal_async(
+            goal, feedback_callback=lambda message: states.append(message.feedback.state))
+        self.assertTrue(self.spin_until(future.done), 'the goal should be answered')
+        handle = future.result()
+        self.assertTrue(handle.accepted, 'the goal should be accepted')
+        return handle, states
+
+    def wait_result(self, handle, timeout=20.0):
+        """Wait for a goal to end, and return its action status and result."""
+        future = handle.get_result_async()
+        self.assertTrue(self.spin_until(future.done, timeout), 'the goal should end')
+        return future.result().status, future.result().result
+
+    def play_loop(self):
+        """Start playing the long file in a loop, and return its goal handle once it plays."""
+        client = self.action_client(Play, 'play')
+        handle, states = self.send_goal(client, Play.Goal(path=LONG_FILE, loop=True))
+        self.assertTrue(self.spin_until(lambda: Play.Feedback.PLAYING in states),
+                        'the loop should start playing')
+        return handle
+
+    def cancel(self, handle):
+        """Cancel a goal and check that it ends as cancelled."""
+        future = handle.cancel_goal_async()
+        self.assertTrue(self.spin_until(future.done), 'the cancel request should be answered')
+        status, result = self.wait_result(handle)
+        self.assertEqual(status, GoalStatus.STATUS_CANCELED)
+        self.assertEqual(result.status, Play.Result.CANCELED, result.message)
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_say_action_reports_done(self):
+        """Test that a say goal succeeds once its speech has played."""
+        client = self.action_client(Say, 'say')
+        handle, states = self.send_goal(
+            client, Say.Goal(provider=TtsProvider(name='tone'), text='say action test'))
+        status, result = self.wait_result(handle)
+        self.assertEqual(result.status, Say.Result.DONE, result.message)
+        self.assertEqual(status, GoalStatus.STATUS_SUCCEEDED)
+        self.assertIn(Say.Feedback.PLAYING, states)
+
+    def test_say_action_bad_request_fails(self):
+        """Test that a say goal for a provider that does not exist fails, saying why."""
+        client = self.action_client(Say, 'say')
+        handle, _ = self.send_goal(
+            client, Say.Goal(provider=TtsProvider(name='no-such-provider'), text='hello'))
+        status, result = self.wait_result(handle)
+        self.assertEqual(status, GoalStatus.STATUS_ABORTED)
+        self.assertEqual(result.status, Say.Result.FAILED)
+        self.assertEqual(result.message, 'Unsupported TTS provider no-such-provider')
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_say_action_engine_error_fails(self):
+        """Test that a say goal whose engine fails ends with the engine's error."""
+        client = self.action_client(Say, 'say')
+        # The tone engine's voice is a frequency
+        handle, _ = self.send_goal(
+            client, Say.Goal(provider=TtsProvider(name='tone', voice='loud'), text='hello'))
+        status, result = self.wait_result(handle)
+        self.assertEqual(status, GoalStatus.STATUS_ABORTED)
+        self.assertEqual(result.status, Say.Result.FAILED)
+        self.assertIn('voice must be a frequency', result.message)
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_play_action_missing_file_fails(self):
+        """Test that a play goal for a file that cannot be opened fails, saying why."""
+        client = self.action_client(Play, 'play')
+        handle, _ = self.send_goal(client, Play.Goal(path='/nonexistent/sound.wav'))
+        status, result = self.wait_result(handle)
+        self.assertEqual(status, GoalStatus.STATUS_ABORTED)
+        self.assertEqual(result.status, Play.Result.FAILED)
+        self.assertIn('Cannot open file </nonexistent/sound.wav>', result.message)
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_play_action_cancel_stops_loop(self):
+        """Test that cancelling a looping play goal stops it, ending the goal as cancelled."""
+        self.cancel(self.play_loop())
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_play_action_handles_report_stopped_and_ignored(self):
+        """Test the results of goals ignored (HANDLE_IGNORE) and cancelled (HANDLE_CANCEL)."""
+        loop = self.play_loop()
+        client = self.action_client(Play, 'play')
+
+        ignored, _ = self.send_goal(
+            client, Play.Goal(path=SHORT_FILE, handle=StreamHeader.HANDLE_IGNORE))
+        status, result = self.wait_result(ignored)
+        self.assertEqual(status, GoalStatus.STATUS_ABORTED)
+        self.assertEqual(result.status, Play.Result.IGNORED, result.message)
+
+        cancelling, _ = self.send_goal(
+            client, Play.Goal(path=SHORT_FILE, handle=StreamHeader.HANDLE_CANCEL))
+        status, result = self.wait_result(loop)
+        self.assertEqual(status, GoalStatus.STATUS_ABORTED)
+        self.assertEqual(result.status, Play.Result.STOPPED, result.message)
+        self.assertIn('HANDLE_CANCEL', result.message)
+        status, result = self.wait_result(cancelling)
+        self.assertEqual(result.status, Play.Result.DONE, result.message)
+
+    @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
+    def test_play_action_queued_goal_reports_queued_then_playing(self):
+        """Test that a queued goal reports QUEUED, then PLAYING once the streams before it end."""
+        loop = self.play_loop()
+        client = self.action_client(Play, 'play')
+        queued, states = self.send_goal(
+            client, Play.Goal(path=SHORT_FILE, handle=StreamHeader.HANDLE_QUEUE))
+        self.assertTrue(self.spin_until(lambda: Play.Feedback.QUEUED in states),
+                        'the goal should report that it is queued')
+        self.assertNotIn(Play.Feedback.PLAYING, states)
+
+        self.cancel(loop)
+        status, result = self.wait_result(queued)
+        self.assertEqual(result.status, Play.Result.DONE, result.message)
+        self.assertEqual(status, GoalStatus.STATUS_SUCCEEDED)
+        self.assertEqual(states, [Play.Feedback.QUEUED, Play.Feedback.PLAYING])
 
 
 @launch_testing.post_shutdown_test()

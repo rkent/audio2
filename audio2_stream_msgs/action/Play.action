@@ -1,0 +1,26 @@
+# Play a sound file (audio2_play_node's play action). The result is sent when the file has played
+# out, or when it is cancelled, stopped, ignored or fails.
+
+# The file, in any format libsndfile reads (WAV, FLAC, Ogg Vorbis, Ogg Opus, MP3, ...)
+string path
+
+# Play the file over and over until the goal is cancelled
+bool loop
+
+# How to handle this stream with respect to other streams; values are StreamHeader.HANDLE_*
+uint8 handle 0
+---
+# How the request ended
+uint8 DONE = 0      # Played to the end
+uint8 CANCELED = 1  # Stopped by cancelling this goal
+uint8 STOPPED = 2   # Stopped by another request: a stream with HANDLE_CANCEL, or PLAY_STOP of the file
+uint8 IGNORED = 3   # Not played: HANDLE_IGNORE, and other streams were playing
+uint8 FAILED = 4    # Not played, or not to the end: a bad request, an unreadable file, a device error
+uint8 status
+
+# Why, for every status but DONE
+string message
+---
+uint8 QUEUED = 0   # Waiting for other streams to finish (HANDLE_QUEUE)
+uint8 PLAYING = 1  # Started
+uint8 state

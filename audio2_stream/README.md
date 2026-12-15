@@ -91,6 +91,15 @@ ros2 topic pub --once /tts_request audio2_stream_msgs/msg/TtsRequest "{text: 'Ne
 
 See [doc/Nodes/audio2_play_node.md](doc/Nodes/audio2_play_node.md#stream-handling) for details.
 
+To know when the audio has played, use the node's `say` and `play` actions in place of the
+topics. Their result comes when the speech or file has played, or says why it did not:
+
+```bash
+ros2 action send_goal /say audio2_stream_msgs/action/Say "{text: 'Hello from audio two'}"
+```
+
+See [Actions](doc/Nodes/audio2_play_node.md#actions).
+
 Stop the node with Ctrl-C.
 
 ## Echo cancellation

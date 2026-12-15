@@ -246,8 +246,8 @@ void DeviceSink::run(AudioStream * audio_stream)
   while (!done && !audio_stream->stopping()) {
     std::string error_str = proxy_->get_error();
     if (error_str.length() > 0) {
-      RCLCPP_ERROR(alog::stream(), "Audio device error playing <%s>: %s",
-        audio_stream->description().c_str(), error_str.c_str());
+      audio_stream->report_error("Audio device error playing <" +
+        audio_stream->description() + ">: " + error_str);
       break;
     }
         // Wait to pop from queue
@@ -259,13 +259,13 @@ void DeviceSink::run(AudioStream * audio_stream)
       if (!audio_stream->parms_fixed()) {
         auto fix_result = audio_stream->fix_parms();
         if (fix_result.has_value()) {
-          RCLCPP_ERROR(alog::stream(), "Error fixing audio parameters for DeviceSink: %s",
-            fix_result->c_str());
+          audio_stream->report_error("Error fixing audio parameters for DeviceSink: " +
+            *fix_result);
           break;
         }
       }
       if (!audio_stream->parms_fixed()) {
-        RCLCPP_ERROR(alog::stream(), "Audio parameters still not fixed");
+        audio_stream->report_error("Audio parameters still not fixed");
         break;
       }
           // ToDo: vary format depending on sfg format
@@ -273,8 +273,7 @@ void DeviceSink::run(AudioStream * audio_stream)
 
       auto open_result = open(AudioDirection::Playback, audio_stream);
       if (open_result.has_value()) {
-        RCLCPP_ERROR(alog::stream(), "Failed to open audio device in DeviceSink: %s",
-          open_result->c_str());
+        audio_stream->report_error("Failed to open audio device in DeviceSink: " + *open_result);
         // Leave through the common exit, which completes the stream's shutdown. Returning
         // here would leave the stream counted as running forever.
         break;
@@ -320,8 +319,7 @@ void DeviceSink::run(AudioStream * audio_stream)
       int write_result = write_float(samples,
           static_cast<int>(chunk_.size() / sizeof(float)), audio_stream->channels());
       if (write_result < 0) {
-        RCLCPP_ERROR(alog::stream(), "Error writing to audio device: %s",
-          proxy_->get_error().c_str());
+        audio_stream->report_error("Error writing to audio device: " + proxy_->get_error());
       } else {
         tap_echo_reference(audio_stream, samples, write_result);
       }
@@ -689,15 +687,13 @@ void SndFileSource::run(AudioStream * audio_stream)
   do {
     auto open_result = open();
     if (open_result.has_value()) {
-      RCLCPP_ERROR(alog::stream(), "Cannot open file <%s>: %s", file_path_.c_str(),
-          open_result.value().c_str());
+      audio_stream->report_error("Cannot open file <" + file_path_ + ">: " + *open_result);
       break;
     }
     auto fix_result = audio_stream->fix_parms();
     if (fix_result.has_value()) {
-      RCLCPP_ERROR(alog::stream(), "Error fixing audio parameters for file <%s>: %s",
-        file_path_.c_str(),
-          fix_result.value().c_str());
+      audio_stream->report_error("Error fixing audio parameters for file <" + file_path_ +
+        ">: " + *fix_result);
       break;
     }
     audio_stream->process_fileh(sndfileh_, loop_);
@@ -993,10 +989,10 @@ void AudioStream::run_sink_thread()
   try {
     sink_->run(this);
   } catch (const std::exception & e) {
-    RCLCPP_ERROR(alog::stream(), "Sink of <%s> failed: %s", description_.c_str(), e.what());
+    report_error("Sink of <" + description_ + "> failed: " + e.what());
     shutdown();
   } catch (...) {
-    RCLCPP_ERROR(alog::stream(), "Sink of <%s> failed: unknown exception", description_.c_str());
+    report_error("Sink of <" + description_ + "> failed: unknown exception");
     shutdown();
   }
   sink_done_.store(true);
@@ -1008,14 +1004,32 @@ void AudioStream::run_source_thread()
   try {
     source_->run(this);
   } catch (const std::exception & e) {
-    RCLCPP_ERROR(alog::stream(), "Source of <%s> failed: %s", description_.c_str(), e.what());
+    report_error("Source of <" + description_ + "> failed: " + e.what());
     end_stream();
   } catch (...) {
-    RCLCPP_ERROR(alog::stream(), "Source of <%s> failed: unknown exception", description_.c_str());
+    report_error("Source of <" + description_ + "> failed: unknown exception");
     end_stream();
   }
   source_done_.store(true);
   source_done_.notify_all();
+}
+
+std::optional<std::string> AudioStream::error() const
+{
+  std::lock_guard<std::mutex> lock(error_mutex_);
+  return error_;
+}
+
+void AudioStream::report_error(const std::string & error)
+{
+  RCLCPP_ERROR(alog::stream(), "%s", error.c_str());
+  if (stopping()) {
+    return;  // Stopped on request: errors from cutting the audio short are expected
+  }
+  std::lock_guard<std::mutex> lock(error_mutex_);
+  if (!error_) {
+    error_ = error;
+  }
 }
 
 void AudioStream::request_shutdown()
@@ -1107,7 +1121,7 @@ void AudioStream::process_fileh(SndfileHandle & fileh, bool loop)
     error = flush_source_audio();  // Discards the partial chunk once shutdown is requested
   }
   if (error) {
-    RCLCPP_ERROR(alog::stream(), "Cannot play <%s>: %s", description_.c_str(), error->c_str());
+    report_error("Cannot play <" + description_ + ">: " + *error);
   }
 }
 
@@ -1116,7 +1130,7 @@ void AudioStream::loop_fileh(SndfileHandle & fileh)
   const int channels = fileh.channels();
   const sf_count_t length = fileh.frames();
   if (length <= 0) {
-    RCLCPP_ERROR(alog::stream(), "Cannot loop <%s>: the file has no audio", description_.c_str());
+    report_error("Cannot loop <" + description_ + ">: the file has no audio");
     return;
   }
   // The seam replaces the file's last fade frames with them faded out, mixed with its first
@@ -1128,8 +1142,7 @@ void AudioStream::loop_fileh(SndfileHandle & fileh)
   std::vector<float> seam(head.size());
   std::vector<float> buffer(static_cast<std::size_t>(queue_frames_) * channels);
   if (fileh.readf(head.data(), fade) != fade || fileh.seek(0, SEEK_SET) != 0) {
-    RCLCPP_ERROR(alog::stream(), "Cannot loop <%s>: cannot read or seek in the file",
-      description_.c_str());
+    report_error("Cannot loop <" + description_ + ">: cannot read or seek in the file");
     return;
   }
 
@@ -1179,7 +1192,7 @@ void AudioStream::loop_fileh(SndfileHandle & fileh)
     error = flush_source_audio();  // Discards the partial chunk once shutdown is requested
   }
   if (error) {
-    RCLCPP_ERROR(alog::stream(), "Cannot loop <%s>: %s", description_.c_str(), error->c_str());
+    report_error("Cannot loop <" + description_ + ">: " + *error);
   }
 }
 
@@ -1411,8 +1424,7 @@ void TtsSource::run(AudioStream * audio_stream)
 
   // Errors after a stop are expected, from requests cancelled partway
   if (error && !stop.load()) {
-    RCLCPP_ERROR(alog::stream(), "TtsSource: text-to-speech engine %s failed: %s", name.c_str(),
-      error->c_str());
+    audio_stream->report_error("TtsSource: text-to-speech engine " + name + " failed: " + *error);
   }
   // push to queue one last time to signal end of stream
   audio_stream->end_stream();

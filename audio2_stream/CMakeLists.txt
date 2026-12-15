@@ -18,6 +18,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
 find_package(std_srvs REQUIRED)
 # Find sndfile library from debian package, it does not seem to have a CMake package
 find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
@@ -159,6 +160,7 @@ target_link_libraries(audio2_play_node
     ${SNDFILE_LIBRARIES}
     CURL::libcurl
     rclcpp::rclcpp
+    rclcpp_action::rclcpp_action
     ${audio2_stream_msgs_TARGETS}
 )
 
@@ -191,6 +193,7 @@ target_link_libraries(audio2_node
     ${SNDFILE_LIBRARIES}
     CURL::libcurl
     rclcpp::rclcpp
+    rclcpp_action::rclcpp_action
     ${audio2_stream_msgs_TARGETS}
 )
 
