@@ -28,6 +28,11 @@ externalproject_add(dizione_upstream
   GIT_TAG "${DIZIONE_GIT_TAG}"
   # Do not contact the remote again once the pinned commit has been fetched
   UPDATE_DISCONNECTED TRUE
+  # git's progress messages ("Cloning into ...", "HEAD is now at ...") go to logs in the
+  # build directory rather than colcon's stderr; a failing step still prints its log
+  LOG_DOWNLOAD TRUE
+  LOG_UPDATE TRUE
+  LOG_OUTPUT_ON_FAILURE TRUE
   CONFIGURE_COMMAND ""
   BUILD_COMMAND
     ${CMAKE_COMMAND} -E rm -rf "${DIZIONE_STAGING_DIR}"

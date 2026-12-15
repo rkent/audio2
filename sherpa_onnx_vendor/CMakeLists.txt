@@ -72,6 +72,11 @@ externalproject_add(sherpa_onnx_upstream
   GIT_SHALLOW FALSE
   # Do not contact the remote again once the pinned commit has been fetched
   UPDATE_DISCONNECTED TRUE
+  # git's progress messages ("Cloning into ...", "HEAD is now at ...") go to logs in the
+  # build directory rather than colcon's stderr; a failing step still prints its log
+  LOG_DOWNLOAD TRUE
+  LOG_UPDATE TRUE
+  LOG_OUTPUT_ON_FAILURE TRUE
   ${SHERPA_ONNX_DIR_ARGS}
   CMAKE_ARGS
     -DCMAKE_BUILD_TYPE=Release
