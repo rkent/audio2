@@ -350,7 +350,7 @@ class AUDIO2_STREAM_PUBLIC AudioTerminal
 {
 public:
   AudioTerminal()
-  :rw_format_(SFG_FLOAT),
+  :rw_format_(SFG_RW_FORMAT),
     config_ranges_(std::make_unique<AudioConfigRanges>()),
     are_parms_bound_(false)
   {}
@@ -415,8 +415,9 @@ public:
   void close();
 
 protected:
-  // sample_format_ as a format to convert the stream's float audio to and from; set by open()
-  SfgRwFormat device_rw_format_ = SFG_FLOAT;
+  // sample_format_ as a format to convert the stream's audio (SFG_RW_FORMAT) to and from; set by
+  // open()
+  SfgRwFormat device_rw_format_ = SFG_RW_FORMAT;
   // Audio in the device's format, when it is not float
   std::vector<uint8_t> device_buffer_;
 };

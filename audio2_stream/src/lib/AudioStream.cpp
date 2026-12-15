@@ -414,13 +414,15 @@ void DeviceSink::set_echo_reference(std::shared_ptr<audio2_stream::EchoReference
 
 int DeviceSink::write_float(const float * data, int samples, int channels)
 {
-  if (device_rw_format_ == SFG_FLOAT) {
+  // The stream's audio (SFG_RW_FORMAT) arrives here as float
+  static_assert(SFG_RW_FORMAT == SFG_FLOAT);
+  if (device_rw_format_ == SFG_RW_FORMAT) {
     return proxy_->write(samples, const_cast<float *>(data), channels,
       nullptr);  // No shutdown flag, so that what is written is played out
   }
   device_buffer_.resize(static_cast<std::size_t>(std::max(samples, 0)) *
     sample_size_from_sfg_format(device_rw_format_));
-  if (convert_types(SFG_FLOAT, device_rw_format_, data, device_buffer_.data(), samples) !=
+  if (convert_types(SFG_RW_FORMAT, device_rw_format_, data, device_buffer_.data(), samples) !=
     samples)
   {
     RCLCPP_ERROR(alog::stream(), "Cannot convert audio to the device's sample format %d",
@@ -485,10 +487,11 @@ void DeviceSource::run(AudioStream * audio_stream)
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
-    // Read float audio straight into the chunk; other formats are converted to float
+    // Read audio in the stream's format (SFG_RW_FORMAT) straight into the chunk; other formats
+    // are converted to it
     const int chunk_samples = audio_stream->queue_frames() * audio_stream->channels();
     void * read_buffer = audio_data.data();
-    if (device_rw_format_ != SFG_FLOAT) {
+    if (device_rw_format_ != SFG_RW_FORMAT) {
       device_buffer_.resize(static_cast<std::size_t>(chunk_samples) *
         sample_size_from_sfg_format(device_rw_format_));
       read_buffer = device_buffer_.data();
@@ -500,8 +503,8 @@ void DeviceSource::run(AudioStream * audio_stream)
         audio_stream->description().c_str(), proxy_->get_error().c_str());
       break;
     }
-    if (device_rw_format_ != SFG_FLOAT &&
-      convert_types(device_rw_format_, SFG_FLOAT, device_buffer_.data(), audio_data.data(),
+    if (device_rw_format_ != SFG_RW_FORMAT &&
+      convert_types(device_rw_format_, SFG_RW_FORMAT, device_buffer_.data(), audio_data.data(),
       read_result) != read_result)
     {
       RCLCPP_ERROR(alog::stream(), "Cannot convert audio from the device's sample format %d",
@@ -817,7 +820,7 @@ void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message
   }
 
   // Queued in pieces of a queue chunk each, in the sink's format
-  const auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
+  const auto w_format = (sink_) ? sink_->rw_format_ : SFG_RW_FORMAT;
   const std::size_t piece_samples = static_cast<std::size_t>(queue_frames_) * audio.channels;
   std::vector<uint8_t> w_buffer;
   for (std::size_t offset = 0;
@@ -1257,7 +1260,7 @@ std::optional<std::string> AudioStream::push_source_chunk(
   const uint8_t * data, int samples,
   SfgRwFormat r_format)
 {
-  auto w_format = (sink_) ? sink_->rw_format_ : SFG_FLOAT;
+  auto w_format = (sink_) ? sink_->rw_format_ : SFG_RW_FORMAT;
   std::vector<uint8_t> w_buffer(static_cast<std::size_t>(samples) *
     sample_size_from_sfg_format(w_format));
   int samples_converted = convert_types(r_format, w_format, data, w_buffer.data(), samples);
