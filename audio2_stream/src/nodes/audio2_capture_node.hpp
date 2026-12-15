@@ -72,12 +72,12 @@ public:
     param_desc.description = "Number of audio channels for capture";
     param_desc.additional_constraints = "Must be a positive integer (typically 1 or 2).";
     param_desc.read_only = false;
-    this->declare_parameter<int>("channels", 2, param_desc);
+    this->declare_parameter<int>("channels", DEFAULT_CHANNELS, param_desc);
 
     param_desc.description = "Sample rate for audio capture";
     param_desc.additional_constraints = "Must be a positive integer (e.g., 44100, 48000).";
     param_desc.read_only = false;
-    this->declare_parameter<int>("samplerate", 48000, param_desc);
+    this->declare_parameter<int>("samplerate", DEFAULT_SAMPLERATE, param_desc);
 
     param_desc.description = "Number of frames per audio chunk in the stream";
     param_desc.additional_constraints = "Must be a positive integer.";

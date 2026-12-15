@@ -66,7 +66,7 @@ constexpr SampleFormat from_alsa_format(snd_pcm_format_t format)
 typedef struct AlsaHwParams
 {
   const char *device = DEFAULT_DEVICE_NAME;
-  unsigned int channels = 1;
+  unsigned int channels = DEFAULT_CHANNELS;
   snd_pcm_uframes_t buffer_size = DEVICE_BUFFER_SIZE;
   snd_pcm_uframes_t period_size = DEVICE_PERIOD_SIZE;
   snd_pcm_access_t access = SND_PCM_ACCESS_RW_INTERLEAVED;

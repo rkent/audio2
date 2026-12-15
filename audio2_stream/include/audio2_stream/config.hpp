@@ -47,10 +47,6 @@ const int STREAM_QUEUE_FRAMES = 480;
 const int DEVICE_PERIOD_SIZE = 1024;
 const int DEVICE_BUFFER_PERIODS = 4;
 const long unsigned int DEVICE_BUFFER_SIZE = DEVICE_PERIOD_SIZE * DEVICE_BUFFER_PERIODS;
-// TODO(rkent): this is locking out pipewire, and vice versa when pipewire is active.
-//   The issue is that in Docker, I am not connecting to pipewire, but
-//   to a dmixer device. Apparently I can't do that.
-// "default" selects the system default device (ALSA) or default endpoint (WASAPI)
 #define DEFAULT_DEVICE_NAME "default"
 const SampleFormat DEFAULT_SAMPLE_FORMAT = SampleFormat::Float;
 const int DEFAULT_CHANNELS = 2;

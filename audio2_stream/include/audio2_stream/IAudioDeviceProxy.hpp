@@ -35,7 +35,7 @@ enum class AudioDirection
 struct DeviceParams
 {
   std::string device = DEFAULT_DEVICE_NAME;
-  unsigned int channels = 1;
+  unsigned int channels = DEFAULT_CHANNELS;
   unsigned int samplerate = DEFAULT_SAMPLERATE;
   SampleFormat format = DEFAULT_SAMPLE_FORMAT;
   unsigned long period_frames = DEVICE_PERIOD_SIZE;
