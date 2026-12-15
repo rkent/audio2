@@ -14,8 +14,6 @@
 
 #include "audio2_stream/SttStream.hpp"
 
-#include <speex/speex_resampler.h>
-
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -26,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "audio2_stream/AudioConverter.hpp"
 #include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
 
@@ -40,112 +39,6 @@ const rclcpp::Logger & stt_logger()
   static const rclcpp::Logger logger = rclcpp::get_logger("audio2_stream.stt");
   return logger;
 }
-
-// Speex resampler quality, 0 (fastest) to 10 (best)
-constexpr int RESAMPLER_QUALITY = 5;
-
-// Converts audio of any rate and channel count to an engine's input format
-class Converter
-{
-public:
-  explicit Converter(SttInputFormat format)
-  : format_(format) {}
-
-  ~Converter()
-  {
-    if (resampler_) {
-      speex_resampler_destroy(resampler_);
-    }
-  }
-
-  Converter(const Converter &) = delete;
-  Converter & operator=(const Converter &) = delete;
-
-  // Convert frames frames of interleaved audio; the result is in out (replaced)
-  void convert(
-    const float * samples, std::size_t frames, int samplerate, int channels,
-    std::vector<float> & out)
-  {
-    const int out_channels = format_.channels;
-    mixed_.resize(frames * out_channels);
-    for (std::size_t f = 0; f < frames; ++f) {
-      const float * in = samples + f * channels;
-      float * o = mixed_.data() + f * out_channels;
-      if (out_channels == 1 && channels > 1) {
-        float sum = 0.0f;
-        for (int c = 0; c < channels; ++c) {
-          sum += in[c];
-        }
-        o[0] = sum / static_cast<float>(channels);
-      } else {
-        // The same channels, the first of more, or mono copied to each
-        for (int c = 0; c < out_channels; ++c) {
-          o[c] = in[c % channels];
-        }
-      }
-    }
-
-    if (samplerate == format_.samplerate) {
-      out.swap(mixed_);
-      return;
-    }
-    if (samplerate != resampler_rate_) {
-      if (resampler_) {
-        speex_resampler_destroy(resampler_);
-        resampler_ = nullptr;
-      }
-      int err = 0;
-      resampler_ = speex_resampler_init(static_cast<spx_uint32_t>(out_channels),
-          static_cast<spx_uint32_t>(samplerate), static_cast<spx_uint32_t>(format_.samplerate),
-          RESAMPLER_QUALITY, &err);
-      if (!resampler_) {
-        throw std::runtime_error(std::string("cannot create resampler: ") +
-                speex_resampler_strerror(err));
-      }
-      resampler_rate_ = samplerate;
-    }
-    resample(mixed_.data(), frames, out);
-  }
-
-  // The audio the resampler still holds, pushed out with silence
-  void flush(std::vector<float> & out)
-  {
-    out.clear();
-    if (!resampler_) {
-      return;
-    }
-    const auto latency = static_cast<std::size_t>(speex_resampler_get_input_latency(resampler_));
-    std::vector<float> silence(latency * format_.channels, 0.0f);
-    resample(silence.data(), latency, out);
-  }
-
-private:
-  void resample(const float * in, std::size_t frames, std::vector<float> & out)
-  {
-    const auto out_capacity = frames * format_.samplerate / resampler_rate_ + 64;
-    out.resize(out_capacity * format_.channels);
-    std::size_t in_done = 0;
-    std::size_t out_done = 0;
-    while (in_done < frames && out_done < out_capacity) {
-      auto in_len = static_cast<spx_uint32_t>(frames - in_done);
-      auto out_len = static_cast<spx_uint32_t>(out_capacity - out_done);
-      speex_resampler_process_interleaved_float(resampler_,
-        in + in_done * format_.channels, &in_len,
-        out.data() + out_done * format_.channels, &out_len);
-      if (in_len == 0 && out_len == 0) {
-        break;
-      }
-      in_done += in_len;
-      out_done += out_len;
-    }
-    out.resize(out_done * format_.channels);
-  }
-
-  SttInputFormat format_;
-  SpeexResamplerState * resampler_ = nullptr;
-  int resampler_rate_ = 0;
-  std::vector<float> mixed_;
-};
 
 // Audio waiting for the engine, as decoded from chunks
 struct Item
@@ -268,7 +161,7 @@ struct SttStream::Impl
     RCLCPP_INFO(stt_logger(), "Transcribing <%s> with %s", params.description.c_str(),
       slot->name().c_str());
 
-    Converter converter(format);
+    AudioConverter converter(format.samplerate, format.channels);
     std::vector<float> converted;
     // All the audio waiting is fed at once. An engine that falls behind, waiting on a
     // transcription, then sees the speech it has missed in one piece: it gives one partial

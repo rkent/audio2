@@ -98,6 +98,7 @@ add_library(
     src/lib/chunk_qos.cpp
     src/lib/SttEngineRegistry.cpp
     src/lib/SttStream.cpp
+    src/lib/AudioConverter.cpp
     src/lib/HttpSttEngine.cpp
     src/lib/EnergyVoiceDetector.cpp
     src/lib/whisper_languages.cpp
@@ -242,9 +243,14 @@ target_include_directories(stt_engine INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(stt_engine INTERFACE rclcpp::rclcpp)
-install(TARGETS tts_engine stt_engine EXPORT export_${PROJECT_NAME})
+# The library (audio2_stream::audio2_stream) too, for packages that work with AudioChunk messages
+# (such as audio2_audio_common): chunk_codec.hpp, chunk_qos.hpp, AudioConverter.hpp
+install(TARGETS tts_engine stt_engine ${PROJECT_NAME} EXPORT export_${PROJECT_NAME}
+  LIBRARY DESTINATION lib
+  ARCHIVE DESTINATION lib
+  RUNTIME DESTINATION bin)
 ament_export_targets(export_${PROJECT_NAME})
-ament_export_dependencies(rclcpp)
+ament_export_dependencies(rclcpp audio2_stream_msgs)
 
 # Python helper for text-to-speech workers (doc/tts_worker_protocol.md)
 ament_python_install_package(audio2_stream_tts_worker)
@@ -631,7 +637,6 @@ if(BUILD_TESTING)
 endif()
 
 install(TARGETS
-  ${PROJECT_NAME}
   ${PROJECT_NAME}_components
   ${PROJECT_NAME}_tone_engine
   ${PROJECT_NAME}_level_engine
