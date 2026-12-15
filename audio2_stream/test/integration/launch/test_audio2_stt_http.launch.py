@@ -204,13 +204,14 @@ class TestAudio2SttHttp(unittest.TestCase):
             for data in chunks:
                 sequence += 1
                 message = AudioChunk()
-                message.header.uuid = uuid
-                message.header.sequence = sequence
-                message.header.description = 'http test'
-                message.header.encoding = StreamHeader.ENCODING_PCM_S16LE
-                message.header.sample_rate = SAMPLERATE
-                message.header.channels = 1
-                message.header.chunk_start_time.sec = 1000
+                message.stream.uuid = uuid
+                message.stream.sequence = sequence
+                message.stream.description = 'http test'
+                message.stream.encoding = StreamHeader.ENCODING_PCM_S16LE
+                message.stream.sample_rate = SAMPLERATE
+                message.stream.channels = 1
+                message.header.stamp.sec = 1000
+                message.header.frame_id = 'mic_link'
                 message.data = data
                 publisher.publish(message)
                 time.sleep(0.002)
@@ -226,8 +227,8 @@ class TestAudio2SttHttp(unittest.TestCase):
         # 0.5 s tone, 0.3 s silence
         send([tone] * 50 + [silence] * 30)
         end_of_stream = AudioChunk()
-        end_of_stream.header.uuid = uuid
-        end_of_stream.header.sequence = StreamHeader.SEQUENCE_EOS
+        end_of_stream.stream.uuid = uuid
+        end_of_stream.stream.sequence = StreamHeader.SEQUENCE_EOS
         publisher.publish(end_of_stream)
 
         deadline = time.time() + 15.0
@@ -240,8 +241,9 @@ class TestAudio2SttHttp(unittest.TestCase):
             self.assertEqual(result.language, 'en')
             self.assertAlmostEqual(result.confidence, math.exp(-0.1), places=4)
             self.assertEqual(list(result.stream_uuid.uuid), list(uuid.uuid))
+            self.assertEqual(result.header.frame_id, 'mic_link', "the stream's frame")
         first = self.results[0]
-        start = first.start_time.sec + first.start_time.nanosec * 1e-9
+        start = first.header.stamp.sec + first.header.stamp.nanosec * 1e-9
         # The speech starts at 0.3 s; the request includes 0.2 s of padding before it
         self.assertAlmostEqual(start, 1000.1, delta=0.05)
 

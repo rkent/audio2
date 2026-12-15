@@ -79,9 +79,9 @@ TEST_P(AudioChunkCodec, RoundTripPreservesSamples)
       tc.samplerate, tc.encoding, chunk);
   ASSERT_FALSE(err.has_value()) << *err;
   ASSERT_FALSE(chunk.data.empty());
-  EXPECT_EQ(chunk.header.encoding, tc.encoding.encoding);
-  EXPECT_EQ(chunk.header.sample_rate, static_cast<uint32_t>(tc.samplerate));
-  EXPECT_EQ(chunk.header.channels, tc.channels);
+  EXPECT_EQ(chunk.stream.encoding, tc.encoding.encoding);
+  EXPECT_EQ(chunk.stream.sample_rate, static_cast<uint32_t>(tc.samplerate));
+  EXPECT_EQ(chunk.stream.channels, tc.channels);
 
   int samplerate = 0;
   int channels = 0;
@@ -157,7 +157,7 @@ TEST(AudioChunkCodecLayout, FullScaleS16Clamps)
 TEST(AudioChunkCodecErrors, RawChunkNeedsItsFormat)
 {
   AudioChunk chunk;
-  chunk.header.encoding = StreamHeader::ENCODING_PCM_S16LE;
+  chunk.stream.encoding = StreamHeader::ENCODING_PCM_S16LE;
   chunk.data = {0, 0, 0, 0};
   DecodedAudio audio;
   auto err = audio2_stream::decode_chunk_audio(chunk, audio);
@@ -165,8 +165,8 @@ TEST(AudioChunkCodecErrors, RawChunkNeedsItsFormat)
   EXPECT_NE(err->find("no sample rate or channel count"), std::string::npos) << *err;
 
   // Six bytes are not whole frames of two 16-bit channels
-  chunk.header.sample_rate = 16000;
-  chunk.header.channels = 2;
+  chunk.stream.sample_rate = 16000;
+  chunk.stream.channels = 2;
   chunk.data = {0, 0, 0, 0, 0, 0};
   err = audio2_stream::decode_chunk_audio(chunk, audio);
   ASSERT_TRUE(err.has_value());
@@ -179,9 +179,9 @@ TEST(AudioChunkCodecErrors, RawChunkNeedsItsFormat)
 TEST(AudioChunkCodecErrors, UnknownEncodingRejected)
 {
   AudioChunk chunk;
-  chunk.header.encoding = 99;
-  chunk.header.sample_rate = 16000;
-  chunk.header.channels = 1;
+  chunk.stream.encoding = 99;
+  chunk.stream.sample_rate = 16000;
+  chunk.stream.channels = 1;
   chunk.data = {0, 0};
   DecodedAudio audio;
   auto err = audio2_stream::decode_chunk_audio(chunk, audio);
@@ -196,7 +196,7 @@ TEST(AudioChunkCodecErrors, UnknownEncodingRejected)
 TEST(AudioChunkCodecErrors, SndfileChunkMustBeASoundFile)
 {
   AudioChunk chunk;
-  chunk.header.encoding = StreamHeader::ENCODING_SNDFILE;
+  chunk.stream.encoding = StreamHeader::ENCODING_SNDFILE;
   chunk.data = {1, 2, 3, 4};
   DecodedAudio audio;
   EXPECT_TRUE(audio2_stream::decode_chunk_audio(chunk, audio).has_value());

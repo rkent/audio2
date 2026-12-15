@@ -144,18 +144,18 @@ class TestAudio2RecordNode(unittest.TestCase):
         data = array.array('B', make_pcm_chunk(samplerate, channels, FRAMES))
         for sequence in range(1, chunks + 1):
             message = AudioChunk()
-            message.header.uuid = uuid
-            message.header.sequence = sequence
-            message.header.description = description
-            message.header.encoding = StreamHeader.ENCODING_PCM_S16LE
-            message.header.sample_rate = samplerate
-            message.header.channels = channels
+            message.stream.uuid = uuid
+            message.stream.sequence = sequence
+            message.stream.description = description
+            message.stream.encoding = StreamHeader.ENCODING_PCM_S16LE
+            message.stream.sample_rate = samplerate
+            message.stream.channels = channels
             message.data = data
             publisher.publish(message)
             time.sleep(0.01)
         end_of_stream = AudioChunk()
-        end_of_stream.header.uuid = uuid
-        end_of_stream.header.sequence = StreamHeader.SEQUENCE_EOS
+        end_of_stream.stream.uuid = uuid
+        end_of_stream.stream.sequence = StreamHeader.SEQUENCE_EOS
         publisher.publish(end_of_stream)
 
     def test_auto_record(self, proc_output, node_under_test):

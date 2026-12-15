@@ -1,4 +1,5 @@
-# This header is sent with every audio chunk.
+# The stream an audio chunk belongs to, and the format of its audio (AudioChunk.stream).
+# Sent with every chunk.
 
 # How to handle this stream with respect to other streams.
 uint8 HANDLE_MIX=0     # Mix with any existing streams (default).
@@ -32,7 +33,3 @@ uint8 ENCODING_SNDFILE=2    # A sound file
 uint8 encoding 0
 uint32 sample_rate
 uint16 channels
-
-# ROS2 timestamp when this chunk started. For a capture, this would be the 
-# time this audio was captured. For playback, this would be when this message was sent.
-builtin_interfaces/Time chunk_start_time

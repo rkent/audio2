@@ -518,14 +518,16 @@ private:
 class AUDIO2_STREAM_PUBLIC MessageSink : public AudioTerminal
 {
 public:
-  // encoding: how the audio of the chunks is encoded (StreamHeader.encoding)
+  // encoding: how the audio of the chunks is encoded (StreamHeader.encoding). frame_id: the
+  // chunks' header.frame_id, such as the microphone's frame
   MessageSink(
     std::string topic,
     audio2_stream::ChunkEncoding encoding,
     rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr publisher,
     std::string description,
     uint8_t handle = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX,
-    rclcpp::Clock::SharedPtr clock = nullptr
+    rclcpp::Clock::SharedPtr clock = nullptr,
+    std::string frame_id = ""
   )
   : AudioTerminal(),
     topic_(std::move(topic)),
@@ -533,7 +535,8 @@ public:
     publisher_(std::move(publisher)),
     description_(std::move(description)),
     handle_(handle),
-    clock_(std::move(clock))
+    clock_(std::move(clock)),
+    frame_id_(std::move(frame_id))
   {
     // Chunks are encoded at whatever samplerate and channel count the stream uses,
     // so the default config ranges apply.
@@ -551,9 +554,10 @@ protected:
   rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr publisher_;
   std::string description_;
   uint8_t handle_;
-  // The clock that stamps chunks (StreamHeader.chunk_start_time), normally the node's, so that
+  // The clock that stamps chunks (AudioChunk.header.stamp), normally the node's, so that
   // with use_sim_time they have simulated time; nullptr for the system time
   rclcpp::Clock::SharedPtr clock_;
+  std::string frame_id_;
 };
 
 // A source that speaks text with a text-to-speech engine from the TtsEngineRegistry

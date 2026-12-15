@@ -217,10 +217,10 @@ protected:
       }
     }
     AudioChunk chunk;
-    chunk.header.sequence = sequence;
-    chunk.header.description = "test stream";
-    chunk.header.chunk_start_time.sec = 100;
-    chunk.header.chunk_start_time.nanosec = 0;
+    chunk.stream.sequence = sequence;
+    chunk.stream.description = "test stream";
+    chunk.header.stamp.sec = 100;
+    chunk.header.stamp.nanosec = 0;
     auto err = audio2_stream::encode_chunk_audio(samples.data(), frames, channels, samplerate,
         F32_CHUNKS, chunk);
     EXPECT_FALSE(err.has_value()) << *err;
@@ -230,7 +230,7 @@ protected:
   static AudioChunk eos_chunk()
   {
     AudioChunk chunk;
-    chunk.header.sequence = chunk.header.SEQUENCE_EOS;
+    chunk.stream.sequence = chunk.stream.SEQUENCE_EOS;
     return chunk;
   }
 

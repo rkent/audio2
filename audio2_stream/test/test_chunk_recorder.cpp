@@ -87,10 +87,10 @@ AudioChunk make_chunk(
   std::size_t first_sample = 0, const std::string & description = "test stream")
 {
   AudioChunk chunk;
-  chunk.header.uuid.uuid.fill(0);
-  chunk.header.uuid.uuid[0] = stream;
-  chunk.header.sequence = sequence;
-  chunk.header.description = description;
+  chunk.stream.uuid.uuid.fill(0);
+  chunk.stream.uuid.uuid[0] = stream;
+  chunk.stream.sequence = sequence;
+  chunk.stream.description = description;
   std::vector<float> samples(static_cast<std::size_t>(FRAMES) * channels);
   for (std::size_t i = 0; i < samples.size(); ++i) {
     samples[i] = signal(first_sample + i);
@@ -104,9 +104,9 @@ AudioChunk make_chunk(
 AudioChunk make_eos(uint8_t stream)
 {
   AudioChunk chunk;
-  chunk.header.uuid.uuid.fill(0);
-  chunk.header.uuid.uuid[0] = stream;
-  chunk.header.sequence = audio2_stream_msgs::msg::StreamHeader::SEQUENCE_EOS;
+  chunk.stream.uuid.uuid.fill(0);
+  chunk.stream.uuid.uuid[0] = stream;
+  chunk.stream.sequence = audio2_stream_msgs::msg::StreamHeader::SEQUENCE_EOS;
   return chunk;
 }
 

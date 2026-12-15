@@ -737,12 +737,13 @@ void MessageSink::run(AudioStream * audio_stream)
 
             // Create and populate the AudioChunk message
       auto message = std::make_unique<audio2_stream_msgs::msg::AudioChunk>();
-      message->header.handle = handle_;
-      message->header.description = description_;
-      message->header.volume = 1.0f;       // Placeholder volume
-      message->header.sequence = ++sequence_number;
-      message->header.chunk_start_time = now();
-      message->header.uuid = uuid;
+      message->stream.handle = handle_;
+      message->stream.description = description_;
+      message->stream.volume = 1.0f;       // Placeholder volume
+      message->stream.sequence = ++sequence_number;
+      message->header.stamp = now();
+      message->header.frame_id = frame_id_;
+      message->stream.uuid = uuid;
 
       // The queue holds float audio (SFG_RW_FORMAT). An encoding failure ends the stream: the
       // end of stream is still published below, so that subscribers do not wait for more.
@@ -777,12 +778,13 @@ void MessageSink::run(AudioStream * audio_stream)
 
     // Send a last message indicating end of stream.
   auto message = std::make_unique<audio2_stream_msgs::msg::AudioChunk>();
-  message->header.handle = handle_;
-  message->header.description = description_;
-  message->header.volume = 1.0f;   // Placeholder volume
-  message->header.sequence = message->header.SEQUENCE_EOS;
-  message->header.chunk_start_time = now();
-  message->header.uuid = uuid;
+  message->stream.handle = handle_;
+  message->stream.description = description_;
+  message->stream.volume = 1.0f;   // Placeholder volume
+  message->stream.sequence = message->stream.SEQUENCE_EOS;
+  message->header.stamp = now();
+  message->header.frame_id = frame_id_;
+  message->stream.uuid = uuid;
 
   publisher_->publish(std::move(message));
 
@@ -793,8 +795,8 @@ void MessageSink::run(AudioStream * audio_stream)
 void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message)
 {
   RCLCPP_DEBUG(alog::frames(), "Stream received chunk %u of %zu bytes",
-    message.header.sequence, message.data.size());
-  if (message.header.sequence == message.header.SEQUENCE_EOS) {
+    message.stream.sequence, message.data.size());
+  if (message.stream.sequence == message.stream.SEQUENCE_EOS) {
     RCLCPP_DEBUG(alog::stream(), "Received end of stream for <%s>",
       description().c_str());
     // Let the sink play out the queued audio and then shut the stream down on its own
@@ -805,7 +807,7 @@ void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message
 
   audio2_stream::DecodedAudio audio;
   if (auto err = audio2_stream::decode_chunk_audio(message, audio)) {
-    RCLCPP_ERROR(alog::stream(), "Cannot decode chunk %u of <%s>: %s", message.header.sequence,
+    RCLCPP_ERROR(alog::stream(), "Cannot decode chunk %u of <%s>: %s", message.stream.sequence,
       description().c_str(), err->c_str());
     return;
   }

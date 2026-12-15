@@ -10,6 +10,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(unique_identifier_msgs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(action_msgs REQUIRED)
 # uncomment the following section in order to fill in
 # further dependencies manually.
@@ -43,7 +44,7 @@ endif()
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
   ${action_files}
-  DEPENDENCIES unique_identifier_msgs builtin_interfaces action_msgs
+  DEPENDENCIES unique_identifier_msgs builtin_interfaces std_msgs action_msgs
 )
 
 ament_export_dependencies(rosidl_default_runtime)

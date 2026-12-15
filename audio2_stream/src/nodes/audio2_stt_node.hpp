@@ -153,15 +153,15 @@ private:
     if (!slot_ || stopping_) {
       return;
     }
-    const UuidKey & key = chunk.header.uuid.uuid;
+    const UuidKey & key = chunk.stream.uuid.uuid;
     const auto now = Clock::now();
     std::lock_guard<std::mutex> lock(streams_mutex_);
     auto found = streams_.find(key);
     if (found == streams_.end()) {
-      if (chunk.header.sequence == chunk.header.SEQUENCE_EOS) {
+      if (chunk.stream.sequence == chunk.stream.SEQUENCE_EOS) {
         return;
       }
-      found = streams_.emplace(key, Stream{make_stream(chunk.header), {}}).first;
+      found = streams_.emplace(key, Stream{make_stream(chunk), {}}).first;
     }
     if (auto problem = found->second.stt->feed(chunk, now)) {
       static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
@@ -169,11 +169,12 @@ private:
     }
   }
 
-  std::unique_ptr<audio2_stream::SttStream> make_stream(
-    const audio2_stream_msgs::msg::StreamHeader & header)
+  // A stream for the chunks of first's stream, first among them
+  std::unique_ptr<audio2_stream::SttStream> make_stream(const AudioChunk & first)
   {
-    const std::string description = header.description;
-    const unique_identifier_msgs::msg::UUID uuid = header.uuid;
+    const std::string description = first.stream.description;
+    const unique_identifier_msgs::msg::UUID uuid = first.stream.uuid;
+    const std::string frame_id = first.header.frame_id;
     audio2_stream::SttParams params;
     params.model = get_parameter("stt_model").as_string();
     params.language = get_parameter("stt_language").as_string();
@@ -182,10 +183,10 @@ private:
     // end before the node does
     params.prompt = [this]() {return get_parameter("stt_prompt").as_string();};
     const std::string provider = slot_->name();
-    auto on_result = [this, provider, description, uuid](
+    auto on_result = [this, provider, description, uuid, frame_id](
       const audio2_stream::SttTranscript & transcript, const rclcpp::Time & start,
       const rclcpp::Time & end) {
-        publish(transcript, start, end, provider, description, uuid);
+        publish(transcript, start, end, provider, description, uuid, frame_id);
       };
     return std::make_unique<audio2_stream::SttStream>(slot_, params, on_result,
         audio2_stream::SttStream::Options{});
@@ -195,7 +196,7 @@ private:
   void publish(
     const audio2_stream::SttTranscript & transcript, const rclcpp::Time & start,
     const rclcpp::Time & end, const std::string & provider, const std::string & description,
-    const unique_identifier_msgs::msg::UUID & uuid)
+    const unique_identifier_msgs::msg::UUID & uuid, const std::string & frame_id)
   {
     // Partial results come only when an engine is asked for them (such as with
     // whisper.partial_interval_s or sherpa.partial_interval_s), so they are logged as finals are
@@ -205,12 +206,13 @@ private:
       RCLCPP_INFO(rcl_logger, "Hearing <%s>: %s", description.c_str(), transcript.text.c_str());
     }
     SttResult msg;
+    msg.header.stamp = start;
+    msg.header.frame_id = frame_id;
     msg.stream_uuid = uuid;
     msg.description = description;
     msg.provider = provider;
     msg.text = transcript.text;
     msg.is_final = transcript.is_final;
-    msg.start_time = start;
     msg.end_time = end;
     msg.language = transcript.language;
     msg.confidence = transcript.confidence;

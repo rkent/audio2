@@ -350,24 +350,24 @@ std::optional<std::string> SttStream::feed(
 {
   Impl & s = *impl_;
   s.last_chunk = now;
-  if (chunk.header.sequence == audio2_stream_msgs::msg::StreamHeader::SEQUENCE_EOS) {
+  if (chunk.stream.sequence == audio2_stream_msgs::msg::StreamHeader::SEQUENCE_EOS) {
     finish();
     return std::nullopt;
   }
   if (s.done) {
     return std::nullopt;
   }
-  if (s.started && chunk.header.sequence <= s.last_sequence) {
-    return "chunk " + std::to_string(chunk.header.sequence) + " of <" + s.params.description +
+  if (s.started && chunk.stream.sequence <= s.last_sequence) {
+    return "chunk " + std::to_string(chunk.stream.sequence) + " of <" + s.params.description +
            "> is out of order or repeated; not used";
   }
 
   DecodedAudio audio;
   if (auto err = decode_chunk_audio(chunk, audio)) {
-    return "cannot decode chunk " + std::to_string(chunk.header.sequence) + ": " + *err;
+    return "cannot decode chunk " + std::to_string(chunk.stream.sequence) + ": " + *err;
   }
   if (audio.samplerate <= 0 || audio.channels <= 0) {
-    return "chunk " + std::to_string(chunk.header.sequence) + " has no audio format";
+    return "chunk " + std::to_string(chunk.stream.sequence) + " has no audio format";
   }
 
   std::optional<std::string> result;
@@ -375,12 +375,12 @@ std::optional<std::string> SttStream::feed(
     s.started = true;
     {
       std::lock_guard<std::mutex> lock(s.mutex);
-      s.start_time = rclcpp::Time(chunk.header.chunk_start_time);
+      s.start_time = rclcpp::Time(chunk.header.stamp);
     }
     s.thread = std::thread([&s] {s.run();});
-  } else if (chunk.header.sequence > s.last_sequence + 1 && s.chunk_frames > 0) {
+  } else if (chunk.stream.sequence > s.last_sequence + 1 && s.chunk_frames > 0) {
     // Fill lost chunks with silence, so the times of results stay right
-    const int64_t lost = chunk.header.sequence - s.last_sequence - 1;
+    const int64_t lost = chunk.stream.sequence - s.last_sequence - 1;
     const auto max_gap = static_cast<int64_t>(s.options.max_gap_seconds * s.last_samplerate);
     const int64_t gap = std::min<int64_t>(lost * static_cast<int64_t>(s.chunk_frames), max_gap);
     Item silence{s.last_samplerate, s.last_channels,
@@ -389,13 +389,13 @@ std::optional<std::string> SttStream::feed(
     result = std::to_string(lost) + " chunks of <" + s.params.description +
       "> were lost; transcribing silence in their place";
   }
-  s.last_sequence = chunk.header.sequence;
+  s.last_sequence = chunk.stream.sequence;
   s.chunk_frames = audio.frames();
   s.last_samplerate = audio.samplerate;
   s.last_channels = audio.channels;
 
   RCLCPP_DEBUG(logging::frames(), "SttStream <%s> queued chunk %u: %zu frames at %d Hz",
-    s.params.description.c_str(), chunk.header.sequence, audio.frames(), audio.samplerate);
+    s.params.description.c_str(), chunk.stream.sequence, audio.frames(), audio.samplerate);
   if (!s.push(Item{audio.samplerate, audio.channels, std::move(audio.samples)})) {
     if (!s.dropping) {
       s.dropping = true;

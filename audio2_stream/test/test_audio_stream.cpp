@@ -634,9 +634,9 @@ TEST_F(AudioStreamTest, MessageSinkStreamReportsSinkDone)
 
 /**
  * Test that a MessageSink stamps its chunks with the clock it is given (the node's, in the
- * nodes), not the system time.
+ * nodes), not the system time, and gives each, the end of stream too, its frame.
  */
-TEST_F(AudioStreamTest, MessageSinkStampsWithItsClock)
+TEST_F(AudioStreamTest, MessageSinkStampsWithItsClockAndFrame)
 {
   const std::string path =
     (std::filesystem::temp_directory_path() / "test_audio_clock.wav").string();
@@ -650,11 +650,13 @@ TEST_F(AudioStreamTest, MessageSinkStampsWithItsClock)
   auto publisher = node->create_publisher<audio2_stream_msgs::msg::AudioChunk>("clock_chunks",
       100);
   std::vector<builtin_interfaces::msg::Time> stamps;
+  std::vector<std::string> frames;
   bool eos = false;
   auto subscription = node->create_subscription<audio2_stream_msgs::msg::AudioChunk>(
     "clock_chunks", 100, [&](const audio2_stream_msgs::msg::AudioChunk & chunk) {
-      stamps.push_back(chunk.header.chunk_start_time);
-      eos = eos || chunk.header.sequence == chunk.header.SEQUENCE_EOS;
+      stamps.push_back(chunk.header.stamp);
+      frames.push_back(chunk.header.frame_id);
+      eos = eos || chunk.stream.sequence == chunk.stream.SEQUENCE_EOS;
     });
 
   // Steady time counts from boot, so it is far from the system time
@@ -662,7 +664,7 @@ TEST_F(AudioStreamTest, MessageSinkStampsWithItsClock)
   auto source = std::make_unique<SndFileSource>(path);
   ASSERT_FALSE(source->open().has_value());
   auto sink = std::make_unique<MessageSink>("clock_chunks", DEFAULT_CHUNKS, publisher, "test",
-      audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX, clock);
+      audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX, clock, "mic_link");
   AudioStream stream(std::move(source), std::move(sink), "clock test");
   ASSERT_FALSE(stream.start().has_value());
 
@@ -681,6 +683,9 @@ TEST_F(AudioStreamTest, MessageSinkStampsWithItsClock)
     const double seconds = rclcpp::Time(stamp, RCL_STEADY_TIME).seconds();
     EXPECT_LE(seconds, steady_now);
     EXPECT_GT(seconds, steady_now - 10.0);
+  }
+  for (const auto & frame : frames) {
+    EXPECT_EQ(frame, "mic_link");
   }
 }
 
@@ -705,13 +710,13 @@ TEST_F(AudioStreamTest, MessageSinkPublishesDecodableChunks)
     bool eos = false;
     auto subscription = node->create_subscription<AudioChunk>(topic, 200,
         [&](const AudioChunk & chunk) {
-          if (chunk.header.sequence == chunk.header.SEQUENCE_EOS) {
+          if (chunk.stream.sequence == chunk.stream.SEQUENCE_EOS) {
             eos = true;
             return;
           }
-          EXPECT_EQ(chunk.header.encoding, encoding->encoding);
-          EXPECT_EQ(chunk.header.sample_rate, 24000u);
-          EXPECT_EQ(chunk.header.channels, 2u);
+          EXPECT_EQ(chunk.stream.encoding, encoding->encoding);
+          EXPECT_EQ(chunk.stream.sample_rate, 24000u);
+          EXPECT_EQ(chunk.stream.channels, 2u);
           audio2_stream::DecodedAudio audio;
           if (auto err = audio2_stream::decode_chunk_audio(chunk, audio)) {
             errors.push_back(*err);

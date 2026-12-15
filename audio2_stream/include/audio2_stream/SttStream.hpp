@@ -45,7 +45,7 @@ class AUDIO2_STREAM_PUBLIC SttStream
 {
 public:
   using Clock = std::chrono::steady_clock;
-  // A result, with the times its speech starts and ends: the chunk_start_time of the stream's
+  // A result, with the times its speech starts and ends: the header.stamp of the stream's
   // first chunk, plus the result's offsets
   using ResultCallback = std::function<void (
         const SttTranscript & transcript, const rclcpp::Time & start, const rclcpp::Time & end)>;

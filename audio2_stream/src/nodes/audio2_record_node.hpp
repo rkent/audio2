@@ -139,7 +139,7 @@ public:
     recording.subscription = this->create_subscription<AudioChunk>(topic, AUDIO_CHUNK_QOS,
         [recorder_raw, topic](const AudioChunk::SharedPtr msg) {
           RCLCPP_DEBUG(audio2_stream::logging::frames(), "Recording chunk %u of %zu bytes",
-          msg->header.sequence, msg->data.size());
+          msg->stream.sequence, msg->data.size());
           if (auto problem = recorder_raw->feed(*msg, std::chrono::steady_clock::now())) {
             static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
             RCLCPP_WARN_THROTTLE(rcl_logger, throttle_clock, 1000, "Topic %s: %s",

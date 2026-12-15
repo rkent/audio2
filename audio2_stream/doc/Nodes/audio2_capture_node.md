@@ -29,7 +29,8 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `samplerate` | integer | `48000` | Sample rate for audio capture (Hz) |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
 | `audio_topic` | string | `"audio_stream_chunks"` (`"captured_audio_chunks"` in `audio2_node`) | Topic name for publishing captured audio chunks |
-| `chunk_encoding` | string | `"s16le"` | How the audio of the published chunks is encoded (`StreamHeader.encoding`): `s16le` (raw 16-bit PCM), `f32le` (raw 32-bit float PCM), `wav` (a WAV file with float samples in each chunk) or `flac` (a 16-bit FLAC file in each chunk). See [Audio chunks](../../README.md#audio-chunks). Read-only |
+| `chunk_encoding` | string | `"s16le"` | How the audio of the published chunks is encoded (`stream.encoding`): `s16le` (raw 16-bit PCM), `f32le` (raw 32-bit float PCM), `wav` (a WAV file with float samples in each chunk) or `flac` (a 16-bit FLAC file in each chunk). See [Audio chunks](../../README.md#audio-chunks). Read-only |
+| `frame_id` | string | `""` | The `header.frame_id` of the published chunks: the frame of the microphone, for tools that place sound in space. Empty for none. Read-only |
 | `auto_start` | bool | `true` | Start capturing when the node starts. If `false`, call `~/start_capture` to start |
 | `handle` | integer | `0` | `StreamHeader.HANDLE_*` value sent in each chunk, telling players how to handle the captured stream relative to other streams (0 = mix, 1 = mute others, 2 = queue, 3 = cancel others, 4 = ignore if others are playing) |
 | `echo_cancel` | bool | `false` (`true` in `audio2_node`) | Cancel the echo of audio played in the same process. Works only in [`audio2_node`](audio2_node.md); the standalone node warns and captures without it |

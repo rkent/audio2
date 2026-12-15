@@ -536,10 +536,10 @@ public:
   void audio_chunk_callback(const audio2_stream_msgs::msg::AudioChunk::SharedPtr msg)
   {
     RCLCPP_DEBUG(audio2_stream::logging::frames(), "Received chunk %u of %zu bytes",
-      msg->header.sequence, msg->data.size());
-    const auto & uuid = msg->header.uuid;
+      msg->stream.sequence, msg->data.size());
+    const auto & uuid = msg->stream.uuid;
     const UuidKey & key = uuid.uuid;
-    const bool eos = msg->header.sequence == StreamHeader::SEQUENCE_EOS;
+    const bool eos = msg->stream.sequence == StreamHeader::SEQUENCE_EOS;
 
         // Discard chunks of ignored or cancelled streams
     if (auto dropped = dropped_uuids_.find(key); dropped != dropped_uuids_.end()) {
@@ -586,8 +586,8 @@ public:
     int samplerate = 0;
     int channels = 0;
     if (auto err = audio2_stream::chunk_audio_format(*msg, samplerate, channels)) {
-      RCLCPP_ERROR(rcl_logger, "Cannot play audio chunk %u of <%s>: %s", msg->header.sequence,
-        msg->header.description.c_str(), err->c_str());
+      RCLCPP_ERROR(rcl_logger, "Cannot play audio chunk %u of <%s>: %s", msg->stream.sequence,
+        msg->stream.description.c_str(), err->c_str());
       return;
     }
 
@@ -599,12 +599,12 @@ public:
     device_sink->config_ranges_->samplerate_values = {samplerate};
     device_sink->config_ranges_->channel_values = {channels};
     RCLCPP_INFO(rcl_logger, "New audio stream: %d Hz, %d channels, handle %u",
-      samplerate, channels, msg->header.handle);
+      samplerate, channels, msg->stream.handle);
     StreamOptions options;
-    options.description = std::string("Stream for topic callback: ") + msg->header.description;
+    options.description = std::string("Stream for topic callback: ") + msg->stream.description;
     options.queue_frames = queue_frames();
     options.uuid = uuid;
-    options.handle = msg->header.handle;
+    options.handle = msg->stream.handle;
     auto audio_stream = std::make_unique<AudioStream>(
       nullptr, std::move(device_sink), std::move(options));
 

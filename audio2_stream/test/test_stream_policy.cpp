@@ -146,7 +146,7 @@ namespace
 audio2_stream_msgs::msg::AudioChunk::SharedPtr make_eos_chunk()
 {
   auto chunk = std::make_shared<audio2_stream_msgs::msg::AudioChunk>();
-  chunk->header.sequence = SH::SEQUENCE_EOS;
+  chunk->stream.sequence = SH::SEQUENCE_EOS;
   return chunk;
 }
 
@@ -296,7 +296,7 @@ TEST(MessageSinkHandle, HandleInHeader)
   auto subscription = node->create_subscription<audio2_stream_msgs::msg::AudioChunk>(
     topic, 10, [&received_handle](const audio2_stream_msgs::msg::AudioChunk::SharedPtr msg) {
       if (!received_handle) {
-        received_handle = msg->header.handle;
+        received_handle = msg->stream.handle;
       }
     });
 

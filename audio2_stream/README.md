@@ -139,10 +139,18 @@ service, which stops the node's own process: the container is stopped as a whole
 
 ## Audio chunks
 
-Nodes stream audio to each other as `audio2_stream_msgs/msg/AudioChunk` messages: a
-`StreamHeader`, which identifies the stream (`uuid`, `sequence`, `description`) and gives the
-audio's format, and the audio itself in `data`. The format is in the header's `encoding`,
-`sample_rate` and `channels`:
+Nodes stream audio to each other as `audio2_stream_msgs/msg/AudioChunk` messages:
+
+- `header`, a `std_msgs/Header`: `stamp` is when the chunk was published, by the sender's clock
+  (simulated time with `use_sim_time`), and `frame_id` is the sender's `frame_id` parameter,
+  such as the microphone's frame, or empty. Tools that work with stamped messages, such as
+  message_filters, rosbag2 and Foxglove, find it where they expect it.
+- `stream`, a `StreamHeader`: which stream the chunk is part of (`uuid`, `sequence`,
+  `description`), how to mix it with other streams (`handle`, `volume`), and the format of its
+  audio.
+- `data`, the audio.
+
+The format is in the stream's `encoding`, `sample_rate` and `channels`:
 
 | `encoding` | `data` |
 |---|---|
@@ -155,6 +163,9 @@ The raw encodings can be read by any program, without libsndfile. Nodes that pub
 their `chunk_encoding` parameter: `s16le` (the default), `f32le`, `wav` or `flac`. Nodes that
 receive chunks take any encoding, and a stream's chunks need not all have the same one. The last
 chunk of a stream has `sequence` `SEQUENCE_EOS` and no audio.
+
+`SttResult` has a `header` too: its `stamp` is when the speech started, and its `frame_id` is
+that of the stream's chunks.
 
 ## Echo cancellation
 

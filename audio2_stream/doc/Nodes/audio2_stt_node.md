@@ -42,7 +42,8 @@ An `SttResult` has:
 | `provider` | The engine |
 | `text` | The text |
 | `is_final` | False for a partial result: speech still going on, which a later result replaces. Whisper, sherpa and the HTTP providers give partial results only with `<provider>.partial_interval_s` |
-| `start_time`, `end_time` | When the speech started and ended: the `chunk_start_time` of the stream's first chunk, plus the speech's place in the stream |
+| `header` | `stamp`: when the speech started. `frame_id`: the `header.frame_id` of the stream's chunks, such as the microphone's frame |
+| `end_time` | When the speech ended. This and `header.stamp` are the `header.stamp` of the stream's first chunk, plus the speech's place in the stream |
 | `language` | Language of the text, such as `en`, if the engine reports it |
 | `confidence` | From 0 to 1, or negative if the engine does not report it. Whisper's is the mean probability of its tokens |
 

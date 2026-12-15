@@ -68,7 +68,7 @@ std::size_t raw_sample_bytes(uint8_t encoding)
 std::optional<std::string> check_raw(
   const audio2_stream_msgs::msg::AudioChunk & chunk, std::size_t sample_bytes)
 {
-  const auto & header = chunk.header;
+  const auto & header = chunk.stream;
   if (header.sample_rate == 0 || header.channels == 0) {
     return "the chunk's header gives no sample rate or channel count";
   }
@@ -90,7 +90,7 @@ std::optional<std::string> decode_raw(
   if (auto err = check_raw(chunk, sample_bytes)) {
     return err;
   }
-  const auto & header = chunk.header;
+  const auto & header = chunk.stream;
   out.samplerate = static_cast<int>(header.sample_rate);
   out.channels = header.channels;
   const std::size_t count = chunk.data.size() / sample_bytes;
@@ -199,7 +199,7 @@ std::optional<std::string> decode_chunk_audio(
   out.samplerate = 0;
   out.channels = 0;
   out.samples.clear();
-  const uint8_t encoding = chunk.header.encoding;
+  const uint8_t encoding = chunk.stream.encoding;
   if (encoding == StreamHeader::ENCODING_SNDFILE) {
     return decode_sndfile(chunk.data, out);
   }
@@ -213,7 +213,7 @@ std::optional<std::string> chunk_audio_format(
   const audio2_stream_msgs::msg::AudioChunk & chunk,
   int & samplerate, int & channels)
 {
-  const uint8_t encoding = chunk.header.encoding;
+  const uint8_t encoding = chunk.stream.encoding;
   if (encoding == StreamHeader::ENCODING_SNDFILE) {
     VIO_SOUNDFILE_HANDLE vio;
     if (auto err = ropen_vio_from_vector(chunk.data, vio)) {
@@ -230,8 +230,8 @@ std::optional<std::string> chunk_audio_format(
     if (auto err = check_raw(chunk, sample_bytes)) {
       return err;
     }
-    samplerate = static_cast<int>(chunk.header.sample_rate);
-    channels = chunk.header.channels;
+    samplerate = static_cast<int>(chunk.stream.sample_rate);
+    channels = chunk.stream.channels;
     return std::nullopt;
   }
   return "unknown audio encoding " + std::to_string(encoding);
@@ -245,7 +245,7 @@ std::optional<std::string> encode_chunk_audio(
     return "cannot encode audio of " + std::to_string(channels) + " channels at " +
            std::to_string(samplerate) + " Hz";
   }
-  auto & header = chunk.header;
+  auto & header = chunk.stream;
   header.encoding = encoding.encoding;
   header.sample_rate = static_cast<uint32_t>(samplerate);
   header.channels = static_cast<uint16_t>(channels);

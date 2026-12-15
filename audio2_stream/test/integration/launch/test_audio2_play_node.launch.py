@@ -258,18 +258,18 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
             uuid = UUID(uuid=list(os.urandom(16)))
             for sequence in range(5):
                 message = AudioChunk()
-                message.header.uuid = uuid
-                message.header.sequence = sequence
-                message.header.description = f'chunk test {name}'
-                message.header.encoding = encoding
-                message.header.sample_rate = samplerate
-                message.header.channels = channels
+                message.stream.uuid = uuid
+                message.stream.sequence = sequence
+                message.stream.description = f'chunk test {name}'
+                message.stream.encoding = encoding
+                message.stream.sample_rate = samplerate
+                message.stream.channels = channels
                 message.data = array.array('B', data)
                 publisher.publish(message)
                 time.sleep(0.01)
             end_of_stream = AudioChunk()
-            end_of_stream.header.uuid = uuid
-            end_of_stream.header.sequence = StreamHeader.SEQUENCE_EOS
+            end_of_stream.stream.uuid = uuid
+            end_of_stream.stream.sequence = StreamHeader.SEQUENCE_EOS
             publisher.publish(end_of_stream)
 
             proc_output.assertWaitFor(
@@ -285,9 +285,9 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         while publisher.get_subscription_count() == 0 and time.time() < deadline:
             time.sleep(0.1)
         message = AudioChunk()
-        message.header.uuid = UUID(uuid=list(os.urandom(16)))
-        message.header.sequence = 1
-        message.header.description = 'formatless chunk'
+        message.stream.uuid = UUID(uuid=list(os.urandom(16)))
+        message.stream.sequence = 1
+        message.stream.description = 'formatless chunk'
         message.data = array.array('B', make_pcm_s16_chunk(48000, 1, 480))
         publisher.publish(message)
         proc_output.assertWaitFor(

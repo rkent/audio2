@@ -52,6 +52,14 @@ public:
     this->declare_parameter<int>("stream_queue_frames", STREAM_QUEUE_FRAMES, param_desc);
 
     chunk_encoding_ = audio2_stream::declare_chunk_encoding_parameter(*this);
+    {
+      rcl_interfaces::msg::ParameterDescriptor frame_desc;
+      frame_desc.description =
+        "Frame for the header.frame_id of the chunks published, such as where they are played";
+      frame_desc.additional_constraints = "Empty for none.";
+      frame_desc.read_only = true;
+      frame_id_ = this->declare_parameter<std::string>("frame_id", "", frame_desc);
+    }
 
     log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
@@ -174,7 +182,8 @@ public:
             publisher,
             file_path,
             msg->handle,
-            get_clock()
+            get_clock(),
+            frame_id_
     );
 
     auto audio_stream = std::make_unique<AudioStream>(
@@ -205,6 +214,7 @@ private:
   rclcpp::TimerBase::SharedPtr timer_;
   // How the audio of the published chunks is encoded
   audio2_stream::ChunkEncoding chunk_encoding_;
+  std::string frame_id_;
   rclcpp::OnShutdownCallbackHandle shutdown_callback_;
 };
 

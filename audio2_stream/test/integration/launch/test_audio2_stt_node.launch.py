@@ -123,19 +123,19 @@ class TestAudio2SttNode(unittest.TestCase):
         pattern = [silence] * 30 + [tone] * 50 + [silence] * 50 + [tone] * 30 + [silence] * 50
         for sequence, data in enumerate(pattern, start=1):
             message = AudioChunk()
-            message.header.uuid = uuid
-            message.header.sequence = sequence
-            message.header.description = 'stt test'
-            message.header.encoding = StreamHeader.ENCODING_PCM_S16LE
-            message.header.sample_rate = SAMPLERATE
-            message.header.channels = 1
-            message.header.chunk_start_time.sec = 1000
+            message.stream.uuid = uuid
+            message.stream.sequence = sequence
+            message.stream.description = 'stt test'
+            message.stream.encoding = StreamHeader.ENCODING_PCM_S16LE
+            message.stream.sample_rate = SAMPLERATE
+            message.stream.channels = 1
+            message.header.stamp.sec = 1000
             message.data = data
             publisher.publish(message)
             time.sleep(0.002)
         end_of_stream = AudioChunk()
-        end_of_stream.header.uuid = uuid
-        end_of_stream.header.sequence = StreamHeader.SEQUENCE_EOS
+        end_of_stream.stream.uuid = uuid
+        end_of_stream.stream.sequence = StreamHeader.SEQUENCE_EOS
         publisher.publish(end_of_stream)
 
         deadline = time.time() + 10.0
@@ -149,7 +149,7 @@ class TestAudio2SttNode(unittest.TestCase):
             self.assertEqual(result.description, 'stt test')
             self.assertEqual(list(result.stream_uuid.uuid), list(uuid.uuid))
         first = self.results[0]
-        start = first.start_time.sec + first.start_time.nanosec * 1e-9
+        start = first.header.stamp.sec + first.header.stamp.nanosec * 1e-9
         self.assertAlmostEqual(start, 1000.3, delta=0.05)
         proc_output.assertWaitFor('Finished transcribing <stt test>', process=node_under_test,
                                   timeout=10)

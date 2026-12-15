@@ -143,6 +143,14 @@ public:
     this->declare_parameter<std::string>("reference_audio_topic", "", param_desc);
 
     chunk_encoding_ = audio2_stream::declare_chunk_encoding_parameter(*this);
+    {
+      rcl_interfaces::msg::ParameterDescriptor frame_desc;
+      frame_desc.description =
+        "Frame of the microphone, for the header.frame_id of the chunks published";
+      frame_desc.additional_constraints = "Empty for none.";
+      frame_desc.read_only = true;
+      frame_id_ = this->declare_parameter<std::string>("frame_id", "", frame_desc);
+    }
 
     log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
@@ -361,7 +369,8 @@ private:
             publisher,
             std::string("Audio capture from ") + get_parameter("device_name").as_string(),
             static_cast<uint8_t>(get_parameter("handle").as_int()),
-            get_clock()
+            get_clock(),
+            frame_id_
     );
 
         // Create the AudioStream to connect source and sink
@@ -440,7 +449,7 @@ private:
     copy_publishers_.push_back(publisher);
     auto sink = std::make_unique<MessageSink>(topic, chunk_encoding_, publisher,
         description + get_parameter("device_name").as_string(),
-        static_cast<uint8_t>(get_parameter("handle").as_int()), get_clock());
+        static_cast<uint8_t>(get_parameter("handle").as_int()), get_clock(), frame_id_);
     // No source to negotiate with: the stream has the capture's format
     sink->config_ranges_->samplerate_values = {samplerate};
     sink->config_ranges_->channel_values = {channels};
@@ -481,6 +490,7 @@ private:
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
   // How the audio of the published chunks is encoded
   audio2_stream::ChunkEncoding chunk_encoding_;
+  std::string frame_id_;
 };
 
 #endif  // NODES__AUDIO2_CAPTURE_NODE_HPP_

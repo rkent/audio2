@@ -21,7 +21,8 @@ ROS2 node for streaming audio files to remote playback devices via ROS2 topics. 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
-| `chunk_encoding` | string | `"s16le"` | How the audio of the published chunks is encoded (`StreamHeader.encoding`): `s16le` (raw 16-bit PCM), `f32le` (raw 32-bit float PCM), `wav` (a WAV file with float samples in each chunk) or `flac` (a 16-bit FLAC file in each chunk). See [Audio chunks](../../README.md#audio-chunks). Read-only |
+| `chunk_encoding` | string | `"s16le"` | How the audio of the published chunks is encoded (`stream.encoding`): `s16le` (raw 16-bit PCM), `f32le` (raw 32-bit float PCM), `wav` (a WAV file with float samples in each chunk) or `flac` (a 16-bit FLAC file in each chunk). See [Audio chunks](../../README.md#audio-chunks). Read-only |
+| `frame_id` | string | `""` | The `header.frame_id` of the published chunks, such as the frame of the speaker they are played on. Empty for none. Read-only |
 | `log_frames` | bool | `false` | Log every audio chunk (debug output of the `audio2_stream.frames` logger), about 100 lines a second for each stream. For debugging; can be changed while the node runs. See [Logging](../../README.md#logging) |
 
 ## Example Usage
