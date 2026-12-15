@@ -6,6 +6,7 @@
     "fields": {
         "model": "{{ default(model, "whisper-large-v3-turbo") }}",
         "language": "{{ default(language, "") }}",
+        "prompt": "{{ default(prompt, "") }}",
         "response_format": "verbose_json"
     },
     "reply": {

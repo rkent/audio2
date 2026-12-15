@@ -65,6 +65,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `stt_default_provider` | string | `"whisper"` | Engine to use. If it is empty or not installed, the first installed engine plugin other than `level` is used, with a warning. HTTP providers are never chosen so: each needs a server or an API key |
 | `stt_model` | string | `""` | Model for the engine; its meaning is up to the engine. Empty for its default |
 | `stt_language` | string | `""` | Language of the speech, such as `en`. Empty for the engine's default; whisper detects the language with a multilingual model |
+| `stt_prompt` | string | `""` | Text to prime recognition with: names, unusual words or phrases that may come up, or the style of text wanted. Not read-only: a change applies to the next piece of speech, of every stream. For whisper (its `initial_prompt`) and the HTTP providers (the `prompt` field of `openai`, `groq` and `whisper_server`); other engines ignore it. See [Prompts](#prompts) |
 | `stt_preload` | bool | `true` | Load the engine at startup, rather than when the first stream arrives |
 | `idle_timeout` | double | `2.0` | A stream with no chunk for this many seconds has ended |
 | `log_frames` | bool | `false` | Log every audio chunk (see [Logging](../../README.md#logging)) |
@@ -76,6 +77,26 @@ Engines declare their own parameters, named after the provider: `whisper.*` (see
 | `level.threshold_db` | double | `-40.0` | Level above which audio is sound, in dBFS |
 | `level.min_silence_ms` | integer | `300` | Silence that ends a burst of sound |
 | `level.min_sound_ms` | integer | `100` | Shortest burst of sound reported |
+
+## Prompts
+
+Whisper takes a prompt: text it treats as coming before the speech. It then spells names and
+unusual words as the prompt does, and follows its style, such as punctuation or case. Set it with
+`stt_prompt`, at startup or while the node runs:
+
+```bash
+ros2 run audio2_stream audio2_stt_node --ros-args -p stt_prompt:="Kent and the robot Rosie."
+# Later, for the next thing said
+ros2 param set /audio2_stt_node stt_prompt "Choose: red, green or blue."
+```
+
+The prompt is read for each piece of speech, so a robot can set it for what it expects to hear
+next. Keep it short: Whisper uses at most the last 224 tokens of it. A long or misleading prompt
+can make Whisper repeat it, or hear words from it that were not said.
+
+`whisper` passes it to whisper.cpp as `initial_prompt`, and the `openai`, `groq` and
+`whisper_server` templates send it as the `prompt` field. `sherpa` (which has
+[hotwords](../../../audio2_sherpa_stt/README.md#hotwords) instead), `wlk` and `level` ignore it.
 
 ## HTTP providers
 
@@ -107,6 +128,7 @@ A template is a JSON file, rendered with [inja](https://github.com/pantor/inja) 
     "fields": {
         "model": "{{ default(model, "whisper-1") }}",
         "language": "{{ default(language, "") }}",
+        "prompt": "{{ default(prompt, "") }}",
         "response_format": "{% if default(model, "whisper-1") == "whisper-1" %}verbose_json{% else %}json{% endif %}"
     },
     "reply": {
@@ -138,6 +160,7 @@ Text that is only Whisper's note of a sound, such as `[BLANK_AUDIO]` or `(wind b
 ```json
     "fields": {
         "language": "{{ default(language, "") }}",
+        "prompt": "{{ default(prompt, "") }}",
         "response_format": "verbose_json",
         "no_language_probabilities": "true",
         "temperature": "0.0"
@@ -155,6 +178,7 @@ A template can use:
 
 - `model`: the node's `stt_model` parameter, if it is set;
 - `language`: the node's `stt_language` parameter, if it is set;
+- `prompt`: the node's `stt_prompt` parameter, if it is set, as it is when the request is made;
 - `env("NAME")`: the environment variable `NAME`, or `""` if it is not set. Keep API keys there rather than in the template.
 
 The values are escaped for use inside JSON strings. `default(model, "...")` gives a value for a variable that is not set.
@@ -195,6 +219,7 @@ ros2 launch audio2 stt.launch.py
 | `provider` | `whisper` | Engine |
 | `model` | empty | Model for the engine |
 | `language` | empty | Language of the speech |
+| `prompt` | empty | Text to prime recognition with (`stt_prompt`) |
 | `partial_interval` | empty | Seconds between partial results, for any provider but `level`: sets `<provider>.partial_interval_s`. Empty for none |
 | `preload` | `true` | Load the engine at startup |
 | `log_frames` | `false` | Log every audio chunk |

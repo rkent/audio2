@@ -49,6 +49,9 @@ struct WhisperSettings
   std::string vad_model_path;
   int threads = 4;
   bool use_gpu = false;
+  // With use_gpu: the GPU to use, and whether to use flash attention
+  int gpu_device = 0;
+  bool flash_attn = true;
   // Segments whisper thinks are not speech, with at least this probability, are dropped
   float no_speech_threshold = 0.6f;
   SegmenterSettings segmenter;

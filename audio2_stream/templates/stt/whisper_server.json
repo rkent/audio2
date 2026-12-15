@@ -3,6 +3,7 @@
     "headers": [],
     "fields": {
         "language": "{{ default(language, "") }}",
+        "prompt": "{{ default(prompt, "") }}",
         "response_format": "verbose_json",
         "no_language_probabilities": "true",
         "temperature": "0.0"

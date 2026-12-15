@@ -88,6 +88,8 @@ backend` when it uses the GPU. The build takes several minutes longer, compiling
 CUDA kernels. The installed libraries look for the CUDA libraries where the toolkit was, so the
 toolkit need not be on the loader's path.
 
+On a computer with more than one GPU, `whisper.gpu_device` chooses one (0 is the first).
+
 In a docker container, the GPU needs `--gpus all` (and the NVIDIA container toolkit on the
 host), and the image needs the CUDA toolkit to build.
 
@@ -188,6 +190,8 @@ Declared on `audio2_stt_node` when the engine starts. All are read-only.
 | `whisper.cache_dir` | string | `".cache/whisper_cpp"` | Folder of downloaded models; relative to the node's working directory, unless absolute |
 | `whisper.threads` | integer | up to 4 | Threads used to transcribe |
 | `whisper.use_gpu` | bool | `false` | Transcribe on the GPU, if whisper.cpp was built for one |
+| `whisper.gpu_device` | integer | `0` | Which GPU to use, with `use_gpu`, counting from 0 |
+| `whisper.flash_attn` | bool | `true` | Use flash attention, which is usually faster |
 | `whisper.vad_threshold` | double | `0.5` | Probability of speech above which audio is speech. Speech goes on until it falls below 0.15 less |
 | `whisper.min_silence_ms` | integer | `500` | Pause that ends a piece of speech. Shorter gives results sooner, but cuts sentences at pauses |
 | `whisper.min_speech_ms` | integer | `250` | Shortest speech transcribed |
@@ -195,6 +199,10 @@ Declared on `audio2_stt_node` when the engine starts. All are read-only.
 | `whisper.max_segment_s` | double | `25.0` | Longest speech transcribed at once; longer speech is transcribed in pieces (whisper takes at most 30 s) |
 | `whisper.partial_interval_s` | double | `0.0` | While speech goes on, transcribe it so far this often and publish it as a partial result (`is_final` false). 0 for only final results. Each partial result transcribes all the speech so far, so keep it to a second or more |
 | `whisper.no_speech_threshold` | double | `0.6` | Text whisper thinks is not speech, with at least this probability, is dropped |
+
+The node's `stt_prompt` parameter, which can be changed while the node runs, is whisper's
+`initial_prompt` for the next piece of speech (see
+[Prompts](../audio2_stream/doc/Nodes/audio2_stt_node.md#prompts)).
 
 Whisper's notes for sounds that are not speech, such as `[BLANK_AUDIO]` or `(wind blowing)`, are
 dropped too.

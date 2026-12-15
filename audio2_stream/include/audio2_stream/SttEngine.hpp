@@ -60,6 +60,10 @@ struct SttParams
   std::string language;
   // Description of the audio stream (StreamHeader.description), for logging
   std::string description;
+  // Text to prime recognition with, such as names and words that may come up, or the end of
+  // earlier speech; empty (or no function) for none. It can change while a session runs, so an
+  // engine that uses it calls it again for each piece of speech, from the session's thread.
+  std::function<std::string()> prompt;
 };
 
 // Text an engine recognized

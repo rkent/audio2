@@ -18,7 +18,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
+#include <functional>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -105,10 +108,11 @@ public:
   static constexpr int64_t TRIM = SAMPLERATE;
 
   Session(
-    WhisperSttEngine & engine, std::string language, ResultCallback on_result,
-    const std::atomic<bool> & stop)
+    WhisperSttEngine & engine, std::string language, std::function<std::string()> prompt,
+    ResultCallback on_result, const std::atomic<bool> & stop)
   : engine_(engine),
     language_(std::move(language)),
+    prompt_(std::move(prompt)),
     on_result_(std::move(on_result)),
     stop_(stop),
     segmenter_(engine.settings_.segmenter)
@@ -217,6 +221,11 @@ private:
     params.no_speech_thold = settings.no_speech_threshold;
     params.language = language_.c_str();
     params.detect_language = false;
+    // Read for each piece of speech, so that a new prompt applies to the next one
+    const std::string prompt = prompt_ ? prompt_() : std::string();
+    if (!prompt.empty()) {
+      params.initial_prompt = prompt.c_str();
+    }
     params.abort_callback = abort_requested;
     params.abort_callback_user_data = const_cast<std::atomic<bool> *>(&stop_);
 
@@ -267,6 +276,7 @@ private:
 
   WhisperSttEngine & engine_;
   std::string language_;
+  std::function<std::string()> prompt_;
   ResultCallback on_result_;
   const std::atomic<bool> & stop_;
   SpeechSegmenter segmenter_;
@@ -334,6 +344,10 @@ std::optional<std::string> WhisperSttEngine::initialize(
       "Threads used to transcribe", "").as_int();
   const bool use_gpu = declare("use_gpu", false,
       "Transcribe on the GPU", "Only if whisper_cpp_vendor was built with GPU support.").as_bool();
+  const int64_t gpu_device = declare("gpu_device", int64_t{0},
+      "Which GPU to transcribe on, when use_gpu is true", "Counting from 0.").as_int();
+  const bool flash_attn = declare("flash_attn", true,
+      "Use flash attention, which is usually faster", "").as_bool();
   const double vad_threshold = declare("vad_threshold", 0.5,
       "Probability of speech above which audio is speech", "From 0 to 1.").as_double();
   const int64_t min_silence_ms = declare("min_silence_ms", int64_t{500},
@@ -355,11 +369,11 @@ std::optional<std::string> WhisperSttEngine::initialize(
 
   if (vad_threshold <= 0.0 || vad_threshold >= 1.0 || threads < 1 || min_silence_ms <= 0 ||
     min_speech_ms < 0 || speech_pad_ms < 0 || max_segment_s <= 1.0 || max_segment_s > 30.0 ||
-    partial_interval_s < 0.0)
+    partial_interval_s < 0.0 || gpu_device < 0 || gpu_device > INT_MAX)
   {
     return std::string("invalid whisper parameters: vad_threshold must be between 0 and 1, "
              "threads at least 1, min_silence_ms positive, max_segment_s from 1 to 30, and the "
-             "others not negative");
+             "others, such as gpu_device, not negative");
   }
 
   WhisperSettings settings;
@@ -385,6 +399,8 @@ std::optional<std::string> WhisperSttEngine::initialize(
   settings.vad_model_path = *vad_path;
   settings.threads = static_cast<int>(threads);
   settings.use_gpu = use_gpu;
+  settings.gpu_device = static_cast<int>(gpu_device);
+  settings.flash_attn = flash_attn;
   settings.no_speech_threshold = static_cast<float>(no_speech_threshold);
   auto samples = [](double seconds) {return static_cast<int64_t>(seconds * SAMPLERATE);};
   settings.segmenter.window = VAD_WINDOW;
@@ -404,6 +420,8 @@ std::optional<std::string> WhisperSttEngine::load(const WhisperSettings & settin
   RCLCPP_INFO(engine_logger(), "Loading whisper model %s", settings.model_path.c_str());
   whisper_context_params context_params = whisper_context_default_params();
   context_params.use_gpu = settings.use_gpu;
+  context_params.gpu_device = settings.gpu_device;
+  context_params.flash_attn = settings.flash_attn;
   context_ = whisper_init_from_file_with_params(settings.model_path.c_str(), context_params);
   if (!context_) {
     return "cannot load whisper model " + settings.model_path;
@@ -447,7 +465,7 @@ std::unique_ptr<audio2_stream::SttSession> WhisperSttEngine::start(
       language + ": choose a multilingual model, such as base";
     return nullptr;
   }
-  return std::make_unique<Session>(*this, language, on_result, stop);
+  return std::make_unique<Session>(*this, language, params.prompt, on_result, stop);
 }
 
 }  // namespace audio2_whisper_stt

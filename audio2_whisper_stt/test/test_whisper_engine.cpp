@@ -23,8 +23,10 @@
 #include <atomic>
 #include <cctype>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "audio2_stream/ament_index.hpp"
@@ -115,11 +117,13 @@ protected:
   // Feed samples to a new session in pieces of 100 ms, then finish; return the results
   std::vector<SttTranscript> transcribe(
     const std::vector<float> & samples,
-    const std::string & language = "")
+    const std::string & language = "",
+    std::function<std::string()> prompt = nullptr)
   {
     std::vector<SttTranscript> results;
     SttParams params;
     params.language = language;
+    params.prompt = std::move(prompt);
     std::string error;
     auto session = engine_->start(params,
         [&results](const SttTranscript & t) {results.push_back(t);}, stop_, error);
@@ -145,17 +149,22 @@ protected:
 
 }  // namespace
 
-TEST_F(WhisperEngineTest, TranscribesJfk)
+// jfk.wav, with a second of silence before and after, as from a microphone that is always on
+std::vector<float> jfk_audio()
 {
   const auto path = audio2_stream::ament_index::package_share_path("whisper_cpp_vendor") /
     "samples" / "jfk.wav";
   auto samples = read_mono_16k(path.string());
-  ASSERT_FALSE(samples.empty());
-  // Silence before and after, as from a microphone that is always on
+  EXPECT_FALSE(samples.empty());
   std::vector<float> audio(16000, 0.0f);
   audio.insert(audio.end(), samples.begin(), samples.end());
   audio.resize(audio.size() + 16000, 0.0f);
+  return audio;
+}
 
+TEST_F(WhisperEngineTest, TranscribesJfk)
+{
+  const auto audio = jfk_audio();
   auto results = transcribe(audio);
   ASSERT_FALSE(results.empty());
   std::string text;
@@ -170,6 +179,25 @@ TEST_F(WhisperEngineTest, TranscribesJfk)
     << text;
   EXPECT_GE(results.front().start_seconds, 0.7) << "speech starts after the second of silence";
   EXPECT_LE(results.back().end_seconds, static_cast<double>(audio.size()) / 16000);
+}
+
+// The prompt is read for each piece of speech, and primes whisper without breaking it
+TEST_F(WhisperEngineTest, PromptReadForEachPieceOfSpeech)
+{
+  int calls = 0;
+  auto results = transcribe(jfk_audio(), "",
+      [&calls]() {
+        ++calls;
+        return std::string("President Kennedy's inaugural address.");
+      });
+  ASSERT_FALSE(results.empty());
+  EXPECT_GE(calls, static_cast<int>(results.size()));
+  std::string text;
+  for (const auto & result : results) {
+    text += result.text + " ";
+  }
+  EXPECT_NE(normalize(text).find("ask not what your country can do for you"), std::string::npos)
+    << text;
 }
 
 TEST_F(WhisperEngineTest, SilenceGivesNothing)

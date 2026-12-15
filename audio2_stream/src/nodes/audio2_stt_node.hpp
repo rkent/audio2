@@ -74,6 +74,14 @@ public:
     param_desc.read_only = true;
     this->declare_parameter<std::string>("stt_language", "", param_desc);
 
+    param_desc.description = "Text to prime recognition with, such as names and words that may "
+      "come up";
+    param_desc.additional_constraints =
+      "May be changed at any time: it applies to the next speech. Engines that take no prompt "
+      "ignore it.";
+    param_desc.read_only = false;
+    this->declare_parameter<std::string>("stt_prompt", "", param_desc);
+
     param_desc.description = "Initialize the engine at startup, rather than for the first stream";
     param_desc.additional_constraints = "Loading a model can take a while.";
     param_desc.read_only = true;
@@ -170,6 +178,9 @@ private:
     params.model = get_parameter("stt_model").as_string();
     params.language = get_parameter("stt_language").as_string();
     params.description = description;
+    // Called from the stream's thread; parameters are safe to read from any thread, and streams
+    // end before the node does
+    params.prompt = [this]() {return get_parameter("stt_prompt").as_string();};
     const std::string provider = slot_->name();
     auto on_result = [this, provider, description, uuid](
       const audio2_stream::SttTranscript & transcript, const rclcpp::Time & start,

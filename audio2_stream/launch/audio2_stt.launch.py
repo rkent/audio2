@@ -29,6 +29,7 @@ def make_node(context):
         'stt_default_provider': argument('provider'),
         'stt_model': argument('model'),
         'stt_language': argument('language'),
+        'stt_prompt': argument('prompt'),
         'stt_preload': argument('preload').lower() == 'true',
         'log_frames': argument('log_frames').lower() == 'true',
     }
@@ -70,6 +71,11 @@ def generate_launch_description():
             'language',
             default_value='',
             description='Language of the speech, such as en; empty for the engine default'),
+        DeclareLaunchArgument(
+            'prompt',
+            default_value='',
+            description='Text to prime recognition with, such as names that may come up; can be '
+                        'changed later with ros2 param set'),
         DeclareLaunchArgument(
             'partial_interval',
             default_value='',

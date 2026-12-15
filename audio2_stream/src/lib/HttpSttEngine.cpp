@@ -539,6 +539,13 @@ std::optional<std::string> HttpSttEngine::transcribe(
   if (!params.language.empty()) {
     vars["language"] = http::json_string_contents(params.language);
   }
+  // Read for each request, so that a new prompt applies to the next piece of speech
+  if (params.prompt) {
+    const std::string prompt = params.prompt();
+    if (!prompt.empty()) {
+      vars["prompt"] = http::json_string_contents(prompt);
+    }
+  }
   nlohmann::json request;
   if (auto error = http::render_template(template_path_, vars, request)) {
     return error;

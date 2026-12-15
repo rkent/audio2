@@ -56,6 +56,7 @@ Every `std::optional<std::string>` return is an error message, or `std::nullopt`
 - **`input_format()`** is the sample rate and channel count sessions take. It is called after `initialize()` succeeds.
 - **`start()`** begins a session for one stream, or returns `nullptr` with a message in `error`:
   - `params` holds the node's `stt_model` and `stt_language` parameters, and the stream's description.
+  - `params.prompt`, if set, returns the node's `stt_prompt` parameter, which can change while the session runs. An engine that can be primed with text calls it for each piece of speech, from the session's thread; others ignore it.
   - `stop` is set when the node is shutting down. A session should then return from `feed()` or `finish()` promptly.
 - **`feed()`** delivers audio in order. It may block, for example while transcribing speech that has ended. Call `on_result` from within `feed()` or `finish()`, as results are ready.
 - **`finish()`** means the stream has ended. Transcribe what is left, deliver it, and return. A session the node abandons at shutdown is destroyed without `finish()`.

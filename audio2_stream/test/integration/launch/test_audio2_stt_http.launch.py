@@ -40,6 +40,9 @@ from launch_ros.actions import Node as LaunchNode
 import launch_testing
 from launch_testing.actions import ReadyToTest
 
+from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
+from rcl_interfaces.srv import SetParameters
+
 import rclpy
 from rclpy.node import Node
 
@@ -62,6 +65,10 @@ os.environ.update(LOCALHOST_ENV)
 AUDIO_TOPIC = 'stt_http_test_chunks'
 PROVIDER = 'whisper_server'
 SERVER_ADDRESS = ('127.0.0.1', 8080)
+NODE_NAME = 'audio2_stt_http_test'
+FIRST_PROMPT = 'Kent and Rosie.'
+# Quotes and a backslash, which the template must escape
+SECOND_PROMPT = 'Say "goodbye" \\ wave.'
 SAMPLERATE = 48000
 FRAMES = 480  # 10 ms
 
@@ -114,10 +121,13 @@ def generate_test_description():
     node_under_test = LaunchNode(
         package='audio2_stream',
         executable='audio2_stt_node',
-        name='audio2_stt_http_test',
+        name=NODE_NAME,
         parameters=[{
             'audio_topic': AUDIO_TOPIC,
             'stt_default_provider': PROVIDER,
+            'stt_prompt': FIRST_PROMPT,
+            # The test waits for the first result in the middle of the stream
+            'idle_timeout': 10.0,
             # The built-in detector: Silero, if installed, may need to download its model
             f'{PROVIDER}.vad': 'energy',
         }],
@@ -158,8 +168,25 @@ class TestAudio2SttHttp(unittest.TestCase):
         """Destroy the test node."""
         self.test_node.destroy_node()
 
+    def set_prompt(self, prompt):
+        """Set the node's stt_prompt parameter, as ros2 param set does."""
+        client = self.test_node.create_client(SetParameters, f'/{NODE_NAME}/set_parameters')
+        self.assertTrue(client.wait_for_service(timeout_sec=10.0))
+        request = SetParameters.Request()
+        request.parameters = [Parameter(name='stt_prompt', value=ParameterValue(
+            type=ParameterType.PARAMETER_STRING, string_value=prompt))]
+        future = client.call_async(request)
+        rclpy.spin_until_future_complete(self.test_node, future, timeout_sec=10.0)
+        self.assertIsNotNone(future.result())
+        self.assertTrue(future.result().results[0].successful)
+        self.test_node.destroy_client(client)
+
     def test_utterances_are_sent(self, proc_output, node_under_test):
-        """Two utterances give two requests, and two final results with the server's text."""
+        """
+        Two utterances give two requests, and two final results with the server's text.
+
+        The prompt is changed between them: each request has the prompt of its time.
+        """
         publisher = self.test_node.create_publisher(AudioChunk, AUDIO_TOPIC, 100)
         deadline = time.time() + 10.0
         while publisher.get_subscription_count() == 0 and time.time() < deadline:
@@ -170,20 +197,34 @@ class TestAudio2SttHttp(unittest.TestCase):
         uuid = UUID(uuid=list(os.urandom(16)))
         silence = array.array('B', make_pcm_chunk(0.0))
         tone = array.array('B', make_pcm_chunk(0.3))
-        # 0.3 s silence, 0.8 s tone, 1 s silence, 0.5 s tone, 0.3 s silence
-        pattern = [silence] * 30 + [tone] * 80 + [silence] * 100 + [tone] * 50 + [silence] * 30
-        for sequence, data in enumerate(pattern, start=1):
-            message = AudioChunk()
-            message.header.uuid = uuid
-            message.header.sequence = sequence
-            message.header.description = 'http test'
-            message.header.encoding = StreamHeader.ENCODING_PCM_S16LE
-            message.header.sample_rate = SAMPLERATE
-            message.header.channels = 1
-            message.header.chunk_start_time.sec = 1000
-            message.data = data
-            publisher.publish(message)
-            time.sleep(0.002)
+        sequence = 0
+
+        def send(chunks):
+            nonlocal sequence
+            for data in chunks:
+                sequence += 1
+                message = AudioChunk()
+                message.header.uuid = uuid
+                message.header.sequence = sequence
+                message.header.description = 'http test'
+                message.header.encoding = StreamHeader.ENCODING_PCM_S16LE
+                message.header.sample_rate = SAMPLERATE
+                message.header.channels = 1
+                message.header.chunk_start_time.sec = 1000
+                message.data = data
+                publisher.publish(message)
+                time.sleep(0.002)
+
+        # 0.3 s silence, 0.8 s tone, then silence until the first result
+        send([silence] * 30 + [tone] * 80 + [silence] * 60)
+        deadline = time.time() + 15.0
+        while not self.results and time.time() < deadline:
+            send([silence] * 5)
+            rclpy.spin_once(self.test_node, timeout_sec=0.01)
+        self.assertEqual(len(self.results), 1, 'the first utterance should be transcribed')
+        self.set_prompt(SECOND_PROMPT)
+        # 0.5 s tone, 0.3 s silence
+        send([tone] * 50 + [silence] * 30)
         end_of_stream = AudioChunk()
         end_of_stream.header.uuid = uuid
         end_of_stream.header.sequence = StreamHeader.SEQUENCE_EOS
@@ -212,6 +253,9 @@ class TestAudio2SttHttp(unittest.TestCase):
         self.assertIn(b'filename="speech.wav"', body)
         self.assertIn(b'RIFF', body)
         self.assertNotIn(b'name="language"', body, 'an empty language is left out')
+        self.assertIn(b'name="prompt"\r\n\r\n' + FIRST_PROMPT.encode() + b'\r\n', body)
+        body = self.server.requests[1][2]
+        self.assertIn(b'name="prompt"\r\n\r\n' + SECOND_PROMPT.encode() + b'\r\n', body)
         proc_output.assertWaitFor('Finished transcribing <http test>', process=node_under_test,
                                   timeout=10)
 

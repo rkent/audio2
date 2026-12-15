@@ -228,7 +228,8 @@ std::string openai_template(unsigned short port, const std::string & extra = "")
   std::string text = R"T({"url": "http://127.0.0.1:)T" + std::to_string(port) +
     R"T(/v1/audio/transcriptions", "headers": ["Authorization: Bearer key"],
     "fields": {"model": "{{ default(model, "whisper-1") }}",
-    "language": "{{ default(language, "") }}", "response_format": "json"})T";
+    "language": "{{ default(language, "") }}", "prompt": "{{ default(prompt, "") }}",
+    "response_format": "json"})T";
   return text + extra + "}";
 }
 
@@ -466,7 +467,35 @@ TEST(HttpSttEngine, EmptyFieldsLeftOutAndModelGiven)
   ASSERT_EQ(engine->transcribe(audio.data(), audio.size(), params, stop, text), std::nullopt);
   auto request = server.requests().at(0);
   EXPECT_EQ(request.find("name=\"language\""), std::string::npos) << "an empty field is left out";
+  EXPECT_EQ(request.find("name=\"prompt\""), std::string::npos) << "no prompt function";
   EXPECT_NE(request.find("name=\"model\"\r\n\r\ngpt-4o-transcribe\r\n"), std::string::npos);
+}
+
+// The prompt is read for each request, so that a change applies to the next, and escaped
+TEST(HttpSttEngine, PromptReadForEachRequest)
+{
+  FakeServer server(always(json_reply("x")));
+  TemplateFile file(openai_template(server.port()));
+  auto engine = make_engine(file.path());
+  const auto audio = tone(0.3, 0.2f);
+  std::string prompt = "Kent and Rosie.";
+  SttParams params;
+  params.prompt = [&prompt]() {return prompt;};
+  std::atomic<bool> stop{false};
+  Transcription text;
+  ASSERT_EQ(engine->transcribe(audio.data(), audio.size(), params, stop, text), std::nullopt);
+  prompt = "Say \"hi\" \\ {{ wave }}";
+  ASSERT_EQ(engine->transcribe(audio.data(), audio.size(), params, stop, text), std::nullopt);
+  prompt.clear();
+  ASSERT_EQ(engine->transcribe(audio.data(), audio.size(), params, stop, text), std::nullopt);
+  auto requests = server.requests();
+  ASSERT_EQ(requests.size(), 3u);
+  EXPECT_NE(requests[0].find("name=\"prompt\"\r\n\r\nKent and Rosie.\r\n"), std::string::npos)
+    << requests[0];
+  EXPECT_NE(requests[1].find("name=\"prompt\"\r\n\r\nSay \"hi\" \\ {{ wave }}\r\n"),
+    std::string::npos) << requests[1];
+  EXPECT_EQ(requests[2].find("name=\"prompt\""), std::string::npos)
+    << "an empty prompt is left out";
 }
 
 TEST(HttpSttEngine, ServerErrorReported)
