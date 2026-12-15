@@ -47,6 +47,8 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 |-----------|------|---------|-------------|
 | `device_name` | string | `"default"` | Audio device for playback. Linux: ALSA device name. Windows: `"default"` for the default endpoint, or part of a device's friendly name, or its endpoint ID |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
+| `device_period_ms` | double | `0.0` | Period of the playback device in milliseconds, converted to frames at the stream's sample rate. `0` uses 1024 frames at any rate. The device may round it, and a sound server (PipeWire, PulseAudio) behind the `default` device may ignore it |
+| `device_buffer_periods` | integer | `4` | Buffer of the playback device, in periods (2 to 32). Longer buffers resist underruns but add latency |
 | `tts_preload` | string array | `[]` | Text-to-speech engines (plugins or workers) to initialize at startup (in the background), by provider name. Other engines are initialized on first use. Read-only |
 | `tts_default_provider` | string | `flite` | Text-to-speech provider for requests that name none. If it is empty or not installed, a warning is logged and the first installed worker in name order is used. Read-only |
 | `tts_worker_start_timeout` | double | `60.0` | Seconds a text-to-speech worker may take from starting until it is ready (its models loaded). Read-only |

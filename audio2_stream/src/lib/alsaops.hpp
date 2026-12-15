@@ -30,7 +30,8 @@
 #include "audio2_stream/config.hpp"
 #include "audio2_stream/timestamp.hpp"
 
-// ALSA software parameter defaults
+// ALSA software parameter defaults. alsa_open sets the start threshold to half the buffer the
+// device grants, which can differ from the one asked for.
 const int ALSA_START_PERIODS = DEVICE_BUFFER_PERIODS / 2;
 const long unsigned int ALSA_START_THRESHOLD = DEVICE_PERIOD_SIZE * ALSA_START_PERIODS;
 // Never automatically stop the alsa device

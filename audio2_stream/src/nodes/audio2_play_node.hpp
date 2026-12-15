@@ -119,6 +119,28 @@ public:
     param_desc.read_only = false;
     this->declare_parameter<int>("stream_queue_frames", STREAM_QUEUE_FRAMES, param_desc);
 
+    param_desc.description = "Period of the playback device, in milliseconds";
+    param_desc.additional_constraints =
+      "0 uses " + std::to_string(DEVICE_PERIOD_SIZE) + " frames at any sample rate. The device "
+      "may round it, and a sound server (PipeWire, PulseAudio) may ignore it.";
+    param_desc.read_only = false;
+    param_desc.floating_point_range.resize(1);
+    param_desc.floating_point_range[0].from_value = 0.0;
+    param_desc.floating_point_range[0].to_value = 1000.0;
+    this->declare_parameter<double>("device_period_ms", 0.0, param_desc);
+    param_desc.floating_point_range.clear();
+
+    param_desc.description = "Buffer of the playback device, in periods";
+    param_desc.additional_constraints = "From 2 to 32. Longer buffers resist underruns but add "
+      "latency.";
+    param_desc.read_only = false;
+    param_desc.integer_range.resize(1);
+    param_desc.integer_range[0].from_value = 2;
+    param_desc.integer_range[0].to_value = 32;
+    param_desc.integer_range[0].step = 1;
+    this->declare_parameter<int>("device_buffer_periods", DEVICE_BUFFER_PERIODS, param_desc);
+    param_desc.integer_range.clear();
+
     param_desc.description = "Text-to-speech engines to initialize at startup";
     param_desc.additional_constraints =
       "Provider names of engine plugins. Other engines are initialized on first use.";
@@ -908,6 +930,9 @@ public:
   {
     const auto device_name = get_parameter("device_name").as_string();
     auto device_sink = std::make_unique<DeviceSink>(device_name, get_device_proxy(device_name));
+    device_sink->period_ms_ = get_parameter("device_period_ms").as_double();
+    device_sink->buffer_periods_ =
+      static_cast<int>(get_parameter("device_buffer_periods").as_int());
     if (echo_reference_) {
       device_sink->set_echo_reference(echo_reference_);
     }

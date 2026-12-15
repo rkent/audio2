@@ -28,6 +28,8 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `channels` | integer | `2` | Number of audio channels for capture |
 | `samplerate` | integer | `48000` | Sample rate for audio capture (Hz) |
 | `stream_queue_frames` | integer | `480` | Number of frames per audio chunk in the stream |
+| `device_period_ms` | double | `0.0` | Period of the capture device in milliseconds, converted to frames at the stream's sample rate. `0` uses 1024 frames at any rate. The device may round it, and a sound server (PipeWire, PulseAudio) behind the `default` device may ignore it |
+| `device_buffer_periods` | integer | `4` | Buffer of the capture device, in periods (2 to 32). Longer buffers resist underruns but add latency |
 | `audio_topic` | string | `"audio_stream_chunks"` (`"captured_audio_chunks"` in `audio2_node`) | Topic name for publishing captured audio chunks |
 | `chunk_encoding` | string | `"s16le"` | How the audio of the published chunks is encoded (`stream.encoding`): `s16le` (raw 16-bit PCM), `f32le` (raw 32-bit float PCM), `wav` (a WAV file with float samples in each chunk) or `flac` (a 16-bit FLAC file in each chunk). See [Audio chunks](../../README.md#audio-chunks). Read-only |
 | `frame_id` | string | `""` | The `header.frame_id` of the published chunks: the frame of the microphone, for tools that place sound in space. Empty for none. Read-only |

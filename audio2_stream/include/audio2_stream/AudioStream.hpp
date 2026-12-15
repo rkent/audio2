@@ -411,6 +411,11 @@ public:
   SampleFormat sample_format_;
   std::unique_ptr<IAudioDeviceProxy> proxy_;
   bool are_parms_fixed_;
+  // The device's period, in milliseconds, converted to frames at the stream's sample rate when
+  // the device opens. 0 asks for DEVICE_PERIOD_SIZE frames, whatever the rate.
+  double period_ms_ = 0.0;
+  // The device's buffer, in periods
+  int buffer_periods_ = DEVICE_BUFFER_PERIODS;
 
   void close();
 
@@ -420,6 +425,8 @@ protected:
   SfgRwFormat device_rw_format_ = SFG_RW_FORMAT;
   // Audio in the device's format, when it is not float
   std::vector<uint8_t> device_buffer_;
+  // The device's buffer as opened, in frames
+  unsigned long buffer_frames_ = DEVICE_BUFFER_SIZE;
 };
 
 class AUDIO2_STREAM_PUBLIC DeviceSink : public DeviceTerminal

@@ -32,7 +32,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 
 ## Parameters
 
-The play node's parameters are listed in [audio2_play_node.md](audio2_play_node.md) and the capture node's in [audio2_capture_node.md](audio2_capture_node.md). Since both nodes have parameters named `device_name`, `stream_queue_frames` and `log_frames`, set them per node: with a parameter file that has a section for each node, as [`launch/audio2.launch.py`](../../launch/audio2.launch.py) does, or as `-p` overrides only where both nodes should get the value.
+The play node's parameters are listed in [audio2_play_node.md](audio2_play_node.md) and the capture node's in [audio2_capture_node.md](audio2_capture_node.md). Since both nodes have parameters named `device_name`, `stream_queue_frames`, `device_period_ms`, `device_buffer_periods` and `log_frames`, set them per node: with a parameter file that has a section for each node, as [`launch/audio2.launch.py`](../../launch/audio2.launch.py) does, or as `-p` overrides only where both nodes should get the value.
 
 The capture node's echo cancellation parameters:
 

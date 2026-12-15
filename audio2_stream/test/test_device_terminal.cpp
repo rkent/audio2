@@ -22,10 +22,12 @@
 #include "audio2_stream/CoreAudioProxyImpl.hpp"
 #endif
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 #include <thread>
 #include <chrono>
@@ -673,4 +675,108 @@ int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+// What PeriodRecordingProxy saw, kept after the stream and its device are gone
+struct PeriodRecord
+{
+  std::atomic<unsigned long> period_frames{0};
+  std::atomic<unsigned long> buffer_frames{0};
+  std::atomic<std::size_t> written{0};
+};
+
+// A playback device that records the period and buffer asked for, optionally grants a different
+// buffer, and counts the samples written to it
+class PeriodRecordingProxy : public IAudioDeviceProxy
+{
+public:
+  PeriodRecordingProxy(std::shared_ptr<PeriodRecord> record, unsigned long granted_buffer)
+  : record_(std::move(record)), granted_buffer_(granted_buffer) {}
+
+  std::optional<std::string> open(DeviceParams & params, AudioDirection) override
+  {
+    record_->period_frames = params.period_frames;
+    record_->buffer_frames = params.buffer_frames;
+    if (granted_buffer_ != 0) {
+      params.buffer_frames = granted_buffer_;
+    }
+    params.format = SampleFormat::Float;
+    return std::nullopt;
+  }
+  void close() override {}
+  int write(int samples, void *, int, const std::atomic<bool> *) override
+  {
+    record_->written += static_cast<std::size_t>(samples);
+    return samples;
+  }
+  int read(int, void *, int, const std::atomic<bool> *) override {return -1;}
+  bool is_open() const override {return true;}
+  std::string device_name() const override {return "period";}
+  std::string get_error() const override {return "";}
+  SampleFormat get_format() const override {return SampleFormat::Float;}
+
+private:
+  std::shared_ptr<PeriodRecord> record_;
+  unsigned long granted_buffer_;
+};
+
+// Opens a mono sink at samplerate with the given period settings on a PeriodRecordingProxy,
+// plays nothing, waits for the stream to finish, and returns what the device saw
+std::shared_ptr<PeriodRecord> play_empty_stream(
+  int samplerate, double period_ms, int buffer_periods, unsigned long granted_buffer = 0)
+{
+  if (!rclcpp::ok()) {
+    rclcpp::init(0, nullptr);
+  }
+  auto record = std::make_shared<PeriodRecord>();
+  auto sink = std::make_unique<DeviceSink>("period",
+      std::make_unique<PeriodRecordingProxy>(record, granted_buffer));
+  sink->config_ranges_->samplerate_values = {samplerate};
+  sink->config_ranges_->channel_values = {1};
+  sink->period_ms_ = period_ms;
+  sink->buffer_periods_ = buffer_periods;
+  AudioStream stream(nullptr, std::move(sink), "period sink", 480);
+  EXPECT_FALSE(stream.fix_parms().has_value());
+  StreamShutdownGuard guard{&stream};
+  EXPECT_FALSE(stream.start().has_value());
+  stream.end_stream();
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!stream.finished() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_TRUE(stream.finished());
+  return record;
+}
+
+/**
+ * Test that without a period in milliseconds the device is asked for the default period and
+ * buffer in frames, whatever the sample rate.
+ */
+TEST(DevicePeriod, DefaultIsFramesAtAnyRate)
+{
+  auto record = play_empty_stream(16000, 0.0, DEVICE_BUFFER_PERIODS);
+  EXPECT_EQ(record->period_frames.load(), static_cast<unsigned long>(DEVICE_PERIOD_SIZE));
+  EXPECT_EQ(record->buffer_frames.load(), DEVICE_BUFFER_SIZE);
+}
+
+/**
+ * Test that a period in milliseconds is converted at the stream's sample rate, and the buffer
+ * is that many periods.
+ */
+TEST(DevicePeriod, MillisecondsConvertedAtTheStreamRate)
+{
+  auto record = play_empty_stream(16000, 10.0, 3);
+  EXPECT_EQ(record->period_frames.load(), 160u);
+  EXPECT_EQ(record->buffer_frames.load(), 480u);
+}
+
+/**
+ * Test that a sink ending its stream fills the buffer the device granted with silence, not the
+ * buffer it asked for, so that the end of the audio is played out.
+ */
+TEST(DevicePeriod, SilenceFillsTheGrantedBuffer)
+{
+  constexpr unsigned long GRANTED = 6000;  // more than DEVICE_BUFFER_SIZE
+  auto record = play_empty_stream(16000, 0.0, DEVICE_BUFFER_PERIODS, GRANTED);
+  EXPECT_GE(record->written.load(), GRANTED);
 }

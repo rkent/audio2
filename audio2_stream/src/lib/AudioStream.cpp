@@ -189,17 +189,27 @@ std::optional<std::string> DeviceTerminal::open(
   params.channels = audio_stream->channels();
   params.samplerate = audio_stream->samplerate();
   params.format = sample_format_;
+  if (period_ms_ > 0.0) {
+    params.period_frames = std::max(1L, std::lround(period_ms_ * params.samplerate / 1000.0));
+  }
+  params.buffer_frames = params.period_frames *
+    static_cast<unsigned long>(std::max(buffer_periods_, 2));
 
   RCLCPP_INFO(alog::stream(),
-    "Opening audio device %s for %s of <%s>: channels=%u, samplerate=%u, format=%d",
+    "Opening audio device %s for %s of <%s>: channels=%u, samplerate=%u, format=%d, "
+    "period=%lu frames, buffer=%lu frames",
     params.device.c_str(), direction == AudioDirection::Playback ? "playback" : "capture",
     audio_stream->description().c_str(), params.channels, params.samplerate,
-    static_cast<int>(params.format));
+    static_cast<int>(params.format), params.period_frames, params.buffer_frames);
 
   auto result = proxy_->open(params, direction);
   if (result.has_value()) {
     return result;
   }
+  // The backend reports the buffer it gave, which can differ from the one asked for
+  buffer_frames_ = params.buffer_frames;
+  RCLCPP_DEBUG(alog::stream(), "Audio device %s opened with period %lu frames, buffer %lu frames",
+    params.device.c_str(), params.period_frames, params.buffer_frames);
     // proxy_->open may change the format if original is not supported.
   sample_format_ = proxy_->get_format();
   device_rw_format_ = sfg_format_from_device(sample_format_);
@@ -335,7 +345,7 @@ void DeviceSink::run(AudioStream * audio_stream)
     fade_out(audio_stream, !done);
   }
     // Push silence to fill the buffer before closing
-  int silence_frames = DEVICE_BUFFER_SIZE;
+  int silence_frames = static_cast<int>(buffer_frames_);
   std::vector<float> silence_buffer(
     static_cast<std::size_t>(silence_frames) * std::max(audio_stream->channels(), 0), 0.0f);
   while (silence_frames > 0 && audio_stream->channels() > 0) {

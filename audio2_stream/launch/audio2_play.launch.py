@@ -34,6 +34,14 @@ def generate_launch_description():
             default_value='480',
             description='Frames per audio chunk in a stream'),
         DeclareLaunchArgument(
+            'device_period_ms',
+            default_value='0.0',
+            description='Device period in milliseconds; 0 for 1024 frames at any sample rate'),
+        DeclareLaunchArgument(
+            'device_buffer_periods',
+            default_value='4',
+            description='Device buffer length, in periods (2 to 32)'),
+        DeclareLaunchArgument(
             'log_frames',
             default_value='false',
             description='Log every audio chunk, about 100 lines a second per stream (debugging)'),
@@ -49,6 +57,10 @@ def generate_launch_description():
             'device_name': ParameterValue(LaunchConfiguration('device_name'), value_type=str),
             'stream_queue_frames': ParameterValue(
                 LaunchConfiguration('stream_queue_frames'), value_type=int),
+            'device_period_ms': ParameterValue(
+                LaunchConfiguration('device_period_ms'), value_type=float),
+            'device_buffer_periods': ParameterValue(
+                LaunchConfiguration('device_buffer_periods'), value_type=int),
             'log_frames': ParameterValue(LaunchConfiguration('log_frames'), value_type=bool),
         }],
         output='screen',

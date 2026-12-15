@@ -213,7 +213,8 @@ alsa_open(AlsaHwParams & hw_vals, AlsaSwParams & sw_vals, snd_pcm_t *& alsa_dev)
       &hw_vals.buffer_size);
     ECALL(snd_pcm_hw_params, "cannot install hw params", alsa_dev, hw_params);
 
-        // TODO(rkent): set sw_vals based on actual buffer size and period size.
+    // Start playback once half the buffer granted is filled, as the other backends do
+    sw_vals.start_threshold = hw_vals.buffer_size / 2;
     snd_pcm_sw_params_alloca(&sw_params);
     ECALL(snd_pcm_sw_params_current, "snd_pcm_sw_params_current", alsa_dev, sw_params);
     ECALL(snd_pcm_sw_params_set_start_threshold, "cannot set start threshold", alsa_dev, sw_params,
