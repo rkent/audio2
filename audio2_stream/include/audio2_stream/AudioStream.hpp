@@ -100,11 +100,11 @@ class AudioTerminal;
 struct StreamOptions
 {
   // For log messages
-  std::string description;
+  std::string description{};
   // Frames per chunk of the stream's queue
   std::size_t queue_frames = STREAM_QUEUE_FRAMES;
   // The stream's UUID; a random one if not given
-  std::optional<unique_identifier_msgs::msg::UUID> uuid;
+  std::optional<unique_identifier_msgs::msg::UUID> uuid = std::nullopt;
   // How the stream is handled relative to other streams (StreamHeader::HANDLE_*)
   uint8_t handle = audio2_stream_msgs::msg::StreamHeader::HANDLE_MIX;
 };
