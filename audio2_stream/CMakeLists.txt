@@ -19,6 +19,7 @@ find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
+find_package(rclcpp_components REQUIRED)
 find_package(std_srvs REQUIRED)
 # Find sndfile library from debian package, it does not seem to have a CMake package
 find_library(SNDFILE_LIBRARIES NAMES sndfile REQUIRED)
@@ -123,7 +124,8 @@ add_executable(audio2_node src/audio2_node.cpp)
 add_executable(audio2_record_node src/audio2_record_node.cpp)
 # Transcribes streams from a topic with a speech-to-text engine
 add_executable(audio2_stt_node src/audio2_stt_node.cpp)
-foreach(node audio2_play_node audio2_capture_node audio2_node audio2_record_node audio2_stt_node)
+foreach(node audio2_play_node audio2_capture_node audio2_node audio2_record_node audio2_stt_node
+  audio2_play_remote_node)
   # The node classes, in src/nodes
   target_include_directories(${node} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   # The ~/shutdown service (src/nodes/shutdown_service.hpp)
@@ -154,6 +156,28 @@ target_link_libraries(audio2_play_remote_node
     rclcpp::rclcpp
     ${audio2_stream_msgs_TARGETS}
 )
+
+# The nodes as composable components (src/components.cpp), for a component container:
+# audio2_stream::PlayNode, CaptureNode, PlayRemoteNode, RecordNode and SttNode
+add_library(${PROJECT_NAME}_components SHARED src/components.cpp)
+target_include_directories(${PROJECT_NAME}_components PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(${PROJECT_NAME}_components
+  PRIVATE
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    CURL::libcurl
+    rclcpp::rclcpp
+    rclcpp_action::rclcpp_action
+    rclcpp_components::component
+    ${std_srvs_TARGETS}
+    ${audio2_stream_msgs_TARGETS}
+)
+rclcpp_components_register_nodes(${PROJECT_NAME}_components
+  "audio2_stream::PlayNode"
+  "audio2_stream::CaptureNode"
+  "audio2_stream::PlayRemoteNode"
+  "audio2_stream::RecordNode"
+  "audio2_stream::SttNode")
 
 target_link_libraries(audio2_play_node
   PRIVATE
@@ -592,10 +616,19 @@ if(BUILD_TESTING)
     TIMEOUT 60
     ${LAUNCH_TEST_LIBRARY_DIRS}
   )
+
+  # Integration test of the nodes as components in one container
+  add_launch_test(
+    test/integration/launch/test_audio2_components.launch.py
+    TARGET test_audio2_components_integration
+    TIMEOUT 90
+    ${LAUNCH_TEST_LIBRARY_DIRS}
+  )
 endif()
 
 install(TARGETS
   ${PROJECT_NAME}
+  ${PROJECT_NAME}_components
   ${PROJECT_NAME}_tone_engine
   ${PROJECT_NAME}_level_engine
   LIBRARY DESTINATION lib

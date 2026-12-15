@@ -15,6 +15,7 @@
   <depend>libboost-dev</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_action</depend>
+  <depend>rclcpp_components</depend>
   <depend>std_srvs</depend>
   <depend>audio2_stream_msgs</depend>
   <depend>libcurl-dev</depend>

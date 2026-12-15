@@ -102,6 +102,41 @@ See [Actions](doc/Nodes/audio2_play_node.md#actions).
 
 Stop the node with Ctrl-C.
 
+## Components
+
+The nodes are also composable components, so several can run in one process, in a component
+container. Nodes there that stream audio to each other, such as a microphone and the
+speech-to-text node listening to it, can pass the chunks without serializing or copying them,
+if intra-process communication is on (`use_intra_process_comms`).
+
+| Component | Node |
+|---|---|
+| `audio2_stream::PlayNode` | [`audio2_play_node`](doc/Nodes/audio2_play_node.md) |
+| `audio2_stream::CaptureNode` | [`audio2_capture_node`](doc/Nodes/audio2_capture_node.md) |
+| `audio2_stream::PlayRemoteNode` | [`audio2_play_remote_node`](doc/Nodes/audio2_play_remote_node.md) |
+| `audio2_stream::RecordNode` | [`audio2_record_node`](doc/Nodes/audio2_record_node.md) |
+| `audio2_stream::SttNode` | [`audio2_stt_node`](doc/Nodes/audio2_stt_node.md) |
+
+`launch/audio2_components.launch.py` runs the capture and speech-to-text nodes (and, with
+`record:=true`, the record node) in one container:
+
+```bash
+ros2 launch audio2_stream audio2_components.launch.py provider:=whisper
+ros2 topic echo /stt_result
+```
+
+Or load them into a running container yourself:
+
+```bash
+ros2 run rclcpp_components component_container_mt
+ros2 component load /ComponentManager audio2_stream audio2_stream::CaptureNode \
+  -e use_intra_process_comms:=true
+```
+
+Echo cancellation needs the play and capture nodes to share the audio being played, which only
+the `audio2_node` program arranges, so it has no component. A component has no `~/shutdown`
+service, which stops the node's own process: the container is stopped as a whole.
+
 ## Audio chunks
 
 Nodes stream audio to each other as `audio2_stream_msgs/msg/AudioChunk` messages: a
