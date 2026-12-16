@@ -93,8 +93,10 @@ private:
 // tenth of a millisecond a second (a sample per chunk is ten times that) costs it most of its
 // cancellation, and a step makes it adapt again. Its filter tail tolerates a fixed offset of tens
 // of milliseconds instead, so chunks are placed one after another, and the measured times move
-// that placement only when it is more than DEADBAND_MS off (DeviceSource reads the reference
-// that much early, so that the echo never comes before it):
+// that placement only when it is more than DEADBAND_MS off. (Played audio is placed early, not
+// late, by more than that: ALSA's delay leaves out a card's output latency, about 40 ms for a
+// USB card, and a backend without a delay places it when it is written. So the echo still comes
+// after the reference.)
 //  - placement starts at the first chunk's measured time, which is off by that chunk's jitter.
 //    For SMOOTHING_S seconds it is not moved; then, if the median offset of measured from placed
 //    times over that time is more than DEADBAND_MS, the first chunk's time was wrong, as a

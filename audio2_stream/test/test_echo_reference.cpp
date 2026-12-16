@@ -288,7 +288,7 @@ TEST(EchoReferenceCursor, MovesAtOnceWhenTheFirstChunkIsFarOff)
 }
 
 // A first chunk off by less than the deadband is left there: the echo canceller's filter tail
-// absorbs it, and ECHO_MARGIN_MS keeps the echo after the reference
+// absorbs it
 TEST(EchoReferenceCursor, LeavesAFirstChunkInsideTheDeadband)
 {
   for (int first_error : {-RATE * 15 / 1000, RATE * 15 / 1000}) {

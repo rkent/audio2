@@ -46,12 +46,6 @@ constexpr int CLIP_WARN_THROTTLE_MS = 5000;
 // At most one warning this often about jumps in captured audio's timing, which can come in
 // bursts (such as while a device hands over audio buffered before capture started)
 constexpr int JUMP_WARN_THROTTLE_MS = 5000;
-// How early the echo canceller is given the reference, in milliseconds, so that the echo falls
-// inside its filter tail: the placements of captured and played audio can each be off by
-// EchoReferenceCursor::DEADBAND_MS, and an echo that comes before its reference cannot be
-// cancelled. It relies on played audio reaching the reference at least this long before it is
-// heard, which a device's buffer gives.
-constexpr double ECHO_MARGIN_MS = audio2_stream::EchoReferenceCursor::DEADBAND_MS;
 
 // The format to convert float audio to and from for a device using format, or SFG_INVALID if
 // there is no conversion for it
@@ -620,11 +614,12 @@ void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::si
     echo_reference_.reset();
     return;
   }
-  // The frames just read were recorded before those still waiting in the device. Dating them
-  // ECHO_MARGIN_MS later reads the reference that much early.
+  // The frames just read were recorded before those still waiting in the device. Not dated any
+  // later, to read the reference early: played audio reaches the reference only as far ahead as
+  // the device's queue, and a slot read before it is written is lost.
   const long delay = std::max(0L, proxy_->delay_frames());
   const double seconds_ago = static_cast<double>(delay + static_cast<long>(frames)) /
-    options.samplerate + (echo_delay_ms_ - ECHO_MARGIN_MS) / 1000.0;
+    options.samplerate + echo_delay_ms_ / 1000.0;
   const auto capture_time = std::chrono::steady_clock::now() -
     std::chrono::duration_cast<std::chrono::steady_clock::duration>(
     std::chrono::duration<double>(seconds_ago));
