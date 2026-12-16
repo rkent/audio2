@@ -112,8 +112,9 @@ class AUDIO2_STREAM_PUBLIC EchoReferenceCursor
 {
 public:
   static constexpr int JUMP_MS = 100;
-  // A break, in periods of the device, when that is more than JUMP_MS
-  static constexpr double JUMP_PERIODS = 1.5;
+  // A break, in periods of the device, when that is more than JUMP_MS: the readings are up to a
+  // period off, and a little more as capture starts, with the buffer still filling
+  static constexpr double JUMP_PERIODS = 2.0;
   static constexpr double SMOOTHING_S = 5.0;
   // A delay reading 22 ms off for a second moves the average about 4 ms; the rest leaves room
   // for jitter and for error in the settled placement

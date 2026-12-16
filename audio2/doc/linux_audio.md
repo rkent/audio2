@@ -189,10 +189,10 @@ Captured audio's timing for <...> jumped by 207.4 ms (an overrun?); echo cancell
 ```
 
 or `Played audio's timing jumped by ...` for the speaker. audio2 logs the period a device opens
-with when it is not the one asked for (`Audio device default opened for <...> with a period of
-6000 frames (125.0 ms), not the 1024 asked for`), and then allows one and a half periods before
-it takes a jump for a break. That stops the warnings, but echo cancellation still works best with
-the short period.
+with when it is much longer than the one asked for (`Audio device default opened for <...> with
+a period of 6000 frames (125.0 ms), not the 1024 asked for`), and then allows two periods before
+it takes a jump for a break. That stops the warnings, but echo cancellation still works best
+with the short period.
 
 To see the period and buffer a device gives:
 

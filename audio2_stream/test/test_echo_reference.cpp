@@ -171,15 +171,15 @@ TEST(EchoReferenceCursor, ToleratesAPeriodOfALargePeriodDevice)
   EchoReferenceCursor cursor;
   EXPECT_EQ(cursor.jump_frames(48000), 4800);
   cursor.set_device_period(0.125);
-  EXPECT_EQ(cursor.jump_frames(48000), 9000);
+  EXPECT_EQ(cursor.jump_frames(48000), 12000);
   bool reanchored = false;
   EXPECT_EQ(cursor.place(1000, 6000, 48000, reanchored), 1000);
   // Measured a period early: follows on
   EXPECT_EQ(cursor.place(7000 - 6000, 6000, 48000, reanchored), 7000);
   EXPECT_FALSE(reanchored);
-  // Kept by reset(); two periods off is still a break
+  // Kept by reset(); two periods off is a break
   cursor.reset();
-  EXPECT_EQ(cursor.jump_frames(48000), 9000);
+  EXPECT_EQ(cursor.jump_frames(48000), 12000);
   EXPECT_EQ(cursor.place(1000, 6000, 48000, reanchored), 1000);
   EXPECT_EQ(cursor.place(7000 + 12000, 6000, 48000, reanchored), 7000 + 12000);
   EXPECT_TRUE(reanchored);
