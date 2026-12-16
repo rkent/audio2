@@ -51,7 +51,7 @@ def generate_launch_description():
 
     play_node = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution(
-            [FindPackageShare('audio2_stream'), 'launch', 'audio2_play.launch.py'])),
+            [FindPackageShare('audio2_stream'), 'launch', 'play.launch.py'])),
         launch_arguments={'device_name': device_name}.items())
 
     # `-w 1` waits for audio2_play_node to subscribe before publishing

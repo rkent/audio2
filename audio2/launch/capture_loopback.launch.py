@@ -46,11 +46,11 @@ def generate_launch_description():
 
     launch_dir = PathJoinSubstitution([FindPackageShare('audio2_stream'), 'launch'])
     play_node = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(PathJoinSubstitution([launch_dir, 'audio2_play.launch.py'])),
+        PythonLaunchDescriptionSource(PathJoinSubstitution([launch_dir, 'play.launch.py'])),
         launch_arguments={'device_name': LaunchConfiguration('device_name')}.items())
     capture_node = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            PathJoinSubstitution([launch_dir, 'audio2_capture.launch.py'])),
+            PathJoinSubstitution([launch_dir, 'capture.launch.py'])),
         launch_arguments={
             'device_name': LaunchConfiguration('capture_device'),
             'channels': LaunchConfiguration('channels'),

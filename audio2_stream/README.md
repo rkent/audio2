@@ -42,20 +42,20 @@ which speaks many languages. Leave out either if you do not need it. Where flite
 
 ## Running the play node
 
-`launch/audio2_play.launch.py` starts `audio2_play_node` on the default audio device:
+`launch/play.launch.py` starts `audio2_play_node` on the default audio device:
 
 ```bash
-ros2 launch audio2_stream audio2_play.launch.py
+ros2 launch audio2_stream play.launch.py
 ```
 
 To use a different device, pass `device_name`:
 
 ```bash
 # Linux: an ALSA device name (list them with `aplay -L`)
-ros2 launch audio2_stream audio2_play.launch.py device_name:=plughw:CARD=PCH,DEV=0
+ros2 launch audio2_stream play.launch.py device_name:=plughw:CARD=PCH,DEV=0
 
 # Windows: part of the device's name, as shown in the Sound settings
-ros2 launch audio2_stream audio2_play.launch.py device_name:=Speakers
+ros2 launch audio2_stream play.launch.py device_name:=Speakers
 ```
 
 | Launch argument | Default | Meaning |
@@ -66,7 +66,7 @@ ros2 launch audio2_stream audio2_play.launch.py device_name:=Speakers
 | `device_buffer_periods` | `4` | Device buffer length, in periods (2 to 32) |
 | `log_frames` | `false` | Log every audio chunk (see [Logging](#logging)) |
 
-To see the arguments from the command line: `ros2 launch audio2_stream audio2_play.launch.py --show-args`.
+To see the arguments from the command line: `ros2 launch audio2_stream play.launch.py --show-args`.
 
 ### Playing something
 
@@ -119,11 +119,11 @@ if intra-process communication is on (`use_intra_process_comms`).
 | `audio2_stream::RecordNode` | [`audio2_record_node`](doc/Nodes/audio2_record_node.md) |
 | `audio2_stream::SttNode` | [`audio2_stt_node`](doc/Nodes/audio2_stt_node.md) |
 
-`launch/audio2_components.launch.py` runs the capture and speech-to-text nodes (and, with
+`launch/components.launch.py` runs the capture and speech-to-text nodes (and, with
 `record:=true`, the record node) in one container:
 
 ```bash
-ros2 launch audio2_stream audio2_components.launch.py provider:=whisper
+ros2 launch audio2_stream components.launch.py provider:=whisper
 ros2 topic echo /stt_result
 ```
 
@@ -176,7 +176,7 @@ like `audio2_play_node` and publishes the microphone on `captured_audio_chunks`,
 sound it played:
 
 ```bash
-ros2 launch audio2_stream audio2.launch.py capture_device:=default
+ros2 launch audio2_stream play_capture.launch.py capture_device:=default
 ```
 
 See [doc/Nodes/audio2_node.md](doc/Nodes/audio2_node.md).
@@ -189,7 +189,7 @@ See [doc/Nodes/audio2_node.md](doc/Nodes/audio2_node.md).
 ```bash
 ros2 run audio2_stream audio2_record_node
 # Or the microphone of audio2_capture_node, as FLAC
-ros2 launch audio2_stream audio2_record.launch.py audio_topics:=audio_stream_chunks \
+ros2 launch audio2_stream record.launch.py audio_topics:=audio_stream_chunks \
   file_pattern:='audio2_recordings/{time}.flac'
 ```
 
@@ -279,7 +279,7 @@ Per-chunk logging, about 100 lines a second for each stream, is off unless the n
 `log_frames` parameter is true. It can be set at startup or while the node runs:
 
 ```bash
-ros2 launch audio2_stream audio2_play.launch.py log_frames:=true
+ros2 launch audio2_stream play.launch.py log_frames:=true
 ros2 param set /audio2_play_node log_frames true
 ```
 

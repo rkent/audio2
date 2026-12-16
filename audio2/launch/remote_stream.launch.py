@@ -46,11 +46,11 @@ def generate_launch_description():
 
     launch_dir = PathJoinSubstitution([FindPackageShare('audio2_stream'), 'launch'])
     play_node = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(PathJoinSubstitution([launch_dir, 'audio2_play.launch.py'])),
+        PythonLaunchDescriptionSource(PathJoinSubstitution([launch_dir, 'play.launch.py'])),
         launch_arguments={'device_name': device_name}.items())
     play_remote_node = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            PathJoinSubstitution([launch_dir, 'audio2_play_remote.launch.py'])))
+            PathJoinSubstitution([launch_dir, 'play_remote.launch.py'])))
 
     # The PlayFile topic field names the topic the chunks are published on. `-w 1` waits for
     # audio2_play_remote_node to subscribe before publishing.

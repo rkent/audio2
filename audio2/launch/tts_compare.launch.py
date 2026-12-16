@@ -62,7 +62,7 @@ def generate_launch_description():
 
     play_node = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution(
-            [FindPackageShare('audio2_stream'), 'launch', 'audio2_play.launch.py'])),
+            [FindPackageShare('audio2_stream'), 'launch', 'play.launch.py'])),
         launch_arguments={'device_name': LaunchConfiguration('device_name')}.items())
 
     return LaunchDescription(arguments + [play_node, OpaqueFunction(function=tts_requests)])

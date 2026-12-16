@@ -212,7 +212,7 @@ The `silero` detector has parameters of its own (`silero.*`); see [audio2_whispe
 
 ```bash
 # Transcribe the microphone of audio2_node, already running
-ros2 launch audio2_stream audio2_stt.launch.py
+ros2 launch audio2_stream stt.launch.py
 # The microphone with echo cancellation, and its transcription, together
 ros2 launch audio2 stt.launch.py
 ```

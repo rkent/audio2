@@ -113,7 +113,7 @@ server, the defaults work. Name another device to use it:
 
 ```bash
 ros2 launch audio2 play_file.launch.py                                     # play on default
-ros2 launch audio2_stream audio2_play.launch.py device_name:=ros_speaker   # another device
+ros2 launch audio2_stream play.launch.py device_name:=ros_speaker   # another device
 ros2 launch audio2 capture_loopback.launch.py capture_device:=ros_mike     # record and play
 ros2 launch audio2 alsa_gain.launch.py                                     # the main volume
 ros2 launch audio2 alsa_gain.launch.py device:=ros_mike                    # the mike's gain

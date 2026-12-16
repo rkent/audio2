@@ -76,8 +76,8 @@ def generate_launch_description():
                         'provider but level); empty for none'),
     ]
     return LaunchDescription(arguments + [
-        include('audio2.launch.py',
+        include('play_capture.launch.py',
                 ['capture_device', 'device_name', 'echo_cancel', 'audio_topic']),
-        include('audio2_stt.launch.py',
+        include('stt.launch.py',
                 ['audio_topic', 'provider', 'model', 'language', 'partial_interval']),
     ])

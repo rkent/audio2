@@ -91,7 +91,7 @@ Starting a topic already being recorded, or stopping one that is not, logs a war
 ros2 run audio2_stream audio2_record_node
 
 # Record a capture node's default topic to FLAC files in ~/recordings, at most 10 minutes each
-ros2 launch audio2_stream audio2_record.launch.py audio_topics:=audio_stream_chunks \
+ros2 launch audio2_stream record.launch.py audio_topics:=audio_stream_chunks \
   file_pattern:='~/recordings/{time}_{n}.flac' split_seconds:=600
 
 # Record one minute of the microphone of audio2_node

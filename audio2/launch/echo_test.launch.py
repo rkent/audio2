@@ -176,7 +176,7 @@ def generate_launch_description():
     # Plays and cancels the noise; records the cancelled and raw microphone
     audio2 = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution(
-            [FindPackageShare('audio2_stream'), 'launch', 'audio2.launch.py'])),
+            [FindPackageShare('audio2_stream'), 'launch', 'play_capture.launch.py'])),
         launch_arguments={
             'device_name': device_name,
             'capture_device': LaunchConfiguration('capture_device'),

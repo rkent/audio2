@@ -32,7 +32,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 
 ## Parameters
 
-The play node's parameters are listed in [audio2_play_node.md](audio2_play_node.md) and the capture node's in [audio2_capture_node.md](audio2_capture_node.md). Since both nodes have parameters named `device_name`, `stream_queue_frames`, `device_period_ms`, `device_buffer_periods` and `log_frames`, set them per node: with a parameter file that has a section for each node, as [`launch/audio2.launch.py`](../../launch/audio2.launch.py) does, or as `-p` overrides only where both nodes should get the value.
+The play node's parameters are listed in [audio2_play_node.md](audio2_play_node.md) and the capture node's in [audio2_capture_node.md](audio2_capture_node.md). Since both nodes have parameters named `device_name`, `stream_queue_frames`, `device_period_ms`, `device_buffer_periods` and `log_frames`, set them per node: with a parameter file that has a section for each node, as [`launch/play_capture.launch.py`](../../launch/play_capture.launch.py) does, or as `-p` overrides only where both nodes should get the value.
 
 The capture node's echo cancellation parameters:
 
@@ -48,9 +48,9 @@ The capture node's echo cancellation parameters:
 ## Launch
 
 ```bash
-ros2 launch audio2_stream audio2.launch.py
+ros2 launch audio2_stream play_capture.launch.py
 # A particular microphone, without echo cancellation, for comparison
-ros2 launch audio2_stream audio2.launch.py capture_device:=plughw:CARD=PCH,DEV=0 echo_cancel:=false
+ros2 launch audio2_stream play_capture.launch.py capture_device:=plughw:CARD=PCH,DEV=0 echo_cancel:=false
 ```
 
 | Launch argument | Default | Meaning |
@@ -72,7 +72,7 @@ ros2 launch audio2_stream audio2.launch.py capture_device:=plughw:CARD=PCH,DEV=0
 To hear what echo cancellation does, record a take with and without it at once:
 
 ```bash
-ros2 launch audio2_stream audio2.launch.py record:=true
+ros2 launch audio2_stream play_capture.launch.py record:=true
 ```
 
 Play or speak something, then press Ctrl-C. `audio2_recordings/` (in the directory you launched from) then has three files of the same length: the cancelled audio, the raw audio (its name includes `before_echo_cancellation`), and the echo reference (`Echo_reference`).
