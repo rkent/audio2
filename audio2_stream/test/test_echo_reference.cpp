@@ -244,7 +244,7 @@ std::vector<int64_t> place_chunks(
 
 constexpr int FIRST_JITTERS[] = {-Jitter::MAX, -Jitter::MAX / 2, 0, Jitter::MAX / 2, Jitter::MAX};
 constexpr int SETTLING_CHUNKS =
-  static_cast<int>(EchoReferenceCursor::SMOOTHING_S * RATE / CHUNK);
+  static_cast<int>(EchoReferenceCursor::SETTLE_S * RATE / CHUNK);
 }  // namespace
 
 // Placement starts at the first chunk's measured time, jitter and all, and stays there: the
@@ -307,7 +307,8 @@ TEST(EchoReferenceCursor, IgnoresJitterAndExcursions)
 {
   for (uint64_t seed = 1; seed <= 10; ++seed) {
     for (int first_jitter : FIRST_JITTERS) {
-      for (double settling_excursion_s : {-1.0, 2.0}) {
+      // An excursion over less than half of settling (from 0.6 s), or none
+      for (double settling_excursion_s : {-1.0, 0.6}) {
         SCOPED_TRACE("seed " + std::to_string(seed) + ", first jitter " +
           std::to_string(first_jitter) + ", excursion while settling at " +
           std::to_string(settling_excursion_s) + " s");
@@ -325,6 +326,19 @@ TEST(EchoReferenceCursor, IgnoresJitterAndExcursions)
         EXPECT_EQ(errors.back(), first_jitter);
       }
     }
+  }
+}
+
+// An excursion over all of settling (as a delay reading 22 ms off for the first second) moves
+// placement there, past the deadband, once. Then the average takes the placement as 22 ms off,
+// and moves it back a sample at a time, only to the edge of the deadband.
+TEST(EchoReferenceCursor, AnExcursionOverSettlingIsUndoneToTheDeadband)
+{
+  for (uint64_t seed = 1; seed <= 10; ++seed) {
+    SCOPED_TRACE("seed " + std::to_string(seed));
+    const auto errors = place_chunks(seed, 0, {0.0});
+    EXPECT_GT(errors[SETTLING_CHUNKS + 1], RATE * EchoReferenceCursor::DEADBAND_MS / 1000);
+    EXPECT_LE(std::llabs(errors.back()), RATE * (EchoReferenceCursor::DEADBAND_MS + 1) / 1000);
   }
 }
 

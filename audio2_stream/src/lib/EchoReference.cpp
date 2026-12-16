@@ -145,6 +145,7 @@ int64_t EchoReferenceCursor::place(
   const int64_t jump = jump_frames(samplerate);
   reanchored = !next_ || std::llabs(target - *next_) >= jump;
   const double smoothing_frames = SMOOTHING_S * samplerate;
+  const double settle_length = SETTLE_S * samplerate;
   if (reanchored) {
     jump_ = next_ ? target - *next_ : 0;
     next_ = target;
@@ -152,7 +153,7 @@ int64_t EchoReferenceCursor::place(
     // Once per anchor, so placing a chunk while settling does not allocate
     settle_offsets_.clear();
     const double chunk_frames = static_cast<double>(std::max<std::size_t>(frames, 1));
-    settle_offsets_.reserve(static_cast<std::size_t>(smoothing_frames / chunk_frames) + 1);
+    settle_offsets_.reserve(static_cast<std::size_t>(settle_length / chunk_frames) + 1);
     settle_frames_ = 0;
     settled_ = false;
   } else {
@@ -164,7 +165,7 @@ int64_t EchoReferenceCursor::place(
     if (!settled_) {
       settle_offsets_.push_back(measured);
       settle_frames_ += frames;
-      if (static_cast<double>(settle_frames_) >= smoothing_frames) {
+      if (static_cast<double>(settle_frames_) >= settle_length) {
         auto middle = settle_offsets_.begin() + static_cast<std::ptrdiff_t>(
           settle_offsets_.size() / 2);
         std::nth_element(settle_offsets_.begin(), middle, settle_offsets_.end());

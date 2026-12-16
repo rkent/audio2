@@ -98,7 +98,7 @@ private:
 // USB card, and a backend without a delay places it when it is written. So the echo still comes
 // after the reference.)
 //  - placement starts at the first chunk's measured time, which is off by that chunk's jitter.
-//    For SMOOTHING_S seconds it is not moved; then, if the median offset of measured from placed
+//    For SETTLE_S seconds it is not moved; then, if the median offset of measured from placed
 //    times over that time is more than DEADBAND_MS, the first chunk's time was wrong, as a
 //    playback device's is (its delay reading does not count the time until it starts playing:
 //    about 33 ms with ALSA, 37 ms with PipeWire), and placement moves there at once, so that
@@ -120,6 +120,11 @@ public:
   // period off, and a little more as capture starts, with the buffer still filling
   static constexpr double JUMP_PERIODS = 2.0;
   static constexpr double SMOOTHING_S = 5.0;
+  // How long placement waits before it is first moved. Until then a playback device's placement
+  // is off by the time until it starts playing, tens of milliseconds early, and the reference can
+  // be read before it is written, so this is short: the median still ignores an excursion over
+  // less than half of it.
+  static constexpr double SETTLE_S = 1.0;
   // How far placement may be off before it is moved. A delay reading 22 ms off for a second
   // moves the average about 4 ms, and jitter leaves the settled placement up to about 5 ms off;
   // the rest is clock drift, which the deadband lets build up, unfollowed, for minutes.
