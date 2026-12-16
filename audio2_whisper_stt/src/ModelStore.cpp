@@ -16,7 +16,9 @@
 
 #include <curl/curl.h>
 #include <openssl/evp.h>
+#include <fcntl.h>
 #ifdef _WIN32
+#include <io.h>
 #include <process.h>
 #define getpid _getpid
 #else
@@ -50,6 +52,45 @@ const rclcpp::Logger & store_logger()
 {
   static const rclcpp::Logger logger = rclcpp::get_logger("audio2_whisper_stt");
   return logger;
+}
+
+// Write the file's data to the disk. Without this, a file renamed into place after a download
+// can be left short, or empty, by a power loss soon after: the rename reaches the disk before
+// the data does.
+bool sync_file(const fs::path & path)
+{
+#ifdef _WIN32
+  // _commit (FlushFileBuffers) needs the file open for writing
+  const int fd = _wopen(path.c_str(), _O_RDWR | _O_BINARY);
+  if (fd < 0) {
+    return false;
+  }
+  const bool synced = _commit(fd) == 0;
+  _close(fd);
+#else
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0) {
+    return false;
+  }
+  const bool synced = ::fsync(fd) == 0;
+  ::close(fd);
+#endif
+  return synced;
+}
+
+// Write a folder's entries, such as a file just renamed into it, to the disk. Best effort, and
+// nothing to do on Windows, where a folder cannot be opened this way.
+void sync_directory(const fs::path & path)
+{
+#ifndef _WIN32
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd >= 0) {
+    ::fsync(fd);
+    ::close(fd);
+  }
+#else
+  (void)path;
+#endif
 }
 
 std::string megabytes(std::uint64_t bytes)
@@ -375,6 +416,9 @@ std::optional<std::string> download_model(
     error = "download of whisper model " + model.name + " was interrupted";
   } else if (transfer.too_large) {
     error = prefix + "it is larger than the " + std::to_string(model.size) + " bytes expected";
+  } else if (!transfer.out) {
+    // Writing failed, as it can when the disk is full, perhaps only when the file was closed
+    error = prefix + "cannot write " + partial.string();
   } else if (result != CURLE_OK) {
     error = prefix + (curl_error[0] ? curl_error : curl_easy_strerror(result));
   } else if (transfer.received != model.size) {
@@ -382,9 +426,12 @@ std::optional<std::string> download_model(
       std::to_string(model.size);
   } else if (hex(hash, hash_length) != model.sha256) {
     error = prefix + "its SHA256 is " + hex(hash, hash_length) + ", not " + model.sha256;
+  } else if (!sync_file(partial)) {
+    error = prefix + "cannot write " + partial.string() + " to the disk";
   } else {
     fs::rename(partial, target, ec);
     if (!ec) {
+      sync_directory(directory);
       RCLCPP_INFO(store_logger(), "Downloaded whisper model %s", model.name.c_str());
       return target.string();
     }
