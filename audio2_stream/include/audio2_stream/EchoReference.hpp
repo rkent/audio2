@@ -88,22 +88,24 @@ private:
 
 // Places consecutive chunks of a stream's audio in the reference timeline. A stream's audio is
 // continuous, but the measured time of each chunk is not: it jitters with thread scheduling, and
-// the device's delay readings can be off by tens of milliseconds for a second at a time. Moving
-// the reference with those readings would undo what the echo canceller has learned, so chunks are
-// placed one after another, and the measured times only steer that slowly:
+// the device's delay readings can be off by tens of milliseconds for a second at a time. The echo
+// canceller, though, needs the reference to hold still against the microphone: one moving a
+// tenth of a millisecond a second (a sample per chunk is ten times that) costs it most of its
+// cancellation, and a step makes it adapt again. Its filter tail tolerates a fixed offset of tens
+// of milliseconds instead, so chunks are placed one after another, and the measured times move
+// that placement only when it is more than DEADBAND_MS off (DeviceSource reads the reference
+// that much early, so that the echo never comes before it):
 //  - placement starts at the first chunk's measured time, which is off by that chunk's jitter.
-//    For SMOOTHING_S seconds it is not steered; then it moves one sample per chunk to the median
-//    offset of measured from placed times over that time. That takes out the first chunk's
-//    jitter, which would otherwise use up the deadband, and the median ignores an excursion.
-//    A median more than DEADBAND_MS off is not jitter: the first chunk's time was wrong, as a
+//    For SMOOTHING_S seconds it is not moved; then, if the median offset of measured from placed
+//    times over that time is more than DEADBAND_MS, the first chunk's time was wrong, as a
 //    playback device's is (its delay reading does not count the time until it starts playing:
-//    about 33 ms with ALSA, 37 ms with PipeWire). Placement moves there at once, since moving
-//    tens of milliseconds a sample per chunk would keep the canceller from adapting for many
-//    seconds;
+//    about 33 ms with ALSA, 37 ms with PipeWire), and placement moves there at once, so that
+//    the canceller adapts again once. A smaller median, jitter, is left alone;
 //  - after that, the offset of measured from placed times is averaged over SMOOTHING_S seconds,
-//    and while that average is more than DEADBAND_MS off, the placement moves by one sample per
-//    chunk toward it, following clock drift between the device and the system clock (up to 100
-//    samples a second with 10 ms chunks) too gradually for the canceller to be disturbed;
+//    and once that average is more than DEADBAND_MS off, the placement moves by one sample per
+//    chunk until it is within it again. That follows clock drift between the device and the
+//    system clock (a sample at a time, at the drift's own rate once the deadband is reached:
+//    100 ppm is 20 ms in 200 s), and leaves alone the excursions of delay readings;
 //  - a measured time JUMP_MS or more off is a real break (an underrun, a stalled device), and
 //    placement restarts there. A device that moves its position a whole period at a time, such
 //    as ALSA's dsnoop and dmix, can read a period off; with a period of JUMP_MS or more, a break
@@ -116,9 +118,10 @@ public:
   // period off, and a little more as capture starts, with the buffer still filling
   static constexpr double JUMP_PERIODS = 2.0;
   static constexpr double SMOOTHING_S = 5.0;
-  // A delay reading 22 ms off for a second moves the average about 4 ms; the rest leaves room
-  // for jitter and for error in the settled placement
-  static constexpr int DEADBAND_MS = 6;
+  // How far placement may be off before it is moved. A delay reading 22 ms off for a second
+  // moves the average about 4 ms, and jitter leaves the settled placement up to about 5 ms off;
+  // the rest is clock drift, which the deadband lets build up, unfollowed, for minutes.
+  static constexpr int DEADBAND_MS = 20;
 
   // Index at which to place a chunk of frames samples (at samplerate) measured at target. Sets
   // reanchored when the chunk does not follow on from the previous one.
@@ -136,7 +139,6 @@ public:
     settle_offsets_.clear();
     settle_frames_ = 0;
     settled_ = false;
-    correction_ = 0;
   }
   // After a placement that set reanchored: how far, in samples, the measured time was from
   // where the chunk would have followed on; 0 for the first placement
@@ -153,8 +155,6 @@ private:
   std::vector<int64_t> settle_offsets_;
   std::size_t settle_frames_ = 0;
   bool settled_ = false;
-  // Samples still to move the placement by, one per chunk, after settling
-  int64_t correction_ = 0;
 };
 
 // One playback stream's input to an EchoReference: downmixes the stream's audio to mono and

@@ -155,7 +155,6 @@ int64_t EchoReferenceCursor::place(
     settle_offsets_.reserve(static_cast<std::size_t>(smoothing_frames / chunk_frames) + 1);
     settle_frames_ = 0;
     settled_ = false;
-    correction_ = 0;
   } else {
     const int64_t measured = target - *next_;
     // Average the offset over SMOOTHING_S of audio
@@ -169,24 +168,19 @@ int64_t EchoReferenceCursor::place(
         auto middle = settle_offsets_.begin() + static_cast<std::ptrdiff_t>(
           settle_offsets_.size() / 2);
         std::nth_element(settle_offsets_.begin(), middle, settle_offsets_.end());
-        correction_ = *middle;
         settled_ = true;
-        if (static_cast<double>(std::llabs(correction_)) > deadband) {
+        if (static_cast<double>(std::llabs(*middle)) > deadband) {
           // More than jitter: the first chunk's time was off, as a playback device's is before
-          // it starts playing. Move there at once, so that the canceller re-adapts once, rather
-          // than failing to adapt for as long as it would take to move a sample per chunk.
-          *next_ += correction_;
-          correction_ = 0;
+          // it starts playing. Move there at once, so that the canceller adapts again once,
+          // rather than failing to adapt for as long as it would take to move a sample per chunk.
+          *next_ += *middle;
           // The average, from zero at the anchor, still lags the offset: what is measured from
           // here on is centred on the new placement
           offset_ = 0.0;
         }
+        // Less is jitter, which the canceller's filter tail absorbs as it stands: moving it out
+        // would make the canceller adapt again for nothing.
       }
-    } else if (correction_ != 0) {
-      const int64_t step = correction_ > 0 ? 1 : -1;
-      *next_ += step;
-      offset_ -= static_cast<double>(step);
-      correction_ -= step;
     } else if (offset_ > deadband) {
       // Measured later than placed: skip a sample
       *next_ += 1;

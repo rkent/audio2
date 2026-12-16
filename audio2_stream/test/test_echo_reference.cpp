@@ -247,22 +247,19 @@ constexpr int SETTLING_CHUNKS =
   static_cast<int>(EchoReferenceCursor::SMOOTHING_S * RATE / CHUNK);
 }  // namespace
 
-// Placement starts at the first chunk's measured time, jitter and all. It stays there while
-// settling, then moves one sample per chunk to within a millisecond of where it belongs.
-TEST(EchoReferenceCursor, TakesOutTheFirstChunksJitter)
+// Placement starts at the first chunk's measured time, jitter and all, and stays there: the
+// first chunk's jitter is well inside the deadband, and moving it out would make the echo
+// canceller adapt again for nothing.
+TEST(EchoReferenceCursor, KeepsTheFirstChunksJitter)
 {
   for (uint64_t seed = 1; seed <= 10; ++seed) {
     for (int first_jitter : FIRST_JITTERS) {
       SCOPED_TRACE("seed " + std::to_string(seed) + ", first jitter " +
         std::to_string(first_jitter));
       const auto errors = place_chunks(seed, first_jitter, {});
-      for (int i = 1; i <= SETTLING_CHUNKS; ++i) {
+      for (size_t i = 1; i < errors.size(); ++i) {
         ASSERT_EQ(errors[i], first_jitter) << "chunk " << i;
       }
-      for (size_t i = 1; i < errors.size(); ++i) {
-        ASSERT_LE(std::llabs(errors[i] - errors[i - 1]), 1) << "chunk " << i;
-      }
-      EXPECT_LE(std::llabs(errors.back()), RATE / 1000);
     }
   }
 }
@@ -274,7 +271,7 @@ TEST(EchoReferenceCursor, TakesOutTheFirstChunksJitter)
 TEST(EchoReferenceCursor, MovesAtOnceWhenTheFirstChunkIsFarOff)
 {
   for (uint64_t seed = 1; seed <= 10; ++seed) {
-    for (int first_error : {-1794, 1794, -RATE * 7 / 1000}) {
+    for (int first_error : {-1794, 1794, -RATE * 25 / 1000}) {
       SCOPED_TRACE("seed " + std::to_string(seed) + ", first chunk off by " +
         std::to_string(first_error));
       const auto errors = place_chunks(seed, first_error, {});
@@ -286,6 +283,19 @@ TEST(EchoReferenceCursor, MovesAtOnceWhenTheFirstChunkIsFarOff)
       for (size_t i = settled + 1; i < errors.size(); ++i) {
         ASSERT_EQ(errors[i], errors[settled]) << "chunk " << i;
       }
+    }
+  }
+}
+
+// A first chunk off by less than the deadband is left there: the echo canceller's filter tail
+// absorbs it, and ECHO_MARGIN_MS keeps the echo after the reference
+TEST(EchoReferenceCursor, LeavesAFirstChunkInsideTheDeadband)
+{
+  for (int first_error : {-RATE * 15 / 1000, RATE * 15 / 1000}) {
+    SCOPED_TRACE("first chunk off by " + std::to_string(first_error));
+    const auto errors = place_chunks(3, first_error, {});
+    for (size_t i = 1; i < errors.size(); ++i) {
+      ASSERT_EQ(errors[i], first_error) << "chunk " << i;
     }
   }
 }
@@ -311,8 +321,8 @@ TEST(EchoReferenceCursor, IgnoresJitterAndExcursions)
         for (size_t i = settled + 1; i < errors.size(); ++i) {
           ASSERT_EQ(errors[i], errors[settled]) << "chunk " << i;
         }
-        // The median taken while settling moves a little with an excursion then
-        EXPECT_LE(std::llabs(errors.back()), RATE * 3 / 1000);
+        // Left at the first chunk's jitter, which an excursion while settling does not move
+        EXPECT_EQ(errors.back(), first_jitter);
       }
     }
   }
