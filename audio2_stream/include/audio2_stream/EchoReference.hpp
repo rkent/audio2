@@ -105,11 +105,15 @@ private:
 //    chunk toward it, following clock drift between the device and the system clock (up to 100
 //    samples a second with 10 ms chunks) too gradually for the canceller to be disturbed;
 //  - a measured time JUMP_MS or more off is a real break (an underrun, a stalled device), and
-//    placement restarts there.
+//    placement restarts there. A device that moves its position a whole period at a time, such
+//    as ALSA's dsnoop and dmix, can read a period off; with a period of JUMP_MS or more, a break
+//    is JUMP_PERIODS periods instead (see set_device_period()).
 class AUDIO2_STREAM_PUBLIC EchoReferenceCursor
 {
 public:
   static constexpr int JUMP_MS = 100;
+  // A break, in periods of the device, when that is more than JUMP_MS
+  static constexpr double JUMP_PERIODS = 1.5;
   static constexpr double SMOOTHING_S = 5.0;
   // A delay reading 22 ms off for a second moves the average about 4 ms; the rest leaves room
   // for jitter and for error in the settled placement
@@ -118,6 +122,11 @@ public:
   // Index at which to place a chunk of frames samples (at samplerate) measured at target. Sets
   // reanchored when the chunk does not follow on from the previous one.
   int64_t place(int64_t target, std::size_t frames, int samplerate, bool & reanchored);
+  // The device's period, in seconds (0 for unknown), which the measured times can be off by.
+  // Kept by reset().
+  void set_device_period(double seconds) {device_period_s_ = seconds;}
+  // The smallest jump, in samples at samplerate, that place() takes for a break
+  int64_t jump_frames(int samplerate) const;
   void reset()
   {
     next_.reset();
@@ -134,6 +143,7 @@ public:
 
 private:
   std::optional<int64_t> next_;
+  double device_period_s_ = 0.0;
   int64_t jump_ = 0;
   // Average of measured minus placed position, in samples
   double offset_ = 0.0;
@@ -161,6 +171,8 @@ public:
   void add(
     const float * interleaved, std::size_t frames, int channels, int samplerate,
     EchoReference::Clock::time_point play_time);
+  // The playback device's period, in seconds (see EchoReferenceCursor::set_device_period())
+  void set_device_period(double seconds) {cursor_.set_device_period(seconds);}
 
 private:
   std::shared_ptr<EchoReference> reference_;

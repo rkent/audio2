@@ -132,11 +132,17 @@ void EchoReference::read(int64_t start, float * out, std::size_t frames)
   }
 }
 
+int64_t EchoReferenceCursor::jump_frames(int samplerate) const
+{
+  const double seconds = std::max(JUMP_MS / 1000.0, JUMP_PERIODS * device_period_s_);
+  return static_cast<int64_t>(std::llround(seconds * samplerate));
+}
+
 int64_t EchoReferenceCursor::place(
   int64_t target, std::size_t frames, int samplerate,
   bool & reanchored)
 {
-  const int64_t jump = static_cast<int64_t>(samplerate) * JUMP_MS / 1000;
+  const int64_t jump = jump_frames(samplerate);
   reanchored = !next_ || std::llabs(target - *next_) >= jump;
   const double smoothing_frames = SMOOTHING_S * samplerate;
   if (reanchored) {

@@ -425,8 +425,14 @@ protected:
   SfgRwFormat device_rw_format_ = SFG_RW_FORMAT;
   // Audio in the device's format, when it is not float
   std::vector<uint8_t> device_buffer_;
-  // The device's buffer as opened, in frames
+  // The device's buffer and period as opened, in frames
   unsigned long buffer_frames_ = DEVICE_BUFFER_SIZE;
+  unsigned long period_frames_ = DEVICE_PERIOD_SIZE;
+  // period_frames_ in seconds at samplerate, for an echo reference cursor
+  double period_seconds(int samplerate) const
+  {
+    return samplerate > 0 ? static_cast<double>(period_frames_) / samplerate : 0.0;
+  }
 };
 
 class AUDIO2_STREAM_PUBLIC DeviceSink : public DeviceTerminal

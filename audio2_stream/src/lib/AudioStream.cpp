@@ -202,14 +202,28 @@ std::optional<std::string> DeviceTerminal::open(
     audio_stream->description().c_str(), params.channels, params.samplerate,
     static_cast<int>(params.format), params.period_frames, params.buffer_frames);
 
+  const unsigned long asked_period = params.period_frames;
   auto result = proxy_->open(params, direction);
   if (result.has_value()) {
     return result;
   }
-  // The backend reports the buffer it gave, which can differ from the one asked for
+  // The backend reports the period and buffer it gave, which can differ from those asked for:
+  // ALSA's dsnoop and dmix, for one, use their own unless their configuration sets them
   buffer_frames_ = params.buffer_frames;
-  RCLCPP_DEBUG(alog::stream(), "Audio device %s opened with period %lu frames, buffer %lu frames",
-    params.device.c_str(), params.period_frames, params.buffer_frames);
+  period_frames_ = params.period_frames;
+  if (params.period_frames != asked_period) {
+    // The period sets how far apart the device's delay readings can be (see
+    // EchoReferenceCursor), and how often audio arrives
+    RCLCPP_INFO(alog::stream(),
+      "Audio device %s opened for <%s> with a period of %lu frames (%.1f ms), not the %lu "
+      "asked for; buffer %lu frames", params.device.c_str(),
+      audio_stream->description().c_str(), params.period_frames,
+      1000.0 * static_cast<double>(params.period_frames) / params.samplerate, asked_period,
+      params.buffer_frames);
+  } else {
+    RCLCPP_DEBUG(alog::stream(), "Audio device %s opened with period %lu frames, buffer %lu "
+      "frames", params.device.c_str(), params.period_frames, params.buffer_frames);
+  }
     // proxy_->open may change the format if original is not supported.
   sample_format_ = proxy_->get_format();
   device_rw_format_ = sfg_format_from_device(sample_format_);
@@ -460,6 +474,7 @@ void DeviceSink::tap_echo_reference(AudioStream * audio_stream, const float * da
     play_time += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
       std::chrono::duration<double>(seconds));
   }
+  echo_tap_->set_device_period(period_seconds(samplerate));
   echo_tap_->add(data, frames, channels, samplerate, play_time);
 }
 
@@ -606,6 +621,7 @@ void DeviceSource::cancel_echo(AudioStream * audio_stream, float * data, std::si
     std::chrono::duration_cast<std::chrono::steady_clock::duration>(
     std::chrono::duration<double>(seconds_ago));
   bool reanchored = false;
+  echo_cursor_.set_device_period(period_seconds(options.samplerate));
   const int64_t start = echo_cursor_.place(echo_reference_->index_at(capture_time), frames,
       options.samplerate, reanchored);
   if (reanchored && echo_cursor_.last_jump() != 0) {
