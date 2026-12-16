@@ -211,9 +211,10 @@ std::optional<std::string> DeviceTerminal::open(
   // ALSA's dsnoop and dmix, for one, use their own unless their configuration sets them
   buffer_frames_ = params.buffer_frames;
   period_frames_ = params.period_frames;
-  if (params.period_frames != asked_period) {
-    // The period sets how far apart the device's delay readings can be (see
-    // EchoReferenceCursor), and how often audio arrives
+  // A longer period than asked for, as ALSA's dsnoop and dmix give unless configured, makes the
+  // device's delay readings coarser (see EchoReferenceCursor) and audio arrive less often. A
+  // little shorter or longer is usual: plug converting the rate scales the period with it.
+  if (2 * params.period_frames > 3 * asked_period) {
     RCLCPP_INFO(alog::stream(),
       "Audio device %s opened for <%s> with a period of %lu frames (%.1f ms), not the %lu "
       "asked for; buffer %lu frames", params.device.c_str(),
