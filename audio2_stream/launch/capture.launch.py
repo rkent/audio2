@@ -51,7 +51,7 @@ def generate_launch_description():
             description='Device buffer length, in periods (2 to 32)'),
         DeclareLaunchArgument(
             'audio_topic',
-            default_value='audio_stream_chunks',
+            default_value='capture_audio_chunks',
             description='Topic the captured audio chunks are published on'),
         DeclareLaunchArgument(
             'auto_start',

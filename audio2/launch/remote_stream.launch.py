@@ -16,7 +16,7 @@
 Demo: stream a sound file over a ROS topic, for audio2_play_node to play.
 
 audio2_play_remote_node reads the file and publishes it as AudioChunk messages on
-audio_stream_chunks, which audio2_play_node subscribes to. Here both run on one machine; run
+play_audio_chunks, which audio2_play_node subscribes to. Here both run on one machine; run
 them on different machines (same ROS_DOMAIN_ID) to play a file on another computer's speakers.
 """
 
@@ -57,7 +57,7 @@ def generate_launch_description():
     stream_request = ExecuteProcess(
         cmd=['ros2', 'topic', 'pub', '--once', '-w', '1',
              '/play_file_remote', 'audio2_stream_msgs/msg/PlayFile',
-             ["{path: '", file, "', topic: '/audio_stream_chunks'}"]],
+             ["{path: '", file, "', topic: '/play_audio_chunks'}"]],
         output='log')
 
     return LaunchDescription(arguments + [play_node, play_remote_node, stream_request])

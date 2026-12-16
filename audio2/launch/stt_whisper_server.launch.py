@@ -147,7 +147,7 @@ def generate_launch_description():
             'echo_cancel', default_value='true',
             description='Cancel the echo of the audio audio2_node plays'),
         DeclareLaunchArgument(
-            'audio_topic', default_value='captured_audio_chunks',
+            'audio_topic', default_value='capture_audio_chunks',
             description='Topic the microphone is published, and transcribed, on'),
         DeclareLaunchArgument(
             'language', default_value='',

@@ -15,9 +15,10 @@
 """
 Demo: capture audio from a microphone and play it, streamed over a ROS topic.
 
-audio2_capture_node publishes AudioChunk messages on audio_stream_chunks, which
-audio2_play_node plays. Use headphones: a microphone near the speakers will feed back. Run the
-nodes on different machines (same ROS_DOMAIN_ID) to hear one computer's microphone on another.
+Captured audio normally goes to capture_audio_chunks; here audio2_capture_node publishes it
+on play_audio_chunks instead, which audio2_play_node plays. Use headphones: a microphone near
+the speakers will feed back. Run the nodes on different machines (same ROS_DOMAIN_ID) to hear
+one computer's microphone on another.
 """
 
 from launch import LaunchDescription
@@ -28,7 +29,7 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
-    """Start audio2_capture_node and audio2_play_node, connected by audio_stream_chunks."""
+    """Start audio2_capture_node and audio2_play_node, connected by play_audio_chunks."""
     arguments = [
         DeclareLaunchArgument(
             'capture_device',
@@ -54,7 +55,7 @@ def generate_launch_description():
         launch_arguments={
             'device_name': LaunchConfiguration('capture_device'),
             'channels': LaunchConfiguration('channels'),
-            'audio_topic': 'audio_stream_chunks',
+            'audio_topic': 'play_audio_chunks',
         }.items())
 
     return LaunchDescription(arguments + [

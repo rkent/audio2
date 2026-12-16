@@ -83,7 +83,7 @@ def generate_launch_description():
             description='Capture device; default is the system default'),
         DeclareLaunchArgument(
             'audio_topic',
-            default_value='audio_stream_chunks',
+            default_value='capture_audio_chunks',
             description='Topic of the captured audio'),
         DeclareLaunchArgument(
             'provider',

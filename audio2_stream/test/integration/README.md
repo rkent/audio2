@@ -88,8 +88,8 @@ Checks that the node subscribes to the `/play_file_local` topic.
 ### test_play_file_local_message_accepted
 Publishes a file playback request and verifies it's handled correctly.
 
-### test_audio_stream_chunks_topic_subscription
-Checks that the node subscribes to the `/audio_stream_chunks` topic.
+### test_play_audio_chunks_topic_subscription
+Checks that the node subscribes to the `/play_audio_chunks` topic.
 
 ### test_audio_chunk_streaming
 Sends multiple audio chunks for a single stream and verifies they're processed.
@@ -138,7 +138,7 @@ If tests timeout:
 ### Topic Connection Issues
 
 If publishers don't connect to the node:
-- Verify the topic names match: `/tts_request`, `/play_file_local`, `/audio_stream_chunks`
+- Verify the topic names match: `/tts_request`, `/play_file_local`, `/play_audio_chunks`
 - Check QoS settings match between publisher and subscriber
 - Increase the timeout in `_wait_for_subscriber()` method
 

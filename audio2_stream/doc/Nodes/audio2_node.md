@@ -6,7 +6,6 @@ Runs [`audio2_play_node`](audio2_play_node.md) and [`audio2_capture_node`](audio
 
 The two nodes keep their names, topics and parameters, with these differences:
 
-- The capture node publishes on `captured_audio_chunks` by default, not `audio_stream_chunks`, which the play node plays. Otherwise the node would play its own microphone.
 - The capture node's `echo_cancel` parameter is `true` by default.
 
 Only sound played by this node is cancelled. Sound from other programs on the computer is not.
@@ -59,7 +58,7 @@ ros2 launch audio2_stream play_capture.launch.py capture_device:=plughw:CARD=PCH
 | `capture_device` | `default` | Capture device |
 | `channels` | `1` | Channels to capture |
 | `samplerate` | `48000` | Capture sample rate, also the echo canceller's rate |
-| `audio_topic` | `captured_audio_chunks` | Topic for the captured audio |
+| `audio_topic` | `capture_audio_chunks` | Topic for the captured audio |
 | `echo_cancel`, `echo_tail_ms`, `echo_delay_ms`, `noise_suppress` | see above | Echo cancellation |
 | `raw_audio_topic` | empty | Topic for the microphone before echo cancellation; `raw_audio_chunks` when `record` is true |
 | `reference_audio_topic` | empty | Topic for the echo reference; `echo_reference_chunks` when `record` is true |

@@ -77,7 +77,7 @@ public:
     const std::string sample_format = declare("sample_format", std::string("S16LE"),
         "Sample format of the audio, until AudioInfo gives it",
         std::string("One of ") + SAMPLE_FORMAT_NAMES + ".");
-    const std::string chunk_topic = declare("chunk_topic", std::string("captured_audio_chunks"),
+    const std::string chunk_topic = declare("chunk_topic", std::string("capture_audio_chunks"),
         "Topic of the AudioChunk messages published");
     description_ = declare("description", std::string(""),
         "StreamHeader.description of the streams published",

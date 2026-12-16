@@ -37,7 +37,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `audio_topics` | string array | `["captured_audio_chunks"]` | Topics recorded from startup if `auto_record` is true. The first is also the topic of a `RecordFile` command that names none |
+| `audio_topics` | string array | `["capture_audio_chunks"]` | Topics recorded from startup if `auto_record` is true. The first is also the topic of a `RecordFile` command that names none |
 | `auto_record` | bool | `true` | Record `audio_topics` from startup. If false, nothing is recorded until a `RECORD_START` command |
 | `file_pattern` | string | `"audio2_recordings/{time}_{description}.wav"` | File name pattern (see below). Relative to the node's working directory |
 | `max_seconds` | double | `0.0` | Most audio recorded from each stream, in seconds, over all its files. The rest of a longer stream is not recorded. 0 for no limit |
@@ -87,22 +87,22 @@ Starting a topic already being recorded, or stopping one that is not, logs a war
 ## Example Usage
 
 ```bash
-# Record the microphone of audio2_node until Ctrl-C
+# Record the microphone (audio2_capture_node or audio2_node) until Ctrl-C
 ros2 run audio2_stream audio2_record_node
 
-# Record a capture node's default topic to FLAC files in ~/recordings, at most 10 minutes each
-ros2 launch audio2_stream record.launch.py audio_topics:=audio_stream_chunks \
+# Record the microphone to FLAC files in ~/recordings, at most 10 minutes each
+ros2 launch audio2_stream record.launch.py \
   file_pattern:='~/recordings/{time}_{n}.flac' split_seconds:=600
 
-# Record one minute of the microphone of audio2_node
+# Record one minute of the microphone
 ros2 run audio2_stream audio2_record_node --ros-args -p max_seconds:=60
 
 # Wait for commands, then record one take
 ros2 run audio2_stream audio2_record_node --ros-args -p auto_record:=false
 ros2 topic pub --once /record_file audio2_stream_msgs/msg/RecordFile \
-  "{topic: captured_audio_chunks, path: take1.wav, command: 0}"
+  "{topic: capture_audio_chunks, path: take1.wav, command: 0}"
 ros2 topic pub --once /record_file audio2_stream_msgs/msg/RecordFile \
-  "{topic: captured_audio_chunks, command: 1}"
+  "{topic: capture_audio_chunks, command: 1}"
 ```
 
 To record the microphone with and without echo cancellation from one take, see [audio2_node.md](audio2_node.md#recording).

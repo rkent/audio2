@@ -57,7 +57,7 @@ public:
     param_desc.description = "Topic of AudioChunk messages to transcribe";
     param_desc.read_only = true;
     const auto audio_topic = this->declare_parameter<std::string>("audio_topic",
-        "captured_audio_chunks", param_desc);
+        "capture_audio_chunks", param_desc);
 
     param_desc.description = "Speech-to-text provider (engine) to use";
     param_desc.additional_constraints =

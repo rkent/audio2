@@ -241,8 +241,8 @@ class TestAudio2PlayNode(unittest.TestCase):
             rclpy.spin_once(self.test_node, timeout_sec=0.1)
         self.test_node.destroy_publisher(play_pub)
 
-    def test_audio_stream_chunks_topic_subscription(self):
-        """Test that node subscribes to audio_stream_chunks topic."""
+    def test_play_audio_chunks_topic_subscription(self):
+        """Test that node subscribes to play_audio_chunks topic."""
         # Use QoS matching what the node expects
         qos_profile = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
@@ -252,13 +252,13 @@ class TestAudio2PlayNode(unittest.TestCase):
 
         chunk_pub = self.test_node.create_publisher(
             AudioChunk,
-            '/audio_stream_chunks',
+            '/play_audio_chunks',
             qos_profile
         )
 
         self.assertTrue(
             self._wait_for_subscriber(chunk_pub, timeout=5.0),
-            'Node should subscribe to /audio_stream_chunks topic'
+            'Node should subscribe to /play_audio_chunks topic'
         )
 
         self.test_node.destroy_publisher(chunk_pub)
@@ -273,7 +273,7 @@ class TestAudio2PlayNode(unittest.TestCase):
 
         chunk_pub = self.test_node.create_publisher(
             AudioChunk,
-            '/audio_stream_chunks',
+            '/play_audio_chunks',
             qos_profile
         )
 
@@ -322,7 +322,7 @@ class TestAudio2PlayNode(unittest.TestCase):
 
         chunk_pub = self.test_node.create_publisher(
             AudioChunk,
-            '/audio_stream_chunks',
+            '/play_audio_chunks',
             qos_profile
         )
 

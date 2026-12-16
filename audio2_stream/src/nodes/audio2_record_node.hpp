@@ -50,7 +50,7 @@ public:
       "command that names none.";
     param_desc.read_only = true;
     this->declare_parameter<std::vector<std::string>>("audio_topics",
-      std::vector<std::string>{"captured_audio_chunks"}, param_desc);
+      std::vector<std::string>{"capture_audio_chunks"}, param_desc);
 
     param_desc.description = "Record audio_topics from startup";
     param_desc.additional_constraints =

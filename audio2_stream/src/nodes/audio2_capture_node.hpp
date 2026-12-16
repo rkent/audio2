@@ -108,11 +108,10 @@ public:
 
     param_desc.description = "Topic name for publishing captured audio chunks";
     param_desc.additional_constraints =
-      "Must be a valid ROS topic name. In audio2_node the default differs from the play node's "
-      "audio_stream_chunks, so the node does not play its own microphone.";
+      "Must be a valid ROS topic name. Captured audio goes to capture_audio_chunks; the play "
+      "node plays play_audio_chunks.";
     param_desc.read_only = false;
-    this->declare_parameter<std::string>("audio_topic",
-      with_echo_reference ? "captured_audio_chunks" : "audio_stream_chunks", param_desc);
+    this->declare_parameter<std::string>("audio_topic", "capture_audio_chunks", param_desc);
 
     param_desc.description = "How players handle the captured stream relative to other streams";
     param_desc.additional_constraints =

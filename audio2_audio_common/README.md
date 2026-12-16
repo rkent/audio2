@@ -41,7 +41,7 @@ stream: chunks of raw audio, as audio_common sends it, then the end of the strea
 |---|---|---|
 | `audio` (`audio_topic`) | `audio_common_msgs/AudioData`, or `AudioDataStamped` with `stamped` | Subscribed: the audio |
 | `audio_info` (`info_topic`) | `audio_common_msgs/AudioInfo` | Subscribed: its format |
-| `captured_audio_chunks` (`chunk_topic`) | `audio2_stream_msgs/AudioChunk` | Published: the stream |
+| `capture_audio_chunks` (`chunk_topic`) | `audio2_stream_msgs/AudioChunk` | Published: the stream |
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -49,7 +49,7 @@ stream: chunks of raw audio, as audio_common sends it, then the end of the strea
 | `stamped` | bool | `false` | Take `AudioDataStamped` (such as `audio_stamped`), whose header stamps the chunks |
 | `info_topic` | string | `"audio_info"` | Topic of `AudioInfo`; empty to take the format from the parameters only |
 | `sample_rate`, `channels`, `sample_format` | int, int, string | `16000`, `1`, `"S16LE"` | The audio's format, until `AudioInfo` gives it |
-| `chunk_topic` | string | `"captured_audio_chunks"` | Topic of the chunks published, where `audio2_stt_node` listens by default |
+| `chunk_topic` | string | `"capture_audio_chunks"` | Topic of the chunks published, where `audio2_stt_node` listens by default |
 | `description` | string | `""` | The stream's description; empty for `audio_common` and the audio topic |
 | `handle` | int | `0` (mix) | The stream's `handle`: how a play node mixes it with others |
 | `frame_id` | string | `""` | `header.frame_id` of the chunks; with `stamped`, the audio's own, unless that is empty |
@@ -62,14 +62,14 @@ All are read-only. Without `stamped`, chunks are stamped when they are published
 
 | Topic | Type | |
 |---|---|---|
-| `captured_audio_chunks` (`chunk_topic`) | `audio2_stream_msgs/AudioChunk` | Subscribed: the streams |
+| `capture_audio_chunks` (`chunk_topic`) | `audio2_stream_msgs/AudioChunk` | Subscribed: the streams |
 | `audio` (`audio_topic`) | `audio_common_msgs/AudioData` | Published: the audio |
 | `audio_stamped` (`stamped_topic`) | `audio_common_msgs/AudioDataStamped` | Published: the audio, with the header of its chunk |
 | `audio_info` (`info_topic`) | `audio_common_msgs/AudioInfo` | Published once, kept for later subscribers (transient local): the format |
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `chunk_topic` | string | `"captured_audio_chunks"` | Topic of the streams |
+| `chunk_topic` | string | `"capture_audio_chunks"` | Topic of the streams |
 | `audio_topic`, `stamped_topic`, `info_topic` | string | `"audio"`, `"audio_stamped"`, `"audio_info"` | Topics published; empty for none |
 | `sample_rate`, `channels`, `sample_format` | int, int, string | `16000`, `1`, `"S16LE"` | Format of the audio published: `S16LE` or `F32LE` |
 | `idle_timeout` | double | `1.0` | A stream that sends nothing for this many seconds has ended, if its end-of-stream chunk was lost |

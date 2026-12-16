@@ -55,7 +55,7 @@ def generate_launch_description():
     arguments = [
         DeclareLaunchArgument(
             'audio_topic',
-            default_value='captured_audio_chunks',
+            default_value='capture_audio_chunks',
             description='Topic of AudioChunk messages to transcribe'),
         DeclareLaunchArgument(
             'provider',

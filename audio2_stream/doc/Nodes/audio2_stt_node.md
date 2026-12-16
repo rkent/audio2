@@ -26,7 +26,7 @@ If the engine cannot start (for example, its model is missing), the error is log
 
 | Topic | Message Type | Description |
 |-------|--------------|-------------|
-| `audio_topic` (default `captured_audio_chunks`) | `audio2_stream_msgs/msg/AudioChunk` | Audio to transcribe |
+| `audio_topic` (default `capture_audio_chunks`) | `audio2_stream_msgs/msg/AudioChunk` | Audio to transcribe |
 
 ## Publications
 
@@ -62,7 +62,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `audio_topic` | string | `"captured_audio_chunks"` | Topic of `AudioChunk` messages to transcribe |
+| `audio_topic` | string | `"capture_audio_chunks"` | Topic of `AudioChunk` messages to transcribe |
 | `stt_default_provider` | string | `"whisper"` | Engine to use. If it is empty or not installed, the first installed engine plugin other than `level` is used, with a warning. HTTP providers are never chosen so: each needs a server or an API key |
 | `stt_model` | string | `""` | Model for the engine; its meaning is up to the engine. Empty for its default |
 | `stt_language` | string | `""` | Language of the speech, such as `en`. Empty for the engine's default; whisper detects the language with a multilingual model |
@@ -211,7 +211,7 @@ The `silero` detector has parameters of its own (`silero.*`); see [audio2_whispe
 ## Launch
 
 ```bash
-# Transcribe the microphone of audio2_node, already running
+# Transcribe the microphone (audio2_capture_node or audio2_node), already running
 ros2 launch audio2_stream stt.launch.py
 # The microphone with echo cancellation, and its transcription, together
 ros2 launch audio2 stt.launch.py
@@ -219,7 +219,7 @@ ros2 launch audio2 stt.launch.py
 
 | Launch argument | Default | Meaning |
 |---|---|---|
-| `audio_topic` | `captured_audio_chunks` | Topic to transcribe |
+| `audio_topic` | `capture_audio_chunks` | Topic to transcribe |
 | `provider` | `whisper` | Engine |
 | `model` | empty | Model for the engine |
 | `language` | empty | Language of the speech |
@@ -237,7 +237,7 @@ ros2 topic echo /stt_result
 # Without a microphone: stream a recording onto the topic
 ros2 run audio2_stream audio2_play_remote_node
 ros2 topic pub --once /play_file_remote audio2_stream_msgs/msg/PlayFile \
-  "{path: '$(ros2 pkg prefix whisper_cpp_vendor)/share/whisper_cpp_vendor/samples/jfk.wav', topic: captured_audio_chunks}"
+  "{path: '$(ros2 pkg prefix whisper_cpp_vendor)/share/whisper_cpp_vendor/samples/jfk.wav', topic: capture_audio_chunks}"
 
 # A multilingual model, transcribing German. Models are downloaded into .cache/whisper_cpp
 # the first time they are used

@@ -42,7 +42,7 @@ ARGUMENTS = [
      int, 'audio2_capture_node', 'channels'),
     ('samplerate', '48000', "Capture sample rate in Hz, also the echo canceller's rate",
      int, 'audio2_capture_node', 'samplerate'),
-    ('audio_topic', 'captured_audio_chunks', 'Topic the captured audio chunks are published on',
+    ('audio_topic', 'capture_audio_chunks', 'Topic the captured audio chunks are published on',
      str, 'audio2_capture_node', 'audio_topic'),
     ('echo_cancel', 'true', 'Cancel the echo of the audio this node plays',
      bool, 'audio2_capture_node', 'echo_cancel'),

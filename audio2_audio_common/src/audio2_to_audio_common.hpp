@@ -63,7 +63,7 @@ public:
         desc.additional_constraints = constraints;
         return this->declare_parameter(name, value, desc);
       };
-    const std::string chunk_topic = declare("chunk_topic", std::string("captured_audio_chunks"),
+    const std::string chunk_topic = declare("chunk_topic", std::string("capture_audio_chunks"),
         "Topic of the AudioChunk streams to publish as audio_common audio");
     const std::string audio_topic = declare("audio_topic", std::string("audio"),
         "Topic of the AudioData published", "Empty for none.");

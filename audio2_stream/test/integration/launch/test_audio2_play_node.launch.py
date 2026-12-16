@@ -235,12 +235,12 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
     @unittest.skipIf(sys.platform == 'win32', 'needs the ALSA null device')
     def test_chunk_stream_opens_device_in_its_format(self, proc_output, node_under_test):
         """Test that a stream of audio chunks opens the device at the chunks' rate and channels."""
-        publisher = self.test_node.create_publisher(AudioChunk, 'audio_stream_chunks', 10)
+        publisher = self.test_node.create_publisher(AudioChunk, 'play_audio_chunks', 10)
         deadline = time.time() + 10.0
         while publisher.get_subscription_count() == 0 and time.time() < deadline:
             time.sleep(0.1)
         self.assertGreater(publisher.get_subscription_count(), 0,
-                           'audio2_play_node should subscribe to audio_stream_chunks')
+                           'audio2_play_node should subscribe to play_audio_chunks')
 
         # One stream in each encoding. No format is the device's preferred 24000 Hz mono.
         cases = (
@@ -280,7 +280,7 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
 
     def test_chunk_without_format_reported(self, proc_output, node_under_test):
         """Test that a raw chunk whose header gives no format is reported, not played."""
-        publisher = self.test_node.create_publisher(AudioChunk, 'audio_stream_chunks', 10)
+        publisher = self.test_node.create_publisher(AudioChunk, 'play_audio_chunks', 10)
         deadline = time.time() + 10.0
         while publisher.get_subscription_count() == 0 and time.time() < deadline:
             time.sleep(0.1)

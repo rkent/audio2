@@ -10,7 +10,7 @@ ROS2 node for playing audio through an audio device (ALSA on Linux, WASAPI on Wi
 |-------|--------------|-------------|
 | `tts_request` | `audio2_stream_msgs/msg/TtsRequest` | Receives TTS synthesis requests and plays the generated audio |
 | `play_file_local` | `audio2_stream_msgs/msg/PlayFile` | Receives requests to play audio files locally |
-| `audio_stream_chunks` | `audio2_stream_msgs/msg/AudioChunk` | Receives and plays audio chunks from remote sources |
+| `play_audio_chunks` | `audio2_stream_msgs/msg/AudioChunk` | Receives and plays audio chunks from remote sources |
 
 ## Actions
 

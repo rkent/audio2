@@ -182,7 +182,7 @@ public:
         // Subscriber for audio chunks, each fed to its stream
     chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
     chunk_subscriber_ = this->create_subscription<audio2_stream_msgs::msg::AudioChunk>(
-            "audio_stream_chunks", chunk_qos_,
+            "play_audio_chunks", chunk_qos_,
             std::bind(&Audio2PlayNode::audio_chunk_callback, this, std::placeholders::_1));
 
         // Action servers, which report when the audio has played. Their callbacks are in the

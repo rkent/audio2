@@ -172,7 +172,7 @@ that of the stream's chunks.
 ## Echo cancellation
 
 If the microphone can hear the speakers, run `audio2_node` in place of the two nodes. It plays
-like `audio2_play_node` and publishes the microphone on `captured_audio_chunks`, without the
+like `audio2_play_node` and publishes the microphone on `capture_audio_chunks`, without the
 sound it played:
 
 ```bash
@@ -184,26 +184,27 @@ See [doc/Nodes/audio2_node.md](doc/Nodes/audio2_node.md).
 ## Recording
 
 `audio2_record_node` saves streamed audio to files, one per stream: by default, everything on
-`captured_audio_chunks` (the microphone of `audio2_node`), in `audio2_recordings/`:
+`capture_audio_chunks` (the microphone of `audio2_capture_node` or `audio2_node`), in
+`audio2_recordings/`:
 
 ```bash
 ros2 run audio2_stream audio2_record_node
-# Or the microphone of audio2_capture_node, as FLAC
-ros2 launch audio2_stream record.launch.py audio_topics:=audio_stream_chunks \
-  file_pattern:='audio2_recordings/{time}.flac'
+# Or as FLAC
+ros2 launch audio2_stream record.launch.py file_pattern:='audio2_recordings/{time}.flac'
 ```
 
 See [doc/Nodes/audio2_record_node.md](doc/Nodes/audio2_record_node.md).
 
 ## Speech-to-text
 
-`audio2_stt_node` transcribes streamed audio, by default `captured_audio_chunks` (the microphone of
-`audio2_node`), and publishes what it hears as `SttResult` messages on `stt_result`. Its engines
-are plugins: `whisper`, from `audio2_whisper_stt`, is the default; `sherpa`, from
-`audio2_sherpa_stt`, runs Moonshine, streaming Zipformer and other models with sherpa-onnx; and
-the built-in `level` reports bursts of sound, for testing. HTTP templates add transcription
-servers that take OpenAI's request: `openai`, `groq`, `whisper_server` (whisper.cpp's server) and
-`wlk` (WhisperLiveKit, served by `audio2_wlk_stt`) are installed, and others can be added.
+`audio2_stt_node` transcribes streamed audio, by default `capture_audio_chunks` (the microphone of
+`audio2_capture_node` or `audio2_node`), and publishes what it hears as `SttResult` messages on
+`stt_result`. Its engines are plugins: `whisper`, from `audio2_whisper_stt`, is the default;
+`sherpa`, from `audio2_sherpa_stt`, runs Moonshine, streaming Zipformer and other models with
+sherpa-onnx; and the built-in `level` reports bursts of sound, for testing. HTTP templates add
+transcription servers that take OpenAI's request: `openai`, `groq`, `whisper_server` (whisper.cpp's
+server) and `wlk` (WhisperLiveKit, served by `audio2_wlk_stt`) are installed, and others can be
+added.
 
 ```bash
 ros2 run audio2_stream audio2_stt_node

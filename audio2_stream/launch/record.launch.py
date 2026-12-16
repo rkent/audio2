@@ -45,7 +45,7 @@ def generate_launch_description():
     arguments = [
         DeclareLaunchArgument(
             'audio_topics',
-            default_value='captured_audio_chunks',
+            default_value='capture_audio_chunks',
             description='Topics to record, separated by commas'),
         DeclareLaunchArgument(
             'auto_record',
