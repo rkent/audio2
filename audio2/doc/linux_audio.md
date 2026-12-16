@@ -166,14 +166,14 @@ card. A device needs a `ctl.` entry of its own name to be used as a mixer, as in
 
 `dsnoop` and `dmix` run the card with a period and buffer of their own, whatever a program asks
 for. Unless their `slave` section sets them, these are ALSA's defaults of 6000 frames (125 ms at
-48 kHz) per period and a buffer of several periods. The sample sets both to what audio2 asks
-for, 1024 and 4096 frames:
+48 kHz) per period and a buffer of several periods. The sample sets both, to a 20 ms period
+(960 frames at 48 kHz) and four periods of buffer:
 
 ```
   slave {
     pcm ros_mike_direct
-    period_size 1024
-    buffer_size 4096
+    period_size 960
+    buffer_size 3840
   }
 ```
 
@@ -201,7 +201,15 @@ arecord -D ros_mike -v -d 1 -f S32_LE -r 48000 -c 1 /dev/null 2>&1 | grep -E 'pe
 aplay -D ros_speaker -v -d 1 -f S16_LE -r 48000 -c 2 /dev/zero 2>&1 | grep -E 'period_size|buffer_size'
 ```
 
-The period must be one the card supports (see its `--dump-hw-params`). A change takes effect
+Choose a period that the sample rates programs use divide exactly. `plug` converts a program's
+rate to the card's at the ratio of their periods, which are whole numbers of frames, so a period
+that doesn't divide plays the audio at a slightly wrong rate. With a 1024-frame period at 48 kHz,
+audio at 44.1 kHz gets a 940-frame period and plays at 48000 × 940 / 1024 = 44062.5 Hz, 0.085%
+slow. That is inaudible, but the echo drifts away from the echo reference by 0.85 ms every second,
+and echo cancellation stops working. 20 ms (960 frames at 48 kHz) divides exactly for 44.1,
+22.05, 16 and 8 kHz.
+
+The period must also be one the card supports (see its `--dump-hw-params`). A change takes effect
 only once no program has the device open, so stop the programs that use it first.
 
 #### Adapting it to your hardware
