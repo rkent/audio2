@@ -44,6 +44,13 @@ const int HEADER_BYTES_PER_CHANNEL = 8;
 const int STREAM_QUEUE_FRAMES = 480;
 
 // Audio device configuration defaults (all backends)
+// Default device period, in milliseconds. 20 ms is a whole number of frames at the usual rates
+// (960 at 48 kHz, 882 at 44.1 kHz, 441 at 22.05 kHz, 320 at 16 kHz, 160 at 8 kHz), which ALSA's
+// plug needs to convert rates exactly: it converts at the ratio of whole-frame periods, so a
+// period that does not divide plays audio slightly fast or slow (1024 frames at 44.1 kHz
+// through a 48 kHz card: 400 ppm slow), and echo cancellation fails as the echo drifts.
+const double DEVICE_PERIOD_MS = 20.0;
+// The period in frames, at any rate, for a period of 0 ms, and before a device is opened
 const int DEVICE_PERIOD_SIZE = 1024;
 const int DEVICE_BUFFER_PERIODS = 4;
 const long unsigned int DEVICE_BUFFER_SIZE = DEVICE_PERIOD_SIZE * DEVICE_BUFFER_PERIODS;

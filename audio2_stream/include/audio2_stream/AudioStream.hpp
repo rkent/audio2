@@ -413,7 +413,7 @@ public:
   bool are_parms_fixed_;
   // The device's period, in milliseconds, converted to frames at the stream's sample rate when
   // the device opens. 0 asks for DEVICE_PERIOD_SIZE frames, whatever the rate.
-  double period_ms_ = 0.0;
+  double period_ms_ = DEVICE_PERIOD_MS;
   // The device's buffer, in periods
   int buffer_periods_ = DEVICE_BUFFER_PERIODS;
 

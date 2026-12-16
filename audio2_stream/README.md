@@ -62,7 +62,7 @@ ros2 launch audio2_stream play.launch.py device_name:=Speakers
 |---|---|---|
 | `device_name` | `default` | Playback device; `default` is the system default |
 | `stream_queue_frames` | `480` | Frames per audio chunk |
-| `device_period_ms` | `0.0` | Device period in milliseconds; `0` for 1024 frames at any sample rate |
+| `device_period_ms` | `20.0` | Device period in milliseconds; `0` for 1024 frames at any sample rate |
 | `device_buffer_periods` | `4` | Device buffer length, in periods (2 to 32) |
 | `log_frames` | `false` | Log every audio chunk (see [Logging](#logging)) |
 

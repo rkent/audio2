@@ -749,8 +749,8 @@ std::shared_ptr<PeriodRecord> play_empty_stream(
 }
 
 /**
- * Test that without a period in milliseconds the device is asked for the default period and
- * buffer in frames, whatever the sample rate.
+ * Test that a period of 0 ms asks the device for DEVICE_PERIOD_SIZE frames and that many
+ * periods of buffer, whatever the sample rate.
  */
 TEST(DevicePeriod, DefaultIsFramesAtAnyRate)
 {
@@ -768,6 +768,20 @@ TEST(DevicePeriod, MillisecondsConvertedAtTheStreamRate)
   auto record = play_empty_stream(16000, 10.0, 3);
   EXPECT_EQ(record->period_frames.load(), 160u);
   EXPECT_EQ(record->buffer_frames.load(), 480u);
+}
+
+/**
+ * Test that the default period is DEVICE_PERIOD_MS, a whole number of frames at 44.1 kHz (and the
+ * other usual rates), so that ALSA's plug converts rates exactly.
+ */
+TEST(DevicePeriod, DefaultIsTwentyMilliseconds)
+{
+  DeviceSink sink("period", std::make_unique<PeriodRecordingProxy>(
+      std::make_shared<PeriodRecord>(), 0));
+  EXPECT_DOUBLE_EQ(sink.period_ms_, DEVICE_PERIOD_MS);
+  auto record = play_empty_stream(44100, DEVICE_PERIOD_MS, DEVICE_BUFFER_PERIODS);
+  EXPECT_EQ(record->period_frames.load(), 882u);
+  EXPECT_EQ(record->buffer_frames.load(), 882u * DEVICE_BUFFER_PERIODS);
 }
 
 /**

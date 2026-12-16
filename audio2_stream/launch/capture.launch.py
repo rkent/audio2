@@ -43,8 +43,9 @@ def generate_launch_description():
             description='Frames per audio chunk in a stream'),
         DeclareLaunchArgument(
             'device_period_ms',
-            default_value='0.0',
-            description='Device period in milliseconds; 0 for 1024 frames at any sample rate'),
+            default_value='20.0',
+            description='Device period in milliseconds (20, a whole number of frames at the usual '
+                        'rates); 0 for 1024 frames at any sample rate'),
         DeclareLaunchArgument(
             'device_buffer_periods',
             default_value='4',

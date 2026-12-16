@@ -207,7 +207,9 @@ that doesn't divide plays the audio at a slightly wrong rate. With a 1024-frame 
 audio at 44.1 kHz gets a 940-frame period and plays at 48000 × 940 / 1024 = 44062.5 Hz, 0.085%
 slow. That is inaudible, but the echo drifts away from the echo reference by 0.85 ms every second,
 and echo cancellation stops working. 20 ms (960 frames at 48 kHz) divides exactly for 44.1,
-22.05, 16 and 8 kHz.
+22.05, 16 and 8 kHz. The same holds for `plug` directly on a card that takes only 48 kHz: there
+the program's period sets the card's, so audio2 asks for 20 ms periods by default
+(`device_period_ms`).
 
 The period must also be one the card supports (see its `--dump-hw-params`). A change takes effect
 only once no program has the device open, so stop the programs that use it first.

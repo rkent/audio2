@@ -86,13 +86,14 @@ public:
 
     param_desc.description = "Period of the capture device, in milliseconds";
     param_desc.additional_constraints =
-      "0 uses " + std::to_string(DEVICE_PERIOD_SIZE) + " frames at any sample rate. The device "
-      "may round it, and a sound server (PipeWire, PulseAudio) may ignore it.";
+      "Default 20 ms, a whole number of frames at the usual rates, which ALSA's rate conversion "
+      "needs to be exact. 0 uses " + std::to_string(DEVICE_PERIOD_SIZE) + " frames at any sample "
+      "rate. The device may round it, and a sound server (PipeWire, PulseAudio) may ignore it.";
     param_desc.read_only = false;
     param_desc.floating_point_range.resize(1);
     param_desc.floating_point_range[0].from_value = 0.0;
     param_desc.floating_point_range[0].to_value = 1000.0;
-    this->declare_parameter<double>("device_period_ms", 0.0, param_desc);
+    this->declare_parameter<double>("device_period_ms", DEVICE_PERIOD_MS, param_desc);
     param_desc.floating_point_range.clear();
 
     param_desc.description = "Buffer of the capture device, in periods";
