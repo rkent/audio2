@@ -162,6 +162,48 @@ The `ctl.` entries name a *mixer* for each device, for `alsamixer -D` and `amixe
 card. A device needs a `ctl.` entry of its own name to be used as a mixer, as in
 `amixer -D ros_mike`: its `pcm.` entry isn't enough. So plain `alsamixer` shows the speaker's controls.
 
+#### The period and buffer of dsnoop and dmix
+
+`dsnoop` and `dmix` run the card with a period and buffer of their own, whatever a program asks
+for. Unless their `slave` section sets them, these are ALSA's defaults of 6000 frames (125 ms at
+48 kHz) per period and a buffer of several periods. The sample sets both to what audio2 asks
+for, 1024 and 4096 frames:
+
+```
+  slave {
+    pcm ros_mike_direct
+    period_size 1024
+    buffer_size 4096
+  }
+```
+
+The period matters for echo cancellation. `dsnoop` and `dmix` move their position, and so the
+delay a program reads (`snd_pcm_delay`), a whole period at a time. audio2 dates each chunk of
+captured and played audio from that delay, so with a 125 ms period the date of a chunk can be
+off by up to 125 ms. That is more than the 100 ms audio2 takes for a break in the audio, such as
+an overrun, so echo cancellation starts over again and again, and audio2_node logs, once every
+5 seconds:
+
+```
+Captured audio's timing for <...> jumped by 207.4 ms (an overrun?); echo cancellation will re-adapt
+```
+
+or `Played audio's timing jumped by ...` for the speaker. audio2 logs the period a device opens
+with when it is not the one asked for (`Audio device default opened for <...> with a period of
+6000 frames (125.0 ms), not the 1024 asked for`), and then allows one and a half periods before
+it takes a jump for a break. That stops the warnings, but echo cancellation still works best with
+the short period.
+
+To see the period and buffer a device gives:
+
+```bash
+arecord -D ros_mike -v -d 1 -f S32_LE -r 48000 -c 1 /dev/null 2>&1 | grep -E 'period_size|buffer_size'
+aplay -D ros_speaker -v -d 1 -f S16_LE -r 48000 -c 2 /dev/zero 2>&1 | grep -E 'period_size|buffer_size'
+```
+
+The period must be one the card supports (see its `--dump-hw-params`). A change takes effect
+only once no program has the device open, so stop the programs that use it first.
+
 #### Adapting it to your hardware
 
 1. **Card names:** change the sample's mike card and speaker card to your cards' names, from
