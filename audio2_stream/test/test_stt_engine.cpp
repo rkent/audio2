@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-#include "audio2_stream/ChunkRecorder.hpp"
+#include "audio2_stream/ChunkEvent.hpp"
 #include "audio2_stream/config.hpp"
 #include "audio2_stream/SttEngine.hpp"
 #include "audio2_stream/SttEngineRegistry.hpp"
@@ -43,12 +43,8 @@ using audio2_stream::SttParams;
 using audio2_stream::SttSession;
 using audio2_stream::SttStream;
 using audio2_stream::SttTranscript;
-using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
+using audio2_stream::ChunkEvent;
 using namespace std::chrono_literals;
-
-// Chunks in raw float samples, which decode to exactly the samples encoded
-const audio2_stream::ChunkEncoding F32_CHUNKS{
-  audio2_stream_msgs::msg::StreamHeader::ENCODING_PCM_F32LE, 0};
 
 namespace
 {
@@ -204,33 +200,31 @@ protected:
   }
 
   // A chunk of frames frames of a 440 Hz sine, starting at frame offset, at amplitude
-  static AudioChunk make_chunk(
+  static ChunkEvent make_chunk(
     uint32_t sequence, int samplerate, int channels, std::size_t frames, std::size_t offset = 0,
     float amplitude = 0.5f)
   {
-    std::vector<float> samples(frames * channels);
+    ChunkEvent chunk;
+    chunk.audio.samples.resize(frames * channels);
     for (std::size_t f = 0; f < frames; ++f) {
       const float value = amplitude *
         static_cast<float>(std::sin(2 * M_PI * 440.0 * (offset + f) / samplerate));
       for (int c = 0; c < channels; ++c) {
-        samples[f * channels + c] = value;
+        chunk.audio.samples[f * channels + c] = value;
       }
     }
-    AudioChunk chunk;
-    chunk.stream.sequence = sequence;
-    chunk.stream.description = "test stream";
-    chunk.header.stamp.sec = 100;
-    chunk.header.stamp.nanosec = 0;
-    auto err = audio2_stream::encode_chunk_audio(samples.data(), frames, channels, samplerate,
-        F32_CHUNKS, chunk);
-    EXPECT_FALSE(err.has_value()) << *err;
+    chunk.audio.samplerate = samplerate;
+    chunk.audio.channels = channels;
+    chunk.sequence = sequence;
+    chunk.description = "test stream";
+    chunk.stamp = rclcpp::Time(100, 0, RCL_ROS_TIME);
     return chunk;
   }
 
-  static AudioChunk eos_chunk()
+  static ChunkEvent eos_chunk()
   {
-    AudioChunk chunk;
-    chunk.stream.sequence = chunk.stream.SEQUENCE_EOS;
+    ChunkEvent chunk;
+    chunk.end = true;
     return chunk;
   }
 

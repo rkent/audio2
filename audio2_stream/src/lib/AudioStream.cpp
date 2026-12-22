@@ -828,11 +828,12 @@ void MessageSink::run(AudioStream * audio_stream)
     topic_.c_str());
 }
 
-void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message)
+void AudioStream::feed_chunk(const audio2_stream::ChunkEvent & chunk)
 {
-  RCLCPP_DEBUG(alog::frames(), "Stream received chunk %u of %zu bytes",
-    message.stream.sequence, message.data.size());
-  if (message.stream.sequence == message.stream.SEQUENCE_EOS) {
+  const auto & audio = chunk.audio;
+  RCLCPP_DEBUG(alog::frames(), "Stream received chunk %u of %zu frames", chunk.sequence,
+    audio.frames());
+  if (chunk.end) {
     RCLCPP_DEBUG(alog::stream(), "Received end of stream for <%s>",
       description().c_str());
     // Let the sink play out the queued audio and then shut the stream down on its own
@@ -840,11 +841,9 @@ void AudioStream::feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message
     end_stream();
     return;
   }
-
-  audio2_stream::DecodedAudio audio;
-  if (auto err = audio2_stream::decode_chunk_audio(message, audio)) {
-    RCLCPP_ERROR(alog::stream(), "Cannot decode chunk %u of <%s>: %s", message.stream.sequence,
-      description().c_str(), err->c_str());
+  if (audio.channels <= 0) {
+    RCLCPP_ERROR(alog::stream(), "Chunk %u of <%s> has no audio format", chunk.sequence,
+      description().c_str());
     return;
   }
 

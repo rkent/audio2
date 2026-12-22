@@ -15,7 +15,7 @@
 #ifndef AUDIO2_STREAM__STTSTREAM_HPP_
 #define AUDIO2_STREAM__STTSTREAM_HPP_
 
-// Transcription of one stream of AudioChunk messages with a speech-to-text engine
+// Transcription of one stream of audio chunks (ChunkEvent) with a speech-to-text engine
 // (audio2_stt_node).
 
 #include <chrono>
@@ -24,10 +24,10 @@
 #include <optional>
 #include <string>
 
+#include "audio2_stream/ChunkEvent.hpp"
 #include "audio2_stream/SttEngine.hpp"
 #include "audio2_stream/SttEngineRegistry.hpp"
 #include "audio2_stream/visibility_control.hpp"
-#include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "rclcpp/rclcpp.hpp"
 
 namespace audio2_stream
@@ -45,7 +45,7 @@ class AUDIO2_STREAM_PUBLIC SttStream
 {
 public:
   using Clock = std::chrono::steady_clock;
-  // A result, with the times its speech starts and ends: the header.stamp of the stream's
+  // A result, with the times its speech starts and ends: the stamp of the stream's
   // first chunk, plus the result's offsets
   using ResultCallback = std::function<void (
         const SttTranscript & transcript, const rclcpp::Time & start, const rclcpp::Time & end)>;
@@ -69,11 +69,9 @@ public:
   SttStream & operator=(const SttStream &) = delete;
 
   // A chunk of the stream, received at now. An end-of-stream chunk finishes the stream. Returns
-  // a message for a chunk that is not used in full (cannot be decoded, out of order, lost
-  // chunks before it, the queue is full).
-  std::optional<std::string> feed(
-    const audio2_stream_msgs::msg::AudioChunk & chunk,
-    Clock::time_point now);
+  // a message for a chunk that is not used in full (no audio format, out of order, lost chunks
+  // before it, the queue is full).
+  std::optional<std::string> feed(ChunkEvent chunk, Clock::time_point now);
   // No more audio is coming: the session transcribes what it has, then ends
   void finish();
   // Wait until the session has ended, at most timeout. Returns true if it has.

@@ -143,10 +143,10 @@ TEST(RequestShutdown, WithoutThreadsCompletesImmediately)
 namespace
 {
 
-audio2_stream_msgs::msg::AudioChunk::SharedPtr make_eos_chunk()
+audio2_stream::ChunkEvent make_eos_chunk()
 {
-  auto chunk = std::make_shared<audio2_stream_msgs::msg::AudioChunk>();
-  chunk->stream.sequence = SH::SEQUENCE_EOS;
+  audio2_stream::ChunkEvent chunk;
+  chunk.end = true;
   return chunk;
 }
 
@@ -156,7 +156,7 @@ audio2_stream_msgs::msg::AudioChunk::SharedPtr make_eos_chunk()
 TEST(FeedChunkEos, PushesEndMarker)
 {
   auto stream = make_stream(SH::HANDLE_MIX);
-  stream->feed_chunk(*make_eos_chunk());
+  stream->feed_chunk(make_eos_chunk());
 
   EXPECT_FALSE(stream->stopping());
   ASSERT_EQ(stream->queued_chunks(), 1u);
@@ -172,7 +172,7 @@ TEST(FeedChunkEos, FullQueueSetsEndOfStream)
   while (stream->push_chunk(std::vector<uint8_t>(4, 0))) {
   }
   auto queued = stream->queued_chunks();
-  stream->feed_chunk(*make_eos_chunk());
+  stream->feed_chunk(make_eos_chunk());
 
   EXPECT_TRUE(stream->end_of_stream());
   EXPECT_FALSE(stream->stopping());

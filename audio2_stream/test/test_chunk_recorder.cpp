@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Tests of ChunkRecorder and its helpers: recording AudioChunk streams to sound files
+// Tests of ChunkRecorder and its helpers: recording streams of chunks to sound files
 
 #include <gtest/gtest.h>
 
@@ -26,6 +26,7 @@
 
 #include "audio2_stream/ChunkRecorder.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/config.hpp"
 
 // Chunks in raw float samples, which decode to exactly the samples encoded
@@ -35,6 +36,7 @@ const audio2_stream::ChunkEncoding F32_CHUNKS{
 namespace fs = std::filesystem;
 using audio2_stream::ChunkRecorder;
 using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
+using audio2_stream::ChunkEvent;
 using Clock = ChunkRecorder::Clock;
 
 namespace
@@ -82,31 +84,30 @@ float signal(std::size_t i)
 
 // Chunk sequence of a stream, with frames frames of channels channels starting at signal sample
 // first_sample
-AudioChunk make_chunk(
+ChunkEvent make_chunk(
   uint8_t stream, uint32_t sequence, int samplerate = 48000, int channels = 2,
   std::size_t first_sample = 0, const std::string & description = "test stream")
 {
-  AudioChunk chunk;
-  chunk.stream.uuid.uuid.fill(0);
-  chunk.stream.uuid.uuid[0] = stream;
-  chunk.stream.sequence = sequence;
-  chunk.stream.description = description;
-  std::vector<float> samples(static_cast<std::size_t>(FRAMES) * channels);
-  for (std::size_t i = 0; i < samples.size(); ++i) {
-    samples[i] = signal(first_sample + i);
+  ChunkEvent chunk;
+  chunk.stream_id.fill(0);
+  chunk.stream_id[0] = stream;
+  chunk.sequence = sequence;
+  chunk.description = description;
+  chunk.audio.samplerate = samplerate;
+  chunk.audio.channels = channels;
+  chunk.audio.samples.resize(static_cast<std::size_t>(FRAMES) * channels);
+  for (std::size_t i = 0; i < chunk.audio.samples.size(); ++i) {
+    chunk.audio.samples[i] = signal(first_sample + i);
   }
-  auto err = audio2_stream::encode_chunk_audio(samples.data(), FRAMES, channels, samplerate,
-      F32_CHUNKS, chunk);
-  EXPECT_FALSE(err.has_value()) << *err;
   return chunk;
 }
 
-AudioChunk make_eos(uint8_t stream)
+ChunkEvent make_eos(uint8_t stream)
 {
-  AudioChunk chunk;
-  chunk.stream.uuid.uuid.fill(0);
-  chunk.stream.uuid.uuid[0] = stream;
-  chunk.stream.sequence = audio2_stream_msgs::msg::StreamHeader::SEQUENCE_EOS;
+  ChunkEvent chunk;
+  chunk.stream_id.fill(0);
+  chunk.stream_id[0] = stream;
+  chunk.end = true;
   return chunk;
 }
 
@@ -140,7 +141,11 @@ ChunkRecorder::Options options_for(const TempDir & dir, const std::string & patt
 
 TEST(ChunkCodec, EncodeDecodeRoundTrip)
 {
-  auto chunk = make_chunk(1, 1, 24000, 1);
+  const auto event = make_chunk(1, 1, 24000, 1);
+  AudioChunk chunk;
+  auto err = audio2_stream::encode_chunk_audio(event.audio.samples.data(), FRAMES, 1, 24000,
+      F32_CHUNKS, chunk);
+  ASSERT_FALSE(err.has_value()) << *err;
   audio2_stream::DecodedAudio audio;
   ASSERT_FALSE(audio2_stream::decode_chunk_audio(chunk, audio).has_value());
   EXPECT_EQ(audio.samplerate, 24000);

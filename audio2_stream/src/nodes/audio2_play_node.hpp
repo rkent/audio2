@@ -40,6 +40,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/logging.hpp"
@@ -58,7 +59,7 @@
 using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
 using StreamHeader = audio2_stream_msgs::msg::StreamHeader;
 // Key for maps indexed by stream UUID
-using UuidKey = std::array<uint8_t, 16>;
+using UuidKey = audio2_stream::StreamId;
 using Say = audio2_stream_msgs::action::Say;
 using Play = audio2_stream_msgs::action::Play;
 using SayGoalHandle = rclcpp_action::ServerGoalHandle<Say>;
@@ -612,9 +613,21 @@ public:
   {
     RCLCPP_DEBUG(audio2_stream::logging::frames(), "Received chunk %u of %zu bytes",
       msg->stream.sequence, msg->data.size());
-    const auto & uuid = msg->stream.uuid;
-    const UuidKey & key = uuid.uuid;
-    const bool eos = msg->stream.sequence == StreamHeader::SEQUENCE_EOS;
+    audio2_stream::ChunkEvent chunk;
+    if (auto err = audio2_stream::decode_chunk(*msg, chunk)) {
+      RCLCPP_ERROR(rcl_logger, "Cannot play audio chunk %u of <%s>: %s", msg->stream.sequence,
+        msg->stream.description.c_str(), err->c_str());
+      return;
+    }
+    handle_chunk(std::move(chunk));
+  }
+
+  // Play a chunk of a stream that is fed chunk by chunk: start a stream for it, or add it to
+  // the stream it belongs to
+  void handle_chunk(audio2_stream::ChunkEvent chunk)
+  {
+    const UuidKey key = chunk.stream_id;
+    const bool eos = chunk.end;
 
         // Discard chunks of ignored or cancelled streams
     if (auto dropped = dropped_uuids_.find(key); dropped != dropped_uuids_.end()) {
@@ -636,7 +649,7 @@ public:
 
         // Hold chunks of a queued stream until it starts
     if (find_pending(key)) {
-      backlog_[key].push_back(msg);
+      backlog_[key].push_back(std::move(chunk));
       return;
     }
 
@@ -645,10 +658,10 @@ public:
       if (auto backlog = backlog_.find(key);
         backlog != backlog_.end() && !backlog->second.empty())
       {
-        backlog->second.push_back(msg);
+        backlog->second.push_back(std::move(chunk));
         return;
       }
-      audio_stream_raw->feed_chunk(*msg);
+      audio_stream_raw->feed_chunk(chunk);
       return;
     }
 
@@ -658,13 +671,8 @@ public:
     }
 
         // The device is opened in the format of the stream's first chunk
-    int samplerate = 0;
-    int channels = 0;
-    if (auto err = audio2_stream::chunk_audio_format(*msg, samplerate, channels)) {
-      RCLCPP_ERROR(rcl_logger, "Cannot play audio chunk %u of <%s>: %s", msg->stream.sequence,
-        msg->stream.description.c_str(), err->c_str());
-      return;
-    }
+    const int samplerate = chunk.audio.samplerate;
+    const int channels = chunk.audio.channels;
 
         // Use pre-opened device proxy if possible. The device is opened by the sink.
     std::unique_ptr<DeviceSink> device_sink = make_device_sink();
@@ -674,23 +682,24 @@ public:
     device_sink->config_ranges_->samplerate_values = {samplerate};
     device_sink->config_ranges_->channel_values = {channels};
     RCLCPP_INFO(rcl_logger, "New audio stream: %d Hz, %d channels, handle %u",
-      samplerate, channels, msg->stream.handle);
+      samplerate, channels, chunk.handle);
     StreamOptions options;
-    options.description = std::string("Stream for topic callback: ") + msg->stream.description;
+    options.description = std::string("Stream for topic callback: ") + chunk.description;
     options.queue_frames = queue_frames();
-    options.uuid = uuid;
-    options.handle = msg->stream.handle;
+    options.uuid = unique_identifier_msgs::msg::UUID();
+    options.uuid->uuid = key;
+    options.handle = chunk.handle;
     auto audio_stream = std::make_unique<AudioStream>(
       nullptr, std::move(device_sink), std::move(options));
 
     switch (admit_stream(std::move(audio_stream))) {
       case Admission::StartNow:
         if (AudioStream * started = find_active(key)) {
-          started->feed_chunk(*msg);
+          started->feed_chunk(chunk);
         }
         break;
       case Admission::Enqueue:
-        backlog_[key].push_back(msg);
+        backlog_[key].push_back(std::move(chunk));
         break;
       case Admission::Drop:
         dropped_uuids_[key] = SteadyClock::now();
@@ -841,9 +850,8 @@ public:
       while (!chunks.empty() && !stream->stopping() &&
         stream->queue_room() > BACKLOG_QUEUE_MARGIN)
       {
-        auto chunk = std::move(chunks.front());
+        stream->feed_chunk(chunks.front());
         chunks.pop_front();
-        stream->feed_chunk(*chunk);
       }
     }
   }
@@ -984,7 +992,7 @@ private:
   // Streams with HANDLE_QUEUE waiting for the active streams to finish, oldest first
   std::deque<std::unique_ptr<AudioStream>> pending_;
   // Chunks received for queued chunk streams, or not yet fed to a started one
-  std::map<UuidKey, std::deque<AudioChunk::SharedPtr>> backlog_;
+  std::map<UuidKey, std::deque<audio2_stream::ChunkEvent>> backlog_;
   // UUIDs of ignored or cancelled chunk streams, with the time their last chunk arrived
   std::map<UuidKey, SteadyClock::time_point> dropped_uuids_;
   // Arrival time of the latest chunk of each chunk stream still awaiting its end-of-stream

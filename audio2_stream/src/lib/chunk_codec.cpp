@@ -209,6 +209,32 @@ std::optional<std::string> decode_chunk_audio(
   return "unknown audio encoding " + std::to_string(encoding);
 }
 
+std::optional<std::string> decode_chunk(
+  const audio2_stream_msgs::msg::AudioChunk & chunk,
+  ChunkEvent & out)
+{
+  const auto & header = chunk.stream;
+  out.stream_id = header.uuid.uuid;
+  out.end = header.sequence == StreamHeader::SEQUENCE_EOS;
+  out.sequence = out.end ? 0 : header.sequence;
+  out.handle = header.handle;
+  out.description = header.description;
+  out.stamp = rclcpp::Time(chunk.header.stamp);
+  out.frame_id = chunk.header.frame_id;
+  out.audio = DecodedAudio{};
+  if (out.end) {
+    return std::nullopt;
+  }
+  std::optional<std::string> err = decode_chunk_audio(chunk, out.audio);
+  if (!err && (out.audio.samplerate <= 0 || out.audio.channels <= 0)) {
+    err = "chunk has no audio format";
+  }
+  if (err) {
+    out.audio = DecodedAudio{};
+  }
+  return err;
+}
+
 std::optional<std::string> chunk_audio_format(
   const audio2_stream_msgs::msg::AudioChunk & chunk,
   int & samplerate, int & channels)

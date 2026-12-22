@@ -32,6 +32,7 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/SttEngineRegistry.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/SttStream.hpp"
 #include "audio2_stream/config.hpp"
@@ -148,7 +149,7 @@ public:
   }
 
 private:
-  using UuidKey = std::array<uint8_t, 16>;
+  using UuidKey = audio2_stream::StreamId;
 
   struct Stream
   {
@@ -157,33 +158,39 @@ private:
     std::optional<Clock::time_point> failed_at;
   };
 
-  void audio_callback(const AudioChunk & chunk)
+  void audio_callback(const AudioChunk & message)
   {
     if (!slot_ || stopping_) {
       return;
     }
-    const UuidKey & key = chunk.stream.uuid.uuid;
+    static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
+    audio2_stream::ChunkEvent chunk;
+    if (auto problem = audio2_stream::decode_chunk(message, chunk)) {
+      RCLCPP_WARN_THROTTLE(rcl_logger, throttle_clock, 1000, "Cannot decode chunk %u of <%s>: %s",
+        message.stream.sequence, message.stream.description.c_str(), problem->c_str());
+      return;
+    }
     const auto now = Clock::now();
     std::lock_guard<std::mutex> lock(streams_mutex_);
-    auto found = streams_.find(key);
+    auto found = streams_.find(chunk.stream_id);
     if (found == streams_.end()) {
-      if (chunk.stream.sequence == chunk.stream.SEQUENCE_EOS) {
+      if (chunk.end) {
         return;
       }
-      found = streams_.emplace(key, Stream{make_stream(chunk), {}}).first;
+      found = streams_.emplace(chunk.stream_id, Stream{make_stream(chunk), {}}).first;
     }
-    if (auto problem = found->second.stt->feed(chunk, now)) {
-      static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
+    if (auto problem = found->second.stt->feed(std::move(chunk), now)) {
       RCLCPP_WARN_THROTTLE(rcl_logger, throttle_clock, 1000, "%s", problem->c_str());
     }
   }
 
   // A stream for the chunks of first's stream, first among them
-  std::unique_ptr<audio2_stream::SttStream> make_stream(const AudioChunk & first)
+  std::unique_ptr<audio2_stream::SttStream> make_stream(const audio2_stream::ChunkEvent & first)
   {
-    const std::string description = first.stream.description;
-    const unique_identifier_msgs::msg::UUID uuid = first.stream.uuid;
-    const std::string frame_id = first.header.frame_id;
+    const std::string description = first.description;
+    unique_identifier_msgs::msg::UUID uuid;
+    uuid.uuid = first.stream_id;
+    const std::string frame_id = first.frame_id;
     audio2_stream::SttParams params;
     params.model = get_parameter("stt_model").as_string();
     params.language = get_parameter("stt_language").as_string();

@@ -25,7 +25,6 @@
 #include <vector>
 
 #include "audio2_stream/AudioConverter.hpp"
-#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
 
 namespace audio2_stream
@@ -76,10 +75,7 @@ struct SttStream::Impl
 
   // The caller's thread only
   bool started = false;
-  uint32_t last_sequence = 0;
-  std::size_t chunk_frames = 0;
-  int last_samplerate = 0;
-  int last_channels = 0;
+  ChunkSequence sequence;
   Clock::time_point last_chunk;
   // Audio dropped since the last warning about it
   bool dropping = false;
@@ -237,30 +233,26 @@ SttStream::~SttStream()
   }
 }
 
-std::optional<std::string> SttStream::feed(
-  const audio2_stream_msgs::msg::AudioChunk & chunk,
-  Clock::time_point now)
+std::optional<std::string> SttStream::feed(ChunkEvent chunk, Clock::time_point now)
 {
   Impl & s = *impl_;
   s.last_chunk = now;
-  if (chunk.stream.sequence == audio2_stream_msgs::msg::StreamHeader::SEQUENCE_EOS) {
+  if (chunk.end) {
     finish();
     return std::nullopt;
   }
   if (s.done) {
     return std::nullopt;
   }
-  if (s.started && chunk.stream.sequence <= s.last_sequence) {
-    return "chunk " + std::to_string(chunk.stream.sequence) + " of <" + s.params.description +
-           "> is out of order or repeated; not used";
-  }
-
-  DecodedAudio audio;
-  if (auto err = decode_chunk_audio(chunk, audio)) {
-    return "cannot decode chunk " + std::to_string(chunk.stream.sequence) + ": " + *err;
-  }
+  DecodedAudio & audio = chunk.audio;
   if (audio.samplerate <= 0 || audio.channels <= 0) {
-    return "chunk " + std::to_string(chunk.stream.sequence) + " has no audio format";
+    return "chunk " + std::to_string(chunk.sequence) + " of <" + s.params.description +
+           "> has no audio format";
+  }
+  const auto next = s.sequence.next(chunk, s.options.max_gap_seconds);
+  if (next.stale) {
+    return "chunk " + std::to_string(chunk.sequence) + " of <" + s.params.description +
+           "> is out of order or repeated; not used";
   }
 
   std::optional<std::string> result;
@@ -268,27 +260,20 @@ std::optional<std::string> SttStream::feed(
     s.started = true;
     {
       std::lock_guard<std::mutex> lock(s.mutex);
-      s.start_time = rclcpp::Time(chunk.header.stamp);
+      s.start_time = chunk.stamp;
     }
     s.thread = std::thread([&s] {s.run();});
-  } else if (chunk.stream.sequence > s.last_sequence + 1 && s.chunk_frames > 0) {
+  } else if (next.lost > 0) {
     // Fill lost chunks with silence, so the times of results stay right
-    const int64_t lost = chunk.stream.sequence - s.last_sequence - 1;
-    const auto max_gap = static_cast<int64_t>(s.options.max_gap_seconds * s.last_samplerate);
-    const int64_t gap = std::min<int64_t>(lost * static_cast<int64_t>(s.chunk_frames), max_gap);
-    Item silence{s.last_samplerate, s.last_channels,
-      std::vector<float>(static_cast<std::size_t>(gap) * s.last_channels, 0.0f)};
+    Item silence{next.gap_samplerate, next.gap_channels,
+      std::vector<float>(next.gap_frames * static_cast<std::size_t>(next.gap_channels), 0.0f)};
     s.push(std::move(silence));
-    result = std::to_string(lost) + " chunks of <" + s.params.description +
+    result = std::to_string(next.lost) + " chunks of <" + s.params.description +
       "> were lost; transcribing silence in their place";
   }
-  s.last_sequence = chunk.stream.sequence;
-  s.chunk_frames = audio.frames();
-  s.last_samplerate = audio.samplerate;
-  s.last_channels = audio.channels;
 
   RCLCPP_DEBUG(logging::frames(), "SttStream <%s> queued chunk %u: %zu frames at %d Hz",
-    s.params.description.c_str(), chunk.stream.sequence, audio.frames(), audio.samplerate);
+    s.params.description.c_str(), chunk.sequence, audio.frames(), audio.samplerate);
   if (!s.push(Item{audio.samplerate, audio.channels, std::move(audio.samples)})) {
     if (!s.dropping) {
       s.dropping = true;

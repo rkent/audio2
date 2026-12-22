@@ -286,3 +286,135 @@ TEST(ChunkQos, MakeAndParameters)
   EXPECT_THROW(audio2_stream::declare_chunk_qos_parameters(bad), std::invalid_argument);
   rclcpp::shutdown();
 }
+
+// decode_chunk() carries a message's stream and header into the event, with its audio decoded
+TEST(DecodeChunk, CarriesHeaderAndAudio)
+{
+  AudioChunk chunk;
+  for (std::size_t i = 0; i < chunk.stream.uuid.uuid.size(); ++i) {
+    chunk.stream.uuid.uuid[i] = static_cast<uint8_t>(i + 1);
+  }
+  chunk.stream.sequence = 7;
+  chunk.stream.handle = StreamHeader::HANDLE_QUEUE;
+  chunk.stream.description = "mic";
+  chunk.header.stamp.sec = 12;
+  chunk.header.stamp.nanosec = 500;
+  chunk.header.frame_id = "mic_link";
+  const auto samples = make_samples(2, 16000, 160);
+  ASSERT_FALSE(audio2_stream::encode_chunk_audio(samples.data(), 160, 2, 16000, F32, chunk));
+
+  audio2_stream::ChunkEvent event;
+  auto err = audio2_stream::decode_chunk(chunk, event);
+  ASSERT_FALSE(err.has_value()) << *err;
+  EXPECT_EQ(event.stream_id, chunk.stream.uuid.uuid);
+  EXPECT_EQ(event.sequence, 7u);
+  EXPECT_FALSE(event.end);
+  EXPECT_EQ(event.handle, StreamHeader::HANDLE_QUEUE);
+  EXPECT_EQ(event.description, "mic");
+  EXPECT_EQ(event.stamp.nanoseconds(), 12'000'000'500);
+  EXPECT_EQ(event.stamp.get_clock_type(), RCL_ROS_TIME);
+  EXPECT_EQ(event.frame_id, "mic_link");
+  EXPECT_EQ(event.audio.samplerate, 16000);
+  EXPECT_EQ(event.audio.channels, 2);
+  EXPECT_EQ(event.audio.samples, samples);
+}
+
+TEST(DecodeChunk, EndOfStreamHasNoAudio)
+{
+  AudioChunk chunk;
+  chunk.stream.sequence = StreamHeader::SEQUENCE_EOS;
+  chunk.stream.description = "mic";
+  audio2_stream::ChunkEvent event;
+  event.audio.samplerate = 1;  // Cleared
+  ASSERT_FALSE(audio2_stream::decode_chunk(chunk, event).has_value());
+  EXPECT_TRUE(event.end);
+  EXPECT_EQ(event.sequence, 0u);
+  EXPECT_EQ(event.description, "mic");
+  EXPECT_EQ(event.audio.samplerate, 0);
+  EXPECT_TRUE(event.audio.samples.empty());
+}
+
+TEST(DecodeChunk, ErrorKeepsTheHeader)
+{
+  AudioChunk chunk;
+  chunk.stream.sequence = 3;
+  chunk.stream.description = "mic";
+  chunk.stream.encoding = 99;
+  chunk.data = {1, 2, 3, 4};
+  audio2_stream::ChunkEvent event;
+  auto err = audio2_stream::decode_chunk(chunk, event);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_EQ(*err, "unknown audio encoding 99");
+  // The rest of the event names the chunk
+  EXPECT_EQ(event.sequence, 3u);
+  EXPECT_EQ(event.description, "mic");
+  EXPECT_TRUE(event.audio.samples.empty());
+
+  // Raw audio with no format in the header
+  chunk.stream.encoding = StreamHeader::ENCODING_PCM_S16LE;
+  chunk.stream.sample_rate = 0;
+  EXPECT_TRUE(audio2_stream::decode_chunk(chunk, event).has_value());
+}
+
+namespace
+{
+
+audio2_stream::ChunkEvent sequenced(uint32_t sequence, int samplerate, int channels, int frames)
+{
+  audio2_stream::ChunkEvent chunk;
+  chunk.sequence = sequence;
+  chunk.audio.samplerate = samplerate;
+  chunk.audio.channels = channels;
+  chunk.audio.samples.assign(static_cast<std::size_t>(frames) * channels, 0.0f);
+  return chunk;
+}
+
+}  // namespace
+
+TEST(ChunkSequence, FirstChunkIsNeverStaleOrAGap)
+{
+  audio2_stream::ChunkSequence sequence;
+  EXPECT_FALSE(sequence.started());
+  auto next = sequence.next(sequenced(9, 16000, 1, 160), 10.0);
+  EXPECT_FALSE(next.stale);
+  EXPECT_EQ(next.lost, 0u);
+  EXPECT_TRUE(sequence.started());
+  next = sequence.next(sequenced(10, 16000, 1, 160), 10.0);
+  EXPECT_FALSE(next.stale);
+  EXPECT_EQ(next.lost, 0u);
+}
+
+TEST(ChunkSequence, RepeatedAndLateChunksAreStale)
+{
+  audio2_stream::ChunkSequence sequence;
+  sequence.next(sequenced(1, 16000, 1, 160), 10.0);
+  sequence.next(sequenced(3, 16000, 1, 160), 10.0);
+  EXPECT_TRUE(sequence.next(sequenced(3, 16000, 1, 160), 10.0).stale);
+  EXPECT_TRUE(sequence.next(sequenced(2, 16000, 1, 160), 10.0).stale);
+  // A stale chunk is not recorded: the next one in order follows 3
+  auto next = sequence.next(sequenced(4, 16000, 1, 160), 10.0);
+  EXPECT_FALSE(next.stale);
+  EXPECT_EQ(next.lost, 0u);
+}
+
+TEST(ChunkSequence, GapIsLostChunksInThePreviousFormat)
+{
+  audio2_stream::ChunkSequence sequence;
+  sequence.next(sequenced(1, 48000, 2, 480), 10.0);
+  // Chunks 2 to 4 lost; this one has a new format
+  auto next = sequence.next(sequenced(5, 16000, 1, 160), 10.0);
+  EXPECT_FALSE(next.stale);
+  EXPECT_EQ(next.lost, 3u);
+  EXPECT_EQ(next.gap_frames, 3u * 480u);
+  EXPECT_EQ(next.gap_samplerate, 48000);
+  EXPECT_EQ(next.gap_channels, 2);
+}
+
+TEST(ChunkSequence, GapIsCapped)
+{
+  audio2_stream::ChunkSequence sequence;
+  sequence.next(sequenced(1, 16000, 1, 1600), 0.5);
+  auto next = sequence.next(sequenced(1000, 16000, 1, 1600), 0.5);
+  EXPECT_EQ(next.lost, 998u);
+  EXPECT_EQ(next.gap_frames, 8000u);
+}

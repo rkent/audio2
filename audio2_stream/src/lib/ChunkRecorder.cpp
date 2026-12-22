@@ -161,14 +161,11 @@ ChunkRecorder::~ChunkRecorder()
   stop();
 }
 
-std::optional<std::string> ChunkRecorder::feed(
-  const audio2_stream_msgs::msg::AudioChunk & chunk,
-  Clock::time_point now)
+std::optional<std::string> ChunkRecorder::feed(const ChunkEvent & chunk, Clock::time_point now)
 {
-  const UuidKey & key = chunk.stream.uuid.uuid;
-  const bool eos = chunk.stream.sequence == audio2_stream_msgs::msg::StreamHeader::SEQUENCE_EOS;
+  const StreamId & key = chunk.stream_id;
   auto found = streams_.find(key);
-  if (eos) {
+  if (chunk.end) {
     if (found != streams_.end()) {
       close_file(found->second);
       streams_.erase(found);
@@ -181,64 +178,60 @@ std::optional<std::string> ChunkRecorder::feed(
     return std::nullopt;
   }
 
-  DecodedAudio audio;
-  if (auto err = decode_chunk_audio(chunk, audio)) {
-    return "cannot decode chunk " + std::to_string(chunk.stream.sequence) + ": " + *err;
-  }
+  const DecodedAudio & audio = chunk.audio;
   const std::size_t frames = audio.frames();
-
-  if (found != streams_.end() && (found->second.event.samplerate != audio.samplerate ||
-    found->second.event.channels != audio.channels))
-  {
-    // A new format needs a new file; keep the stream's names and number its next file
+  ChunkSequence::Next next;
+  if (found != streams_.end()) {
     Stream & stream = found->second;
-    close_file(stream);
-    stream.event.samplerate = audio.samplerate;
-    stream.event.channels = audio.channels;
-    ++stream.names.n;
-    if (auto err = open_file(stream)) {
-      streams_.erase(found);
-      return err;
+    stream.last_chunk = now;
+    next = stream.sequence.next(chunk, static_cast<double>(MAX_GAP_SECONDS));
+    if (next.stale) {
+      return "chunk " + std::to_string(chunk.sequence) + " of <" + chunk.description +
+             "> is out of order or repeated; not recorded";
     }
-  }
-
-  if (found == streams_.end()) {
+    if (stream.event.samplerate != audio.samplerate || stream.event.channels != audio.channels) {
+      // A new format needs a new file; keep the stream's names and number its next file
+      close_file(stream);
+      stream.event.samplerate = audio.samplerate;
+      stream.event.channels = audio.channels;
+      ++stream.names.n;
+      if (auto err = open_file(stream)) {
+        streams_.erase(found);
+        return err;
+      }
+    }
+  } else {
     Stream stream;
-    stream.event.description = chunk.stream.description;
+    stream.event.description = chunk.description;
     stream.event.samplerate = audio.samplerate;
     stream.event.channels = audio.channels;
     stream.names.time = local_time_string();
-    stream.names.description = sanitize_for_file_name(chunk.stream.description);
+    stream.names.description = sanitize_for_file_name(chunk.description);
     stream.names.uuid = uuid_prefix(key);
     stream.names.n = 1;
     if (auto err = open_file(stream)) {
       return err;
     }
+    next = stream.sequence.next(chunk, static_cast<double>(MAX_GAP_SECONDS));
     found = streams_.emplace(key, std::move(stream)).first;
-  } else if (chunk.stream.sequence <= found->second.last_sequence) {
-    found->second.last_chunk = now;
-    return "chunk " + std::to_string(chunk.stream.sequence) + " of <" +
-           chunk.stream.description + "> is out of order or repeated; not recorded";
   }
 
   Stream & stream = found->second;
   std::optional<std::string> result;
-  // Fill lost chunks with silence, so the recording keeps its timing
-  if (stream.last_sequence > 0 && chunk.stream.sequence > stream.last_sequence + 1 &&
-    stream.chunk_frames > 0)
-  {
-    const int64_t lost = chunk.stream.sequence - stream.last_sequence - 1;
-    const int64_t gap = std::min<int64_t>(lost * static_cast<int64_t>(stream.chunk_frames),
-        MAX_GAP_SECONDS * stream.event.samplerate);
+  // Fill lost chunks with silence, so the recording keeps its timing. After a change of format
+  // the gap, timed in the previous format, is written in the new file's.
+  if (next.lost > 0) {
+    auto gap = static_cast<int64_t>(next.gap_frames);
+    if (next.gap_samplerate > 0 && next.gap_samplerate != stream.event.samplerate) {
+      gap = gap * stream.event.samplerate / next.gap_samplerate;
+    }
     std::vector<float> silence(static_cast<std::size_t>(gap) * stream.event.channels, 0.0f);
     result = write(stream, silence.data(), static_cast<std::size_t>(gap));
     if (!result) {
-      result = std::to_string(lost) + " chunks of <" + chunk.stream.description +
+      result = std::to_string(next.lost) + " chunks of <" + chunk.description +
         "> were lost; recorded silence in their place";
     }
   }
-  stream.last_sequence = chunk.stream.sequence;
-  stream.chunk_frames = frames;
   stream.last_chunk = now;
   if (auto err = write(stream, audio.samples.data(), frames)) {
     result = err;

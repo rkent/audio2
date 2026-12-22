@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "audio2_stream/ChunkEvent.hpp"
 #include "audio2_stream/visibility_control.hpp"
 #include "rclcpp/node.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
@@ -56,24 +57,19 @@ std::optional<ChunkEncoding> parse_chunk_encoding(const std::string & name);
 AUDIO2_STREAM_PUBLIC
 ChunkEncoding declare_chunk_encoding_parameter(rclcpp::Node & node);
 
-// Audio decoded from an AudioChunk, as interleaved float samples
-struct DecodedAudio
-{
-  int samplerate = 0;
-  int channels = 0;
-  std::vector<float> samples;
-
-  std::size_t frames() const
-  {
-    return channels > 0 ? samples.size() / static_cast<std::size_t>(channels) : 0;
-  }
-};
-
 // Decode the audio of an AudioChunk, in the format its header gives
 AUDIO2_STREAM_PUBLIC
 std::optional<std::string> decode_chunk_audio(
   const audio2_stream_msgs::msg::AudioChunk & chunk,
   DecodedAudio & out);
+
+// The ChunkEvent of an AudioChunk: its stream, sequence and header, and its audio decoded (an
+// end-of-stream chunk is not decoded). Returns why, for a chunk whose audio cannot be decoded
+// or has no format; out then has all but the audio, so the caller can name the chunk.
+AUDIO2_STREAM_PUBLIC
+std::optional<std::string> decode_chunk(
+  const audio2_stream_msgs::msg::AudioChunk & chunk,
+  ChunkEvent & out);
 
 // The sample rate and channel count of an AudioChunk's audio, without decoding it
 AUDIO2_STREAM_PUBLIC

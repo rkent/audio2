@@ -25,6 +25,7 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/ChunkRecorder.hpp"
+#include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/config.hpp"
 #include "audio2_stream/logging.hpp"
@@ -147,8 +148,16 @@ public:
         [recorder_raw, topic](const AudioChunk::SharedPtr msg) {
           RCLCPP_DEBUG(audio2_stream::logging::frames(), "Recording chunk %u of %zu bytes",
           msg->stream.sequence, msg->data.size());
-          if (auto problem = recorder_raw->feed(*msg, std::chrono::steady_clock::now())) {
-            static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
+          static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
+          audio2_stream::ChunkEvent chunk;
+          auto problem = audio2_stream::decode_chunk(*msg, chunk);
+          if (problem) {
+            problem = "cannot decode chunk " + std::to_string(msg->stream.sequence) + ": " +
+            *problem;
+          } else {
+            problem = recorder_raw->feed(chunk, std::chrono::steady_clock::now());
+          }
+          if (problem) {
             RCLCPP_WARN_THROTTLE(rcl_logger, throttle_clock, 1000, "Topic %s: %s",
             topic.c_str(), problem->c_str());
           }

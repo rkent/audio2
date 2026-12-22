@@ -35,6 +35,7 @@
 #include "audio2_stream/IAudioDeviceProxy.hpp"
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/ChunkEvent.hpp"
 #include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/TtsEngineRegistry.hpp"
 #include "audio2_stream/EchoCanceller.hpp"
@@ -201,10 +202,10 @@ public:
   std::optional<std::string> file_path() const;
   // How many more chunks the stream's queue can take now
   std::size_t queue_room() const;
-  // Queue the audio of an AudioChunk message, for a stream without a source, as it arrives.
-  // The chunk's audio is decoded and queued without waiting: if the queue is full, the rest
-  // is dropped. The end-of-stream chunk ends the stream after the audio already queued.
-  void feed_chunk(const audio2_stream_msgs::msg::AudioChunk & message);
+  // Queue the audio of a chunk, for a stream without a source, as it arrives. The chunk's
+  // audio is queued without waiting: if the queue is full, the rest is dropped. The end of the
+  // stream (chunk.end) ends it after the audio already queued.
+  void feed_chunk(const audio2_stream::ChunkEvent & chunk);
 
   // The stream parameters: zero until they are fixed (fix_parms()), except queue_frames()
   int samplerate() const {return samplerate_;}

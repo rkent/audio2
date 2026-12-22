@@ -15,7 +15,7 @@
 #ifndef AUDIO2_STREAM__CHUNKRECORDER_HPP_
 #define AUDIO2_STREAM__CHUNKRECORDER_HPP_
 
-// Recording of audio streamed as AudioChunk messages to sound files (audio2_record_node).
+// Recording of streams of audio chunks (ChunkEvent) to sound files (audio2_record_node).
 
 #include <array>
 #include <chrono>
@@ -27,9 +27,8 @@
 #include <vector>
 
 #include <sndfile.hh>
-#include "audio2_stream/chunk_codec.hpp"
+#include "audio2_stream/ChunkEvent.hpp"
 #include "audio2_stream/visibility_control.hpp"
-#include "audio2_stream_msgs/msg/audio_chunk.hpp"
 
 namespace audio2_stream
 {
@@ -57,7 +56,8 @@ std::string expand_record_pattern(const std::string & pattern, const RecordPatte
 AUDIO2_STREAM_PUBLIC
 std::string sanitize_for_file_name(const std::string & text);
 
-// Writes each stream (UUID) of AudioChunk messages from one topic to its own sound file. Not
+// Writes each stream (stream_id) of chunks from one source, such as a topic, to its own sound
+// file. Not
 // thread safe: call it from one thread (the node's executor).
 class AUDIO2_STREAM_PUBLIC ChunkRecorder
 {
@@ -97,10 +97,8 @@ public:
   ChunkRecorder & operator=(const ChunkRecorder &) = delete;
 
   // Record a chunk, received at now. Returns a message for a chunk that is not recorded in full
-  // (cannot be decoded, a duplicate, a file that cannot be opened or written).
-  std::optional<std::string> feed(
-    const audio2_stream_msgs::msg::AudioChunk & chunk,
-    Clock::time_point now);
+  // (a duplicate, a file that cannot be opened or written).
+  std::optional<std::string> feed(const ChunkEvent & chunk, Clock::time_point now);
   // Close the files of streams with no chunk for idle_timeout_s
   void close_idle(Clock::time_point now);
   // Close all files
@@ -122,15 +120,13 @@ private:
     SndfileHandle file;
     FileEvent event;
     RecordPatternValues names;
-    uint32_t last_sequence = 0;
-    std::size_t chunk_frames = 0;
+    ChunkSequence sequence;
     Clock::time_point last_chunk;
     // Frames written over all the stream's files
     int64_t total_frames = 0;
     // Reached max_seconds: the rest of the stream is ignored
     bool finished = false;
   };
-  using UuidKey = std::array<uint8_t, 16>;
 
   // Open the stream's next file (names.n and up); returns an error message on failure
   std::optional<std::string> open_file(Stream & stream);
@@ -139,7 +135,7 @@ private:
 
   Options options_;
   int sf_format_;
-  std::map<UuidKey, Stream> streams_;
+  std::map<StreamId, Stream> streams_;
 };
 
 }  // namespace audio2_stream
