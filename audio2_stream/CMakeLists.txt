@@ -93,7 +93,9 @@ add_library(
     src/lib/curl_handles.cpp
     src/lib/EchoReference.cpp
     src/lib/EchoCanceller.cpp
+    src/lib/AudioTransportRegistry.cpp
     src/lib/ChunkEvent.cpp
+    src/lib/ChunkSink.cpp
     src/lib/ChunkRecorder.cpp
     src/lib/chunk_codec.cpp
     src/lib/chunk_qos.cpp
@@ -244,9 +246,16 @@ target_include_directories(stt_engine INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(stt_engine INTERFACE rclcpp::rclcpp)
+# Interface for audio transport plugins (AudioTransport.hpp, ChunkEvent.hpp), exported for plugin
+# packages as audio2_stream::audio_transport
+add_library(audio_transport INTERFACE)
+target_include_directories(audio_transport INTERFACE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_link_libraries(audio_transport INTERFACE rclcpp::rclcpp)
 # The library (audio2_stream::audio2_stream) too, for packages that work with AudioChunk messages
 # (such as audio2_audio_common): chunk_codec.hpp, chunk_qos.hpp, AudioConverter.hpp
-install(TARGETS tts_engine stt_engine ${PROJECT_NAME} EXPORT export_${PROJECT_NAME}
+install(TARGETS tts_engine stt_engine audio_transport ${PROJECT_NAME} EXPORT export_${PROJECT_NAME}
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION bin)
@@ -264,6 +273,10 @@ target_link_libraries(${PROJECT_NAME}_tone_engine PRIVATE tts_engine pluginlib::
 # Built-in speech-to-text engine plugin "level", which reports bursts of sound in place of words
 add_library(${PROJECT_NAME}_level_engine SHARED src/plugins/LevelSttEngine.cpp)
 target_link_libraries(${PROJECT_NAME}_level_engine PRIVATE stt_engine pluginlib::pluginlib)
+# Built-in audio transport plugin "memory", within one process, for tests
+add_library(${PROJECT_NAME}_memory_transport SHARED src/plugins/MemoryTransport.cpp)
+target_link_libraries(${PROJECT_NAME}_memory_transport PRIVATE audio_transport
+  pluginlib::pluginlib)
 pluginlib_export_plugin_description_file(${PROJECT_NAME} plugins.xml)
 
 # Built-in text-to-speech engine plugin "flite", linked to Flite's library and voices. It is
@@ -458,6 +471,18 @@ if(BUILD_TESTING)
     ${audio2_stream_msgs_TARGETS}
   )
 
+  # Audio transports: the registry, the memory plugin, and ChunkSink
+  ament_add_gtest(test_audio_transport
+    test/test_audio_transport.cpp
+    TIMEOUT 60
+  )
+  target_link_libraries(test_audio_transport
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
+  )
+
   # The HTTP template text-to-speech engine
   ament_add_gtest(test_http_template_engine
     test/test_http_template_engine.cpp
@@ -641,6 +666,7 @@ install(TARGETS
   ${PROJECT_NAME}_components
   ${PROJECT_NAME}_tone_engine
   ${PROJECT_NAME}_level_engine
+  ${PROJECT_NAME}_memory_transport
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION bin)

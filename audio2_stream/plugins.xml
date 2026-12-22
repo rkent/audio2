@@ -15,4 +15,13 @@
       </description>
     </class>
   </library>
+  <library path="audio2_stream_memory_transport">
+    <class name="memory" type="audio2_stream::MemoryTransport" base_class_type="audio2_stream::AudioTransport">
+      <description>
+        Carries audio chunk streams between writers and listeners of the same endpoint name within
+        one process, delivering each chunk before write() returns. For testing audio transports,
+        and for nodes in one component container.
+      </description>
+    </class>
+  </library>
 </class_libraries>
