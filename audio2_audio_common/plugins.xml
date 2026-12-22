@@ -1,0 +1,11 @@
+<class_libraries>
+  <library path="audio2_audio_common_transport">
+    <class name="audio_common" type="audio2_audio_common::AudioCommonTransport" base_class_type="audio2_stream::AudioTransport">
+      <description>
+        Receives audio_common's raw audio (audio_common_msgs/AudioData or AudioDataStamped, with
+        AudioInfo) as audio2 streams, as audio_common_to_audio2 would publish them, without the
+        bridge. The endpoint is the audio's topic. It only receives.
+      </description>
+    </class>
+  </library>
+</class_libraries>

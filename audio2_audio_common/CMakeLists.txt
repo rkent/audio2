@@ -15,6 +15,7 @@ find_package(ament_cmake REQUIRED)
 find_package(audio2_stream REQUIRED)
 find_package(audio2_stream_msgs REQUIRED)
 find_package(audio_common_msgs REQUIRED)
+find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -44,7 +45,13 @@ foreach(node audio_common_to_audio2 audio2_to_audio_common)
   target_link_libraries(${node} PRIVATE ${BRIDGE_LIBRARIES})
 endforeach()
 
-install(TARGETS ${PROJECT_NAME}_components
+# The audio transport plugin "audio_common", by which audio2 nodes receive audio_common audio
+add_library(${PROJECT_NAME}_transport SHARED src/AudioCommonTransport.cpp)
+target_link_libraries(${PROJECT_NAME}_transport PRIVATE
+  ${BRIDGE_LIBRARIES} pluginlib::pluginlib)
+pluginlib_export_plugin_description_file(audio2_stream plugins.xml)
+
+install(TARGETS ${PROJECT_NAME}_components ${PROJECT_NAME}_transport
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION bin)

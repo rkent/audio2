@@ -3,7 +3,7 @@
 <package format="3">
   <name>audio2_audio_common</name>
   <version>0.1.0</version>
-  <description>Bridges between audio2 AudioChunk streams and audio_common's raw audio (audio_common_msgs/AudioData), in both directions</description>
+  <description>Bridges between audio2 AudioChunk streams and audio_common's raw audio (audio_common_msgs/AudioData), in both directions, and the audio transport plugin audio_common, by which audio2 nodes receive audio_common audio directly</description>
   <maintainer email="kent@caspia.com">R. Kent James</maintainer>
   <license>Apache-2.0</license>
 
@@ -12,6 +12,7 @@
   <depend>audio2_stream</depend>
   <depend>audio2_stream_msgs</depend>
   <depend>audio_common_msgs</depend>
+  <depend>pluginlib</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
   <depend>std_msgs</depend>

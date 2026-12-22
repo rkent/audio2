@@ -220,7 +220,10 @@ See [doc/Nodes/audio2_stt_node.md](doc/Nodes/audio2_stt_node.md), and
 The nodes that send or receive audio chunks do so through an audio transport, which their
 `audio_transport` parameter names: `ros`, the default, sends `AudioChunk` messages on topics.
 `memory` carries chunks between nodes in one process, such as one component container, without
-serializing them. Other transports are plugins: see [doc/audio_transport.md](doc/audio_transport.md).
+serializing them. `audio_common`, from
+[audio2_audio_common](../audio2_audio_common/README.md#the-audio_common-transport), receives
+audio_common's `AudioData` directly. Other transports are plugins: see
+[doc/audio_transport.md](doc/audio_transport.md).
 
 ## Quality of service
 

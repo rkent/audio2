@@ -13,6 +13,10 @@ together:
 Both are also composable components: `audio2_audio_common::AudioCommonToAudio2` and
 `audio2_audio_common::Audio2ToAudioCommon`.
 
+The package also installs the [audio transport](../audio2_stream/doc/audio_transport.md)
+`audio_common`, by which audio2's play, record and speech-to-text nodes take audio_common audio
+directly, without `audio_common_to_audio2`: see [The audio_common transport](#the-audio_common-transport).
+
 This is for the audio_common released in ROS 2 distributions (package `audio_common_msgs`,
 from ros-drivers). The fork that whisper_ros uses has other messages of the same package name,
 and is not supported.
@@ -76,6 +80,45 @@ All are read-only. Without `stamped`, chunks are stamped when they are published
 | `chunk_qos_reliability`, `chunk_qos_depth` | | | QoS of the chunks; see [audio2_stream](../audio2_stream/README.md#quality-of-service) |
 
 All are read-only.
+
+## The audio_common transport
+
+A node whose `audio_transport` parameter is `audio_common` receives audio_common audio as
+`audio_common_to_audio2` would publish it: each run of audio, until none arrives for
+`audio_common.idle_timeout` seconds, is a stream. Its topic parameters, such as the speech-to-text
+node's `audio_topic` or the record node's `audio_topics`, name the topics of the audio
+(`AudioData`, or `AudioDataStamped` with `audio_common.stamped`).
+
+It only receives: a capture or play-remote node cannot send with it. To send audio2 audio to
+audio_common, use the `ros` transport and `audio2_to_audio_common`.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `audio_common.stamped` | bool | `false` | Take `AudioDataStamped`, whose header stamps the chunks |
+| `audio_common.info_topic` | string | `"audio_info"` | Topic of `AudioInfo`; empty to take the format from the parameters only |
+| `audio_common.sample_rate`, `audio_common.channels`, `audio_common.sample_format` | int, int, string | `16000`, `1`, `"S16LE"` | The audio's format, until `AudioInfo` gives it |
+| `audio_common.description` | string | `""` | The streams' description; empty for `audio_common` and the audio's topic |
+| `audio_common.handle` | int | `0` (mix) | The streams' `handle`: how a play node mixes them with others |
+| `audio_common.frame_id` | string | `""` | `frame_id` of the chunks; with `stamped`, the audio's own, unless that is empty |
+| `audio_common.idle_timeout` | double | `1.0` | Seconds without audio that end a stream |
+
+All are read-only, and are the same for each topic a node listens to.
+
+What audio_common audio lacks, the transport makes up, so some of what audio2's own streams do is
+lost:
+
+- A lost message cannot be detected, so it is not filled with silence: the audio after it comes
+  early.
+- The audio of several publishers on one topic is taken as one stream, interleaved.
+- A stream ends only by `idle_timeout`, so the speech-to-text node finishes an utterance, and the
+  record node a file, that much later.
+
+```bash
+# audio_common's microphone, transcribed by audio2 without the bridge
+ros2 run audio_capture audio_capture_node --ros-args -p format:=wave
+ros2 run audio2_stream audio2_stt_node --ros-args -p audio_transport:=audio_common \
+  -p audio_topic:=audio
+```
 
 ## Examples
 

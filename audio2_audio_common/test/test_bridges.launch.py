@@ -13,13 +13,15 @@
 # limitations under the License.
 
 
-"""Both bridges, each between its own topics, with a test node on the other side."""
+"""Both bridges, and the audio_common transport, each with a test node on the other side."""
 
 import contextlib
 import math
 import os
+from pathlib import Path
 import struct
 import sys
+import tempfile
 import time
 import unittest
 
@@ -54,6 +56,11 @@ SOURCE_RATE = 48000
 FRAMES = 480  # 10 ms
 CHUNKS = 50  # 0.5 s
 
+# Where the record node, on the audio_common transport, writes what it hears
+RECORD_DIR = Path(tempfile.mkdtemp(prefix='audio2_audio_common_test_'))
+# Named by the stream's description, which the transport makes from the topic
+RECORD_PATH = RECORD_DIR / 'audio_common_transport_audio.wav'
+
 
 def tone_s16(frames, channels, rate, start=0):
     """Return frames of a 440 Hz sine, as interleaved 16-bit little-endian samples."""
@@ -64,8 +71,24 @@ def tone_s16(frames, channels, rate, start=0):
     return struct.pack(f'<{len(samples)}h', *samples)
 
 
+def wav_info(path):
+    """Return (samplerate, channels, frames) of a WAV file, including float WAV files."""
+    data = Path(path).read_bytes()
+    position = 12
+    samplerate = channels = block_align = frames = None
+    while position + 8 <= len(data):
+        chunk_id, size = struct.unpack('<4sI', data[position:position + 8])
+        body = data[position + 8:position + 8 + size]
+        if chunk_id == b'fmt ':
+            _, channels, samplerate, _, block_align = struct.unpack('<HHIIH', body[:14])
+        elif chunk_id == b'data':
+            frames = size // block_align
+        position += 8 + size + (size & 1)
+    return samplerate, channels, frames
+
+
 def generate_test_description():
-    """Launch audio2_to_audio_common and audio_common_to_audio2, each on topics of its own."""
+    """Launch both bridges, and a record node on the audio_common transport."""
     env = {'ROS_DOMAIN_ID': str(DOMAIN_ID), **LOCALHOST_ENV}
     to_audio_common = LaunchNode(
         package='audio2_audio_common',
@@ -88,8 +111,22 @@ def generate_test_description():
             'idle_timeout': 0.5,
         }],
         additional_env=env, output='screen', emulate_tty=True)
-    return launch.LaunchDescription([to_audio_common, from_audio_common, ReadyToTest()]), {
-        'to_audio_common': to_audio_common, 'from_audio_common': from_audio_common}
+    # Listens to audio_common audio directly, by the audio_common transport plugin
+    record = LaunchNode(
+        package='audio2_stream',
+        executable='audio2_record_node',
+        parameters=[{
+            'audio_transport': 'audio_common',
+            'audio_topics': ['transport_audio'],
+            'file_pattern': str(RECORD_DIR / '{description}.wav'),
+            'audio_common.info_topic': 'transport_audio_info',
+            'audio_common.idle_timeout': 0.5,
+        }],
+        additional_env=env, output='screen', emulate_tty=True)
+    return launch.LaunchDescription([to_audio_common, from_audio_common, record,
+                                     ReadyToTest()]), {
+        'to_audio_common': to_audio_common, 'from_audio_common': from_audio_common,
+        'record': record}
 
 
 class TestBridges(unittest.TestCase):
@@ -222,16 +259,41 @@ class TestBridges(unittest.TestCase):
         self.spin_until(lambda: False, timeout=1.0)
         self.assertEqual(len(chunks), count, 'MP3 audio is dropped')
 
+    def test_audio_common_transport(self):
+        """A record node on the audio_common transport records AudioData, as AudioInfo says."""
+        publisher = self.node.create_publisher(AudioData, 'transport_audio', 100)
+        info_publisher = self.node.create_publisher(AudioInfo, 'transport_audio_info', 10)
+        self.wait_for_subscriber(publisher)
+        self.wait_for_subscriber(info_publisher)
+
+        info_publisher.publish(AudioInfo(channels=2, sample_rate=22050, sample_format='S16LE',
+                                         bitrate=22050 * 32, coding_format='wave'))
+        time.sleep(0.5)
+        data = tone_s16(2205, 2, 22050)
+        # Pieces that split frames, as in test_audio_common_to_audio2
+        for start in range(0, len(data), 1001):
+            publisher.publish(AudioData(data=list(data[start:start + 1001])))
+            time.sleep(0.002)
+
+        def recorded():
+            return RECORD_PATH.exists() and wav_info(RECORD_PATH) == (22050, 2, 2205)
+        deadline = time.time() + 10.0
+        while not recorded() and time.time() < deadline:
+            time.sleep(0.1)
+        self.assertTrue(RECORD_PATH.exists(), f'no recording among {list(RECORD_DIR.iterdir())}')
+        self.assertEqual(wav_info(RECORD_PATH), (22050, 2, 2205))
+
 
 @launch_testing.post_shutdown_test()
 class TestProcessOutput(unittest.TestCase):
-    """The bridges exit cleanly."""
+    """The bridges and the record node exit cleanly."""
 
-    def test_exit_code(self, proc_info, to_audio_common, from_audio_common):
-        """Verify that each bridge exits with code 0 or SIGINT."""
+    def test_exit_code(self, proc_info, to_audio_common, from_audio_common, record):
+        """Verify that each node exits with code 0 or SIGINT."""
         from launch_testing.asserts import assertExitCodes
         allowed = [0, -2]
         if sys.platform == 'win32':
             allowed.append(1)
         assertExitCodes(proc_info, allowed, process=to_audio_common)
         assertExitCodes(proc_info, allowed, process=from_audio_common)
+        assertExitCodes(proc_info, allowed, process=record)
