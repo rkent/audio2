@@ -1,0 +1,11 @@
+<class_libraries>
+  <library path="audio2_websocket_transport">
+    <class name="websocket" type="audio2_websocket::WebSocketTransport" base_class_type="audio2_stream::AudioTransport">
+      <description>
+        Carries audio chunk streams over WebSocket connections, one binary message a chunk, to
+        and from browsers and other programs that need not run ROS. An endpoint connects to a
+        server (ws://HOST:PORT/PATH) or serves one (serve://HOST:PORT/PATH).
+      </description>
+    </class>
+  </library>
+</class_libraries>

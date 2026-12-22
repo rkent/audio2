@@ -222,7 +222,9 @@ The nodes that send or receive audio chunks do so through an audio transport, wh
 `memory` carries chunks between nodes in one process, such as one component container, without
 serializing them. `audio_common`, from
 [audio2_audio_common](../audio2_audio_common/README.md#the-audio_common-transport), receives
-audio_common's `AudioData` directly. Other transports are plugins: see
+audio_common's `AudioData` directly. `websocket`, from
+[audio2_websocket](../audio2_websocket/README.md), streams over WebSocket connections, to and from
+browsers and other programs that need not run ROS. Other transports are plugins: see
 [doc/audio_transport.md](doc/audio_transport.md).
 
 ## Quality of service

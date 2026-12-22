@@ -7,6 +7,7 @@ The nodes that send or receive audio chunks (capture, play, play-remote, speech-
 - `ros` ([`src/lib/RosTransport.cpp`](../src/lib/RosTransport.cpp)), built in: `AudioChunk` messages on topics, encoded as the node's `chunk_encoding` parameter says, with the QoS of its `chunk_qos_*` parameters. A plugin cannot replace it.
 - `memory` ([`src/plugins/MemoryTransport.cpp`](../src/plugins/MemoryTransport.cpp)), a plugin: streams within one process, between writers and listeners of the same endpoint name, such as nodes in one component container, without serializing the audio. It is also a short, complete example.
 - `audio_common` ([`audio2_audio_common`](../../audio2_audio_common/README.md#the-audio_common-transport)), a plugin in another package: receives audio_common's `AudioData` as streams, without a bridge node. It only receives.
+- `websocket` ([`audio2_websocket`](../../audio2_websocket/README.md)), a plugin in another package: streams over WebSocket connections, to and from browsers and other programs that need not run ROS. Its endpoints connect (`ws://HOST:PORT/PATH`) or serve (`serve://HOST:PORT/PATH`).
 
 All the nodes of a stream must use the same transport: a capture node on `memory` and a speech-to-text node on `ros` do not hear each other.
 
