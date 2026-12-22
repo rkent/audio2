@@ -32,9 +32,11 @@
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/AudioStream.hpp"
+#include "audio2_stream/ChunkSink.hpp"
 #include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
 #include "nodes/node_diagnostics.hpp"
+#include "nodes/node_transport.hpp"
 #include "audio2_stream_msgs/msg/play_file.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 
@@ -53,8 +55,9 @@ public:
     param_desc.read_only = false;
     this->declare_parameter<int>("stream_queue_frames", STREAM_QUEUE_FRAMES, param_desc);
 
-    chunk_encoding_ = audio2_stream::declare_chunk_encoding_parameter(*this);
-    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
+    audio2_stream::declare_chunk_encoding_parameter(*this);
+    audio2_stream::declare_chunk_qos_parameters(*this);
+    transport_ = audio2_stream::node_transport(*this);
     {
       rcl_interfaces::msg::ParameterDescriptor frame_desc;
       frame_desc.description =
@@ -100,7 +103,7 @@ public:
   {
     for (std::size_t i = audio_streams_.size(); i-- > 0; ) {
       auto & stream = audio_streams_[i];
-      // A MessageSink does not complete the shutdown when its stream ends, so finish it here.
+      // A ChunkSink does not complete the shutdown when its stream ends, so finish it here.
       // Its threads have ended or are about to, so this does not wait long.
       if (stream->sink_done() && !stream->finished()) {
         stream->shutdown();
@@ -189,29 +192,30 @@ public:
       return;
     }
 
-        // Create the message publisher
-    auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(msg->topic,
-      chunk_qos_);
+        // The writer that sends the file's audio
+    std::unique_ptr<audio2_stream::ChunkWriter> writer;
+    if (auto err = transport_->open_writer(msg->topic, writer)) {
+      RCLCPP_ERROR(rcl_logger, "Cannot send <%s> to %s: %s", file_path.c_str(),
+        msg->topic.c_str(), err->c_str());
+      return;
+    }
     int channels = snd_file_source->sndfileh_.channels();
     int samplerate = snd_file_source->sndfileh_.samplerate();
     int sndfile_format = snd_file_source->sndfileh_.format();
     RCLCPP_INFO(rcl_logger, "Opened file %s: channels=%d, samplerate=%d, format=0x%X",
             file_path.c_str(), channels, samplerate, sndfile_format);
 
-        // Open the playback device
-    std::unique_ptr<MessageSink> message_sink = std::make_unique<MessageSink>(
-            msg->topic,
-            chunk_encoding_,
-            publisher,
-            file_path,
-            msg->handle,
-            get_clock(),
-            frame_id_
-    );
+    audio2_stream::ChunkSink::Options options;
+    options.description = file_path;
+    options.handle = msg->handle;
+    options.frame_id = frame_id_;
+    options.clock = get_clock();
+    auto chunk_sink = std::make_unique<audio2_stream::ChunkSink>(transport_, std::move(writer),
+      options);
 
     auto audio_stream = std::make_unique<AudioStream>(
             std::move(snd_file_source),
-            std::move(message_sink),
+            std::move(chunk_sink),
             std::string("Remote playback of ") + file_path,
             get_parameter("stream_queue_frames").as_int()
     );
@@ -236,11 +240,9 @@ private:
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
-  // How the audio of the published chunks is encoded
-  audio2_stream::ChunkEncoding chunk_encoding_;
   std::string frame_id_;
-  // QoS of the audio chunk topics (chunk_qos_* parameters)
-  rclcpp::QoS chunk_qos_{1};
+  // How the audio is sent (audio_transport)
+  std::shared_ptr<audio2_stream::AudioTransport> transport_;
   rclcpp::OnShutdownCallbackHandle shutdown_callback_;
 };
 

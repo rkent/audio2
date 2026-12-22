@@ -18,6 +18,7 @@
 #include <functional>
 #include <utility>
 
+#include "RosTransport.hpp"
 #include "audio2_stream/EngineSlot.hpp"
 #include "pluginlib/class_loader.hpp"
 
@@ -49,9 +50,21 @@ struct Loaded
 
 }  // namespace
 
+std::string AudioTransportRegistry::declare_transport_parameter(rclcpp::Node & node)
+{
+  rcl_interfaces::msg::ParameterDescriptor descriptor;
+  descriptor.description = "How the node sends or receives audio chunks";
+  descriptor.additional_constraints =
+    "ros (AudioChunk messages on topics), or an installed audio transport plugin, such as memory "
+    "(within one process)";
+  descriptor.read_only = true;
+  return node.declare_parameter<std::string>(TRANSPORT_PARAMETER, ROS_TRANSPORT, descriptor);
+}
+
 AudioTransportRegistry::AudioTransportRegistry(rclcpp::Node & node)
 : node_(node)
 {
+  add(ROS_TRANSPORT, std::make_shared<RosTransport>());
   std::shared_ptr<Loader> loader;
   try {
     loader = std::make_shared<Loader>("audio2_stream", BASE_CLASS);
@@ -62,6 +75,11 @@ AudioTransportRegistry::AudioTransportRegistry(rclcpp::Node & node)
   // Every transport is created now, from this thread: pluginlib's loader is not documented as
   // safe to use from several threads
   for (const auto & name : loader->getDeclaredClasses()) {
+    if (name == ROS_TRANSPORT) {
+      RCLCPP_WARN(transport_logger(), "Ignoring the audio transport plugin %s: the built-in "
+        "transport of that name takes precedence", name.c_str());
+      continue;
+    }
     try {
       auto loaded = std::make_shared<Loaded>();
       loaded->loader = loader;

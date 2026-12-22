@@ -40,6 +40,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "audio2_stream/buffer_file.hpp"
+#include "audio2_stream/ChunkInput.hpp"
 #include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/AudioStream.hpp"
@@ -55,6 +56,7 @@
 #include "audio2_stream_msgs/action/play.hpp"
 #include "audio2_stream_msgs/action/say.hpp"
 #include "nodes/node_diagnostics.hpp"
+#include "nodes/node_transport.hpp"
 
 using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
 using StreamHeader = audio2_stream_msgs::msg::StreamHeader;
@@ -181,11 +183,14 @@ public:
             "play_file_local", 10,
             std::bind(&Audio2PlayNode::play_file_local_callback, this, std::placeholders::_1));
 
-        // Subscriber for audio chunks, each fed to its stream
-    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
-    chunk_subscriber_ = this->create_subscription<audio2_stream_msgs::msg::AudioChunk>(
-            "play_audio_chunks", chunk_qos_,
-            std::bind(&Audio2PlayNode::audio_chunk_callback, this, std::placeholders::_1));
+        // Audio chunks, each fed to its stream, from the node's executor
+    audio2_stream::declare_chunk_qos_parameters(*this);
+    if (auto err = audio2_stream::ChunkInput::open(*this, audio2_stream::node_transport(*this),
+        "play_audio_chunks",
+      [this](audio2_stream::ChunkEvent chunk) {handle_chunk(std::move(chunk));}, chunk_input_))
+    {
+      throw std::invalid_argument("Cannot receive audio chunks: " + *err);
+    }
 
         // Action servers, which report when the audio has played. Their callbacks are in the
         // node's default callback group, like the others, so never run at the same time as them.
@@ -609,23 +614,12 @@ public:
     audio_streams_.clear();
   }
 
-  void audio_chunk_callback(const audio2_stream_msgs::msg::AudioChunk::SharedPtr msg)
-  {
-    RCLCPP_DEBUG(audio2_stream::logging::frames(), "Received chunk %u of %zu bytes",
-      msg->stream.sequence, msg->data.size());
-    audio2_stream::ChunkEvent chunk;
-    if (auto err = audio2_stream::decode_chunk(*msg, chunk)) {
-      RCLCPP_ERROR(rcl_logger, "Cannot play audio chunk %u of <%s>: %s", msg->stream.sequence,
-        msg->stream.description.c_str(), err->c_str());
-      return;
-    }
-    handle_chunk(std::move(chunk));
-  }
-
   // Play a chunk of a stream that is fed chunk by chunk: start a stream for it, or add it to
   // the stream it belongs to
   void handle_chunk(audio2_stream::ChunkEvent chunk)
   {
+    RCLCPP_DEBUG(audio2_stream::logging::frames(), "Received chunk %u of %zu frames",
+      chunk.sequence, chunk.audio.frames());
     const UuidKey key = chunk.stream_id;
     const bool eos = chunk.end;
 
@@ -973,7 +967,6 @@ private:
   std::atomic<bool> preload_stop_{false};
   std::unique_ptr<std::jthread> preload_thread_;
   rclcpp::Subscription<audio2_stream_msgs::msg::PlayFile>::SharedPtr play_file_local_subscriber_;
-  rclcpp::Subscription<audio2_stream_msgs::msg::AudioChunk>::SharedPtr chunk_subscriber_;
   rclcpp::Subscription<audio2_stream_msgs::msg::TtsRequest>::SharedPtr tts_request_subscriber_;
   rclcpp_action::Server<Say>::SharedPtr say_server_;
   rclcpp_action::Server<Play>::SharedPtr play_server_;
@@ -997,8 +990,6 @@ private:
   std::map<UuidKey, SteadyClock::time_point> dropped_uuids_;
   // Arrival time of the latest chunk of each chunk stream still awaiting its end-of-stream
   std::map<UuidKey, SteadyClock::time_point> last_chunk_times_;
-  // QoS of the audio chunk topics (chunk_qos_* parameters)
-  rclcpp::QoS chunk_qos_{1};
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<IAudioDeviceProxy> preopened_proxy_;
@@ -1014,6 +1005,9 @@ private:
   // Played audio goes here too, for echo cancellation, if set
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
   rclcpp::OnShutdownCallbackHandle shutdown_callback_;
+  // The audio chunks to play (play_audio_chunks). Declared last, so it is destroyed first,
+  // before what handle_chunk() uses
+  std::unique_ptr<audio2_stream::ChunkInput> chunk_input_;
 };
 
 #endif  // NODES__AUDIO2_PLAY_NODE_HPP_

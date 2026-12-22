@@ -55,6 +55,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `log_frames` | bool | `false` | Log every audio chunk (debug output of the `audio2_stream.frames` logger), about 100 lines a second for each stream. For debugging; can be changed while the node runs. See [Logging](../../README.md#logging) |
 | `chunk_qos_reliability` | string | `"reliable"` | Reliability of the audio chunk topics: `reliable` or `best_effort`. A `reliable` subscriber receives nothing from a `best_effort` publisher. See [Quality of service](../../README.md#quality-of-service). Read-only |
 | `chunk_qos_depth` | integer | `100` | Chunks kept for a subscriber that has not yet received them, at least 1. Read-only |
+| `audio_transport` | string | `"ros"` | How the node receives audio chunks: `ros`, `AudioChunk` messages on topics, or an installed [audio transport](../audio_transport.md) plugin, such as `memory` (within one process, between nodes in one component container). With another transport, the topic parameters name its endpoints. Read-only |
 | `diagnostics_period` | double | `1.0` | How often to publish the node's status on `/diagnostics`, in seconds; 0 for never. See [Diagnostics](../../README.md#diagnostics). Read-only |
 
 ## Text-to-Speech Providers

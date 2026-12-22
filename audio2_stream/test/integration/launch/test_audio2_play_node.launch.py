@@ -291,7 +291,7 @@ class TestAudio2PlayNodeBasic(unittest.TestCase):
         message.data = array.array('B', make_pcm_s16_chunk(48000, 1, 480))
         publisher.publish(message)
         proc_output.assertWaitFor(
-            "Cannot play audio chunk 1 of <formatless chunk>: the chunk's header gives no "
+            "Cannot decode audio chunk 1 of <formatless chunk>: the chunk's header gives no "
             'sample rate or channel count',
             process=node_under_test, timeout=10)
 

@@ -35,6 +35,7 @@
 #include "audio2_stream/AudioStream.hpp"
 #include "audio2_stream/AudioTransport.hpp"
 #include "audio2_stream/AudioTransportRegistry.hpp"
+#include "audio2_stream/ChunkInput.hpp"
 #include "audio2_stream/ChunkSink.hpp"
 #include "rclcpp/rclcpp.hpp"
 
@@ -42,6 +43,7 @@ using audio2_stream::AudioTransport;
 using audio2_stream::AudioTransportRegistry;
 using audio2_stream::ChunkCallback;
 using audio2_stream::ChunkEvent;
+using audio2_stream::ChunkInput;
 using audio2_stream::ChunkListener;
 using audio2_stream::ChunkSink;
 using audio2_stream::ChunkWriter;
@@ -395,4 +397,108 @@ TEST_F(AudioTransportTest, ChunkSinkReportsWriteErrors)
   ASSERT_EQ(written->size(), 3u) << "chunks 1 and 2, then the end";
   EXPECT_EQ((*written)[1].sequence, 2u);
   EXPECT_TRUE((*written)[2].end);
+}
+
+// The ros transport carries chunks as AudioChunk messages, encoded as the node's chunk_encoding
+// parameter says, and calls back from the node's executor
+TEST_F(AudioTransportTest, RosCarriesChunksAsMessages)
+{
+  auto node = std::make_shared<rclcpp::Node>("ros_transport_test",
+      rclcpp::NodeOptions().parameter_overrides({{"chunk_encoding", "f32le"}}));
+  AudioTransportRegistry registry(*node);
+  std::string error;
+  auto transport = registry.get(AudioTransportRegistry::ROS_TRANSPORT, error);
+  ASSERT_NE(transport, nullptr) << error;
+  EXPECT_TRUE(transport->calls_from_executor());
+  EXPECT_TRUE(node->has_parameter("chunk_qos_depth")) << "declared for the topics' QoS";
+
+  std::vector<ChunkEvent> received;
+  std::unique_ptr<ChunkInput> input;
+  ASSERT_FALSE(ChunkInput::open(*node, transport, "ros_transport_test_chunks",
+    [&received](ChunkEvent chunk) {received.push_back(std::move(chunk));}, input));
+  std::unique_ptr<ChunkWriter> writer;
+  ASSERT_FALSE(transport->open_writer("ros_transport_test_chunks", writer));
+  EXPECT_EQ(node->get_parameter("chunk_encoding").as_string(), "f32le");
+
+  ChunkEvent chunk = audio_chunk(3, 1, 0.0f);
+  for (std::size_t i = 0; i < chunk.audio.samples.size(); ++i) {
+    chunk.audio.samples[i] = 0.001f * static_cast<float>(i);
+  }
+  chunk.handle = audio2_stream_msgs::msg::StreamHeader::HANDLE_QUEUE;
+  chunk.description = "ros test";
+  chunk.frame_id = "mic_link";
+  chunk.stamp = rclcpp::Time(5, 0, RCL_ROS_TIME);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node);
+  // Until the subscription matches, a message may be lost: send until one arrives
+  const auto deadline = std::chrono::steady_clock::now() + 10s;
+  while (received.empty() && std::chrono::steady_clock::now() < deadline) {
+    ASSERT_FALSE(writer->write(chunk));
+    executor.spin_some(50ms);
+  }
+  ASSERT_FALSE(received.empty());
+  ChunkEvent end;
+  end.stream_id = chunk.stream_id;
+  end.end = true;
+  ASSERT_FALSE(writer->write(end));
+  while (!received.back().end && std::chrono::steady_clock::now() < deadline) {
+    executor.spin_some(50ms);
+  }
+  ASSERT_TRUE(received.back().end);
+
+  const ChunkEvent & first = received.front();
+  EXPECT_EQ(first.stream_id, chunk.stream_id);
+  EXPECT_EQ(first.sequence, 1u);
+  EXPECT_EQ(first.handle, audio2_stream_msgs::msg::StreamHeader::HANDLE_QUEUE);
+  EXPECT_EQ(first.description, "ros test");
+  EXPECT_EQ(first.frame_id, "mic_link");
+  EXPECT_EQ(first.stamp.nanoseconds(), 5'000'000'000);
+  EXPECT_EQ(first.audio.samplerate, 16000);
+  EXPECT_EQ(first.audio.channels, 1);
+  EXPECT_EQ(first.audio.samples, chunk.audio.samples) << "f32le carries the samples exactly";
+  EXPECT_EQ(received.back().stream_id, chunk.stream_id);
+}
+
+// For a transport that calls back from its own threads, ChunkInput hands each chunk to the
+// node's executor
+TEST_F(AudioTransportTest, ChunkInputHandsChunksToTheExecutor)
+{
+  auto transport = memory();
+  ASSERT_NE(transport, nullptr);
+  ASSERT_FALSE(transport->calls_from_executor());
+  std::vector<uint32_t> sequences;
+  std::vector<std::thread::id> threads;
+  std::unique_ptr<ChunkInput> input;
+  ASSERT_FALSE(ChunkInput::open(*node_, transport, "chunk_input_test",
+    [&](ChunkEvent chunk) {
+      sequences.push_back(chunk.sequence);
+      threads.push_back(std::this_thread::get_id());
+    }, input));
+  std::unique_ptr<ChunkWriter> writer;
+  ASSERT_FALSE(transport->open_writer("chunk_input_test", writer));
+
+  std::thread sender([&writer] {
+      for (uint32_t sequence = 1; sequence <= 3; ++sequence) {
+        writer->write(audio_chunk(4, sequence, 0.0f));
+      }
+    });
+  sender.join();
+  EXPECT_TRUE(sequences.empty()) << "nothing is delivered until the executor runs";
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node_);
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (sequences.size() < 3 && std::chrono::steady_clock::now() < deadline) {
+    executor.spin_some(20ms);
+  }
+  EXPECT_EQ(sequences, (std::vector<uint32_t>{1, 2, 3}));
+  for (const auto & id : threads) {
+    EXPECT_EQ(id, std::this_thread::get_id()) << "delivered on the executor's thread";
+  }
+
+  // Once the input is destroyed, nothing more arrives
+  input.reset();
+  writer->write(audio_chunk(4, 4, 0.0f));
+  executor.spin_some(20ms);
+  EXPECT_EQ(sequences.size(), 3u);
 }

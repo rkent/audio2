@@ -2,9 +2,12 @@
 
 An audio transport carries streams of audio chunks between nodes, or between a node and something else: a browser, a network peer, another process. It is a pluginlib plugin derived from `audio2_stream::AudioTransport` ([`AudioTransport.hpp`](../include/audio2_stream/AudioTransport.hpp)). This page is for writing one.
 
-The nodes do not use transports yet: they send and receive `AudioChunk` messages themselves. The interface, the registry that loads transports, and the sink that sends a stream through one are in place, with one plugin:
+The nodes that send or receive audio chunks (capture, play, play-remote, speech-to-text and record) use the transport their `audio_transport` parameter names, `ros` by default. Their topic parameters, such as `audio_topic`, name the transport's endpoints. These transports exist:
 
-- `memory` ([`src/plugins/MemoryTransport.cpp`](../src/plugins/MemoryTransport.cpp)), which carries streams within one process, between writers and listeners of the same endpoint name. It is for tests, and is a short, complete example.
+- `ros` ([`src/lib/RosTransport.cpp`](../src/lib/RosTransport.cpp)), built in: `AudioChunk` messages on topics, encoded as the node's `chunk_encoding` parameter says, with the QoS of its `chunk_qos_*` parameters. A plugin cannot replace it.
+- `memory` ([`src/plugins/MemoryTransport.cpp`](../src/plugins/MemoryTransport.cpp)), a plugin: streams within one process, between writers and listeners of the same endpoint name, such as nodes in one component container, without serializing the audio. It is also a short, complete example.
+
+All the nodes of a stream must use the same transport: a capture node on `memory` and a speech-to-text node on `ros` do not hear each other.
 
 ## Chunks
 
@@ -32,8 +35,19 @@ public:
 - `ChunkWriter::write()` sends one chunk. Calls come from one thread at a time (a stream's sink thread), at the pace of the audio, so it should not wait for the receiver. One writer may carry several streams, told apart by their id. An error ends the stream.
 - `listen()` calls `on_chunk` with each chunk sent to the endpoint, until the listener is destroyed. Calls for one listener never overlap and keep the order the transport received the chunks in, but may come from any thread. A listener must not be destroyed from its own callback.
 - Writers and listeners must not outlive their transport: their code is in the plugin's library. Keep the transport's `shared_ptr` while they are in use.
+- `calls_from_executor()` returns true for a transport that calls every listener from the node's executor, in its default callback group, as a subscription does (`ros`). The nodes then handle chunks directly. For any other transport, `ChunkInput` queues the chunks and hands them to the node from a timer every 5 ms (`ChunkInput::POLL_PERIOD`), so the nodes need no locking of their own.
 
 Every error is returned as a message, never thrown.
+
+## Receiving chunks
+
+A node receives chunks with `ChunkInput` ([`ChunkInput.hpp`](../include/audio2_stream/ChunkInput.hpp)), which calls it from its executor whatever the transport:
+
+```cpp
+std::unique_ptr<audio2_stream::ChunkInput> input;
+if (auto err = audio2_stream::ChunkInput::open(node, transport, "speech",
+    [this](audio2_stream::ChunkEvent chunk) {/* ... */}, input)) { /* ... */ }
+```
 
 ## Sending a stream
 
@@ -43,6 +57,7 @@ Every error is returned as a message, never thrown.
 audio2_stream::AudioTransportRegistry transports(node);
 std::string error;
 auto transport = transports.get("memory", error);  // nullptr, with error, on failure
+// The registry may go now: the transport keeps its plugin loaded
 std::unique_ptr<audio2_stream::ChunkWriter> writer;
 if (auto err = transport->open_writer("speech", writer)) { /* ... */ }
 auto sink = std::make_unique<audio2_stream::ChunkSink>(transport, std::move(writer),

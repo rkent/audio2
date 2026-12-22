@@ -28,17 +28,26 @@
 namespace audio2_stream
 {
 
-// The audio transports installed: pluginlib plugins of audio2_stream::AudioTransport, by name.
-// Every plugin is constructed with the registry; each is initialized on first use. Safe to call
-// from several threads.
+// The audio transports installed, by name: the built-in "ros", and pluginlib plugins of
+// audio2_stream::AudioTransport. Every transport is constructed with the registry; each is
+// initialized on first use. Safe to call from several threads.
 class AUDIO2_STREAM_PUBLIC AudioTransportRegistry
 {
 public:
   static constexpr const char * BASE_CLASS = "audio2_stream::AudioTransport";
-  // The built-in transport within one process, for tests
+  // The built-in transport of AudioChunk messages on topics, which a plugin cannot replace
+  static constexpr const char * ROS_TRANSPORT = "ros";
+  // The transport within one process, a plugin, for tests
   static constexpr const char * MEMORY_TRANSPORT = "memory";
+  // Node parameter (a string, read-only) naming the transport a node sends or receives audio
+  // chunks with; ROS_TRANSPORT by default
+  static constexpr const char * TRANSPORT_PARAMETER = "audio_transport";
 
-  // Construct every transport plugin. node must outlive the registry.
+  // Declare the node's TRANSPORT_PARAMETER, and return its value
+  static std::string declare_transport_parameter(rclcpp::Node & node);
+
+  // Construct the built-in transport and every transport plugin. node must outlive the
+  // registry, and any transport it gives.
   explicit AudioTransportRegistry(rclcpp::Node & node);
   // Only the given transports, without pluginlib (for tests)
   AudioTransportRegistry(

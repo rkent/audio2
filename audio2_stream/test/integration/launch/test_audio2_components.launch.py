@@ -57,6 +57,9 @@ os.environ.update(LOCALHOST_ENV)
 RECORD_DIR = Path(tempfile.mkdtemp(prefix='audio2_components_test_'))
 RECORD_PATH = RECORD_DIR / 'component.wav'
 STREAM_TOPIC = 'component_chunks'
+# The same stream between a second play-remote and record pair, by the memory transport
+MEMORY_RECORD_PATH = RECORD_DIR / 'component_memory.wav'
+MEMORY_ENDPOINT = 'memory_chunks'
 # 0.5 s of 48000 Hz stereo
 SHORT_FILE = str(Path(__file__).resolve().parent.parent / 'test_fixtures' / 'test_audio_short.wav')
 
@@ -84,9 +87,10 @@ def generate_test_description():
     """Launch a container with every audio2_stream component, using intra-process comms."""
     intra_process = [{'use_intra_process_comms': True}]
 
-    def component(plugin, name, parameters):
+    def component(plugin, name, parameters, remappings=None):
         return ComposableNode(package='audio2_stream', plugin=plugin, name=name,
-                              parameters=[parameters], extra_arguments=intra_process)
+                              parameters=[parameters], remappings=remappings or [],
+                              extra_arguments=intra_process)
 
     container = ComposableNodeContainer(
         name='audio2_test_container',
@@ -109,6 +113,15 @@ def generate_test_description():
             }),
             component('audio2_stream::SttNode', 'audio2_stt_node',
                       {'stt_default_provider': 'level'}),
+            # A pair that streams by the memory transport, within the container
+            component('audio2_stream::PlayRemoteNode', 'audio2_play_remote_memory',
+                      {'audio_transport': 'memory'},
+                      remappings=[('play_file_remote', 'play_file_remote_memory')]),
+            component('audio2_stream::RecordNode', 'audio2_record_memory', {
+                'audio_topics': [MEMORY_ENDPOINT],
+                'file_pattern': str(MEMORY_RECORD_PATH),
+                'audio_transport': 'memory',
+            }, remappings=[('record_file', 'record_file_memory')]),
         ],
         additional_env={'ROS_DOMAIN_ID': str(DOMAIN_ID), **LOCALHOST_ENV},
         output='screen',
@@ -164,6 +177,21 @@ class TestAudio2Components(unittest.TestCase):
         publisher.publish(PlayFile(path=SHORT_FILE, topic=STREAM_TOPIC))
         proc_output.assertWaitFor(f'Closed {RECORD_PATH}', process=container, timeout=20)
         self.assertEqual(wav_info(RECORD_PATH), (48000, 2, 24000))
+
+    def test_stream_by_memory_transport(self, proc_output, container):
+        """A file streamed by the memory transport is recorded whole, as by ROS messages."""
+        publisher = self.test_node.create_publisher(PlayFile, 'play_file_remote_memory', 10)
+        deadline = time.time() + 20.0
+        while publisher.get_subscription_count() == 0 and time.time() < deadline:
+            time.sleep(0.1)
+        self.assertGreater(publisher.get_subscription_count(), 0,
+                           'the memory play-remote component should subscribe')
+        proc_output.assertWaitFor(f'Recording topic {MEMORY_ENDPOINT}', process=container,
+                                  timeout=20)
+
+        publisher.publish(PlayFile(path=SHORT_FILE, topic=MEMORY_ENDPOINT))
+        proc_output.assertWaitFor(f'Closed {MEMORY_RECORD_PATH}', process=container, timeout=20)
+        self.assertEqual(wav_info(MEMORY_RECORD_PATH), (48000, 2, 24000))
 
     def test_diagnostics(self):
         """Each component publishes its status on /diagnostics."""

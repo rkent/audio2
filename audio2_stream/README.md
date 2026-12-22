@@ -215,6 +215,13 @@ OPENAI_API_KEY=sk-... ros2 run audio2_stream audio2_stt_node --ros-args -p stt_d
 See [doc/Nodes/audio2_stt_node.md](doc/Nodes/audio2_stt_node.md), and
 [doc/stt_engine.md](doc/stt_engine.md) for writing an engine.
 
+## Audio transports
+
+The nodes that send or receive audio chunks do so through an audio transport, which their
+`audio_transport` parameter names: `ros`, the default, sends `AudioChunk` messages on topics.
+`memory` carries chunks between nodes in one process, such as one component container, without
+serializing them. Other transports are plugins: see [doc/audio_transport.md](doc/audio_transport.md).
+
 ## Quality of service
 
 The nodes that publish or subscribe to audio chunks take the QoS of those topics as parameters:

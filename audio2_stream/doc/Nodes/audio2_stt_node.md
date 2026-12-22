@@ -72,6 +72,7 @@ A launch file that ends on its own can call `~/shutdown` before its `Shutdown` a
 | `log_frames` | bool | `false` | Log every audio chunk (see [Logging](../../README.md#logging)) |
 | `chunk_qos_reliability` | string | `"reliable"` | Reliability of the audio chunk topics: `reliable` or `best_effort`. A `reliable` subscriber receives nothing from a `best_effort` publisher. See [Quality of service](../../README.md#quality-of-service). Read-only |
 | `chunk_qos_depth` | integer | `100` | Chunks kept for a subscriber that has not yet received them, at least 1. Read-only |
+| `audio_transport` | string | `"ros"` | How the node receives audio chunks: `ros`, `AudioChunk` messages on topics, or an installed [audio transport](../audio_transport.md) plugin, such as `memory` (within one process, between nodes in one component container). With another transport, the topic parameters name its endpoints. Read-only |
 | `diagnostics_period` | double | `1.0` | How often to publish the node's status on `/diagnostics`, in seconds; 0 for never. See [Diagnostics](../../README.md#diagnostics). Read-only |
 
 Engines declare their own parameters, named after the provider: `whisper.*` (see [audio2_whisper_stt](../../../audio2_whisper_stt/README.md#parameters)), `sherpa.*` (see [audio2_sherpa_stt](../../../audio2_sherpa_stt/README.md#parameters)), those of [HTTP providers](#http-providers) and `level.*`:

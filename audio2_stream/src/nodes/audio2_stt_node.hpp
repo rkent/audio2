@@ -32,12 +32,13 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/SttEngineRegistry.hpp"
-#include "audio2_stream/chunk_codec.hpp"
+#include "audio2_stream/ChunkInput.hpp"
 #include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/SttStream.hpp"
 #include "audio2_stream/config.hpp"
 #include "audio2_stream/logging.hpp"
 #include "nodes/node_diagnostics.hpp"
+#include "nodes/node_transport.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "audio2_stream_msgs/msg/stt_result.hpp"
 
@@ -112,9 +113,17 @@ public:
     }
 
     result_publisher_ = this->create_publisher<SttResult>("stt_result", 10);
-    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
-    audio_subscriber_ = this->create_subscription<AudioChunk>(audio_topic, chunk_qos_,
-        [this](const AudioChunk::SharedPtr msg) {audio_callback(*msg);});
+    audio2_stream::declare_chunk_qos_parameters(*this);
+    if (auto err = audio2_stream::ChunkInput::open(*this, audio2_stream::node_transport(*this),
+        audio_topic,
+      [this](audio2_stream::ChunkEvent chunk) {audio_callback(std::move(chunk));}, chunk_input_))
+    {
+      throw std::invalid_argument("Cannot receive audio chunks: " + *err);
+    }
+    // For diagnostics: a topic as remapped, or another transport's endpoint
+    audio_endpoint_ = get_parameter(audio2_stream::AudioTransportRegistry::TRANSPORT_PARAMETER)
+      .as_string() == audio2_stream::AudioTransportRegistry::ROS_TRANSPORT ?
+      get_node_topics_interface()->resolve_topic_name(audio_topic) : audio_topic;
     timer_ = this->create_wall_timer(std::chrono::milliseconds(200),
         [this]() {idle_callback();});
     diagnostics_ = std::make_unique<audio2_stream::NodeDiagnostics>(*this,
@@ -131,7 +140,7 @@ public:
   ~Audio2SttNode() override
   {
     get_node_base_interface()->get_context()->remove_pre_shutdown_callback(shutdown_callback_);
-    audio_subscriber_.reset();
+    chunk_input_.reset();
     streams_.clear();
     if (preload_thread_) {
       // An engine's initialize() cannot be interrupted, but a wait for it can
@@ -158,18 +167,12 @@ private:
     std::optional<Clock::time_point> failed_at;
   };
 
-  void audio_callback(const AudioChunk & message)
+  void audio_callback(audio2_stream::ChunkEvent chunk)
   {
     if (!slot_ || stopping_) {
       return;
     }
     static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
-    audio2_stream::ChunkEvent chunk;
-    if (auto problem = audio2_stream::decode_chunk(message, chunk)) {
-      RCLCPP_WARN_THROTTLE(rcl_logger, throttle_clock, 1000, "Cannot decode chunk %u of <%s>: %s",
-        message.stream.sequence, message.stream.description.c_str(), problem->c_str());
-      return;
-    }
     const auto now = Clock::now();
     std::lock_guard<std::mutex> lock(streams_mutex_);
     auto found = streams_.find(chunk.stream_id);
@@ -226,7 +229,7 @@ private:
     status.hardware_id = slot_->name();
     NodeDiagnostics::add(status, "provider", slot_->name());
     NodeDiagnostics::add(status, "engine", state);
-    NodeDiagnostics::add(status, "topic", audio_subscriber_->get_topic_name());
+    NodeDiagnostics::add(status, "topic", audio_endpoint_);
     std::size_t streams = 0;
     {
       std::lock_guard<std::mutex> lock(streams_mutex_);
@@ -327,9 +330,9 @@ private:
   rclcpp::Publisher<SttResult>::SharedPtr result_publisher_;
   std::mutex streams_mutex_;
   std::map<UuidKey, Stream> streams_;
-  rclcpp::Subscription<AudioChunk>::SharedPtr audio_subscriber_;
-  // QoS of the audio chunk topics (chunk_qos_* parameters)
-  rclcpp::QoS chunk_qos_{1};
+  // The audio chunks to transcribe (audio_topic), and where they come from
+  std::unique_ptr<audio2_stream::ChunkInput> chunk_input_;
+  std::string audio_endpoint_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;

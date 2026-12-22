@@ -85,6 +85,11 @@ public:
   virtual std::optional<std::string> listen(
     const std::string & endpoint, ChunkCallback on_chunk,
     std::unique_ptr<ChunkListener> & listener) = 0;
+
+  // True if every listener's callback is called from the executor of the node given to
+  // initialize(), in its default callback group, as a subscription's is. Then ChunkInput calls
+  // a node back directly; otherwise it hands each chunk to the node's executor first.
+  virtual bool calls_from_executor() const {return false;}
 };
 
 }  // namespace audio2_stream

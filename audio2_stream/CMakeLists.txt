@@ -94,8 +94,10 @@ add_library(
     src/lib/EchoReference.cpp
     src/lib/EchoCanceller.cpp
     src/lib/AudioTransportRegistry.cpp
+    src/lib/ChunkInput.cpp
     src/lib/ChunkEvent.cpp
     src/lib/ChunkSink.cpp
+    src/lib/RosTransport.cpp
     src/lib/ChunkRecorder.cpp
     src/lib/chunk_codec.cpp
     src/lib/chunk_qos.cpp

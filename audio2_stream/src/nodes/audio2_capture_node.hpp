@@ -37,12 +37,14 @@
 #include "audio2_stream/buffer_file.hpp"
 #include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/AudioStream.hpp"
+#include "audio2_stream/ChunkSink.hpp"
 #include "audio2_stream/chunk_codec.hpp"
 #include "audio2_stream/logging.hpp"
 #include "audio2_stream/EchoReference.hpp"
 #include "boost/lockfree/spsc_queue.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "nodes/node_diagnostics.hpp"
+#include "nodes/node_transport.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
 class Audio2CaptureNode : public rclcpp::Node {
@@ -166,8 +168,9 @@ public:
     param_desc.read_only = true;
     this->declare_parameter<std::string>("reference_audio_topic", "", param_desc);
 
-    chunk_encoding_ = audio2_stream::declare_chunk_encoding_parameter(*this);
-    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
+    audio2_stream::declare_chunk_encoding_parameter(*this);
+    audio2_stream::declare_chunk_qos_parameters(*this);
+    transport_ = audio2_stream::node_transport(*this);
     {
       rcl_interfaces::msg::ParameterDescriptor frame_desc;
       frame_desc.description =
@@ -363,7 +366,6 @@ private:
       stream->shutdown();
     }
     audio_streams_.clear();
-    copy_publishers_.clear();
     capture_stream_ = nullptr;
   }
 
@@ -432,25 +434,18 @@ private:
       }
     }
 
-        // Create the message publisher
-    auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(audio_topic,
-      chunk_qos_);
-
-        // Create the MessageSink for publishing captured audio chunks
-    std::unique_ptr<MessageSink> message_sink = std::make_unique<MessageSink>(
-            audio_topic,
-            chunk_encoding_,
-            publisher,
-            std::string("Audio capture from ") + get_parameter("device_name").as_string(),
-            static_cast<uint8_t>(get_parameter("handle").as_int()),
-            get_clock(),
-            frame_id_
-    );
+        // The sink that sends the captured audio
+    std::unique_ptr<audio2_stream::ChunkSink> chunk_sink;
+    if (auto err = make_chunk_sink(audio_topic,
+        std::string("Audio capture from ") + get_parameter("device_name").as_string(), chunk_sink))
+    {
+      return err;
+    }
 
         // Create the AudioStream to connect source and sink
     auto audio_stream = std::make_unique<AudioStream>(
             std::move(device_source),
-            std::move(message_sink),
+            std::move(chunk_sink),
             std::string("Audio capture stream on ") + audio_topic,
             get_parameter("stream_queue_frames").as_int()
     );
@@ -518,19 +513,20 @@ private:
     const std::string & topic, int samplerate,
     int channels, const std::string & description)
   {
-    auto publisher = this->create_publisher<audio2_stream_msgs::msg::AudioChunk>(topic,
-      chunk_qos_);
-    copy_publishers_.push_back(publisher);
-    auto sink = std::make_unique<MessageSink>(topic, chunk_encoding_, publisher,
-        description + get_parameter("device_name").as_string(),
-        static_cast<uint8_t>(get_parameter("handle").as_int()), get_clock(), frame_id_);
+    std::unique_ptr<audio2_stream::ChunkSink> sink;
+    if (auto err = make_chunk_sink(topic, description + get_parameter("device_name").as_string(),
+        sink))
+    {
+      RCLCPP_ERROR(rcl_logger, "%s", err->c_str());
+      return nullptr;
+    }
     // No source to negotiate with: the stream has the capture's format
     sink->config_ranges_->samplerate_values = {samplerate};
     sink->config_ranges_->channel_values = {channels};
     auto stream = std::make_unique<AudioStream>(nullptr, std::move(sink),
         "Copy of audio capture on " + topic,
         get_parameter("stream_queue_frames").as_int());
-    // MessageSink uses the stream's format but, unlike a device, does not fix it itself
+    // A ChunkSink uses the stream's format but, unlike a device, does not fix it itself
     auto result = stream->fix_parms();
     if (!result) {
       result = stream->start();
@@ -542,6 +538,25 @@ private:
     }
     return stream;
   }
+  // A sink that sends its stream's audio to topic, as description. Returns an error message,
+  // leaving sink unset, if the transport cannot send to it.
+  std::optional<std::string> make_chunk_sink(
+    const std::string & topic, const std::string & description,
+    std::unique_ptr<audio2_stream::ChunkSink> & sink)
+  {
+    std::unique_ptr<audio2_stream::ChunkWriter> writer;
+    if (auto err = transport_->open_writer(topic, writer)) {
+      return "Cannot send audio to " + topic + ": " + *err;
+    }
+    audio2_stream::ChunkSink::Options options;
+    options.description = description;
+    options.handle = static_cast<uint8_t>(get_parameter("handle").as_int());
+    options.frame_id = frame_id_;
+    options.clock = get_clock();
+    sink = std::make_unique<audio2_stream::ChunkSink>(transport_, std::move(writer), options);
+    return std::nullopt;
+  }
+
 
   // Guards the streams and the capture state below: the pre-shutdown callback runs in another
   // thread than the executor's callbacks
@@ -561,17 +576,14 @@ private:
   uint64_t dropped_reported_ = 0;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr start_service_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr stop_service_;
-  std::vector<rclcpp::Publisher<audio2_stream_msgs::msg::AudioChunk>::SharedPtr> copy_publishers_;
   audio2_stream::logging::LogFramesCallbackHandle::SharedPtr log_frames_callback_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
   std::shared_ptr<audio2_stream::EchoReference> echo_reference_;
   rclcpp::PreShutdownCallbackHandle shutdown_callback_;
-  // How the audio of the published chunks is encoded
-  audio2_stream::ChunkEncoding chunk_encoding_;
   std::string frame_id_;
-  // QoS of the audio chunk topics (chunk_qos_* parameters)
-  rclcpp::QoS chunk_qos_{1};
+  // How the captured audio is sent (audio_transport)
+  std::shared_ptr<audio2_stream::AudioTransport> transport_;
 };
 
 #endif  // NODES__AUDIO2_CAPTURE_NODE_HPP_

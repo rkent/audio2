@@ -25,11 +25,12 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "audio2_stream/ChunkRecorder.hpp"
-#include "audio2_stream/chunk_codec.hpp"
+#include "audio2_stream/ChunkInput.hpp"
 #include "audio2_stream/chunk_qos.hpp"
 #include "audio2_stream/config.hpp"
 #include "audio2_stream/logging.hpp"
 #include "nodes/node_diagnostics.hpp"
+#include "nodes/node_transport.hpp"
 #include "audio2_stream_msgs/msg/audio_chunk.hpp"
 #include "audio2_stream_msgs/msg/record_file.hpp"
 
@@ -43,7 +44,8 @@ public:
   explicit Audio2RecordNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
   : Node("audio2_record_node", options)
   {
-    chunk_qos_ = audio2_stream::declare_chunk_qos_parameters(*this);
+    audio2_stream::declare_chunk_qos_parameters(*this);
+    transport_ = audio2_stream::node_transport(*this);
     auto param_desc = rcl_interfaces::msg::ParameterDescriptor();
     param_desc.description = "Topics of AudioChunk messages to record";
     param_desc.additional_constraints =
@@ -144,24 +146,21 @@ public:
     Recording recording;
     recording.recorder = std::move(recorder);
     auto * recorder_raw = recording.recorder.get();
-    recording.subscription = this->create_subscription<AudioChunk>(topic, chunk_qos_,
-        [recorder_raw, topic](const AudioChunk::SharedPtr msg) {
-          RCLCPP_DEBUG(audio2_stream::logging::frames(), "Recording chunk %u of %zu bytes",
-          msg->stream.sequence, msg->data.size());
+    auto on_chunk = [recorder_raw, topic](const audio2_stream::ChunkEvent & chunk) {
+        RCLCPP_DEBUG(audio2_stream::logging::frames(), "Recording chunk %u of %zu frames",
+          chunk.sequence, chunk.audio.frames());
+        if (auto problem = recorder_raw->feed(chunk, std::chrono::steady_clock::now())) {
           static rclcpp::Clock throttle_clock(RCL_STEADY_TIME);
-          audio2_stream::ChunkEvent chunk;
-          auto problem = audio2_stream::decode_chunk(*msg, chunk);
-          if (problem) {
-            problem = "cannot decode chunk " + std::to_string(msg->stream.sequence) + ": " +
-            *problem;
-          } else {
-            problem = recorder_raw->feed(chunk, std::chrono::steady_clock::now());
-          }
-          if (problem) {
-            RCLCPP_WARN_THROTTLE(rcl_logger, throttle_clock, 1000, "Topic %s: %s",
+          RCLCPP_WARN_THROTTLE(rcl_logger, throttle_clock, 1000, "Topic %s: %s",
             topic.c_str(), problem->c_str());
-          }
-        });
+        }
+      };
+    if (auto err = audio2_stream::ChunkInput::open(*this, transport_, topic, on_chunk,
+        recording.input))
+    {
+      RCLCPP_ERROR(rcl_logger, "Cannot record topic %s: %s", topic.c_str(), err->c_str());
+      return false;
+    }
     recordings_.emplace(topic, std::move(recording));
     RCLCPP_INFO(rcl_logger, "Recording topic %s to %s", topic.c_str(), pattern.c_str());
     return true;
@@ -249,13 +248,13 @@ private:
   {
     std::unique_ptr<audio2_stream::ChunkRecorder> recorder;
     // Declared after the recorder its callback uses, so it is destroyed first
-    rclcpp::Subscription<AudioChunk>::SharedPtr subscription;
+    std::unique_ptr<audio2_stream::ChunkInput> input;
   };
 
+  // The transport chunks are recorded from (audio_transport)
+  std::shared_ptr<audio2_stream::AudioTransport> transport_;
   // Recordings by topic
   std::map<std::string, Recording> recordings_;
-  // QoS of the audio chunk topics (chunk_qos_* parameters)
-  rclcpp::QoS chunk_qos_{1};
   rclcpp::Subscription<RecordFile>::SharedPtr record_file_subscriber_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<audio2_stream::NodeDiagnostics> diagnostics_;
