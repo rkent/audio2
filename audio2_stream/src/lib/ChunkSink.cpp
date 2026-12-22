@@ -16,6 +16,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <cstddef>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -97,7 +98,8 @@ void ChunkSink::run(AudioStream * audio_stream)
       chunk.audio.samplerate = samplerate;
       chunk.audio.channels = channels;
       const auto * samples = reinterpret_cast<const float *>(audio_data.data());
-      chunk.audio.samples.assign(samples, samples + audio_data.size() / sizeof(float));
+      const std::size_t count = audio_data.size() / sizeof(float);
+      chunk.audio.samples.assign(samples, samples + count);
       if (auto err = writer_->write(chunk)) {
         audio_stream->report_error("Cannot send chunk " + std::to_string(sequence) + " of <" +
           options_.description + ">: " + *err);

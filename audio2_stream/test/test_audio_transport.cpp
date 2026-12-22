@@ -27,6 +27,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -151,8 +152,20 @@ private:
   uint32_t fail_at_;
 };
 
+// A temporary file, removed when this is destroyed: after anything that has it open, if
+// declared before it, since Windows cannot remove a file that is open
+struct TempFile
+{
+  std::string path;
+  ~TempFile()
+  {
+    std::error_code error;
+    std::filesystem::remove(path, error);
+  }
+};
+
 // A mono float WAV file of frames frames at samplerate, with a different value at each frame
-std::string write_test_file(const std::string & name, int samplerate, int frames)
+TempFile write_test_file(const std::string & name, int samplerate, int frames)
 {
   const std::string path = (std::filesystem::temp_directory_path() / name).string();
   std::vector<float> samples;
@@ -163,7 +176,7 @@ std::string write_test_file(const std::string & name, int samplerate, int frames
   SndfileHandle file(path, SFM_WRITE, SF_FORMAT_WAV | SF_FORMAT_FLOAT, 1, samplerate);
   EXPECT_FALSE(file.error()) << file.strError();
   file.writef(samples.data(), frames);
-  return path;
+  return TempFile{path};
 }
 
 }  // namespace
@@ -317,7 +330,8 @@ TEST_F(AudioTransportTest, MemoryRefusesEmptyEndpoint)
 TEST_F(AudioTransportTest, ChunkSinkSendsTheWholeStream)
 {
   constexpr int FRAMES = 4800;  // 0.1 s
-  const std::string path = write_test_file("chunk_sink_test.wav", 48000, FRAMES);
+  const TempFile file = write_test_file("chunk_sink_test.wav", 48000, FRAMES);
+  const std::string & path = file.path;
   auto transport = memory();
   ASSERT_NE(transport, nullptr);
   Received received;
@@ -338,7 +352,6 @@ TEST_F(AudioTransportTest, ChunkSinkSendsTheWholeStream)
   ASSERT_FALSE(stream.start().has_value());
   ASSERT_TRUE(received.wait_for_end(5s));
   stream.shutdown();
-  std::filesystem::remove(path);
   EXPECT_FALSE(stream.error().has_value()) << *stream.error();
 
   auto chunks = received.chunks();
@@ -371,7 +384,8 @@ TEST_F(AudioTransportTest, ChunkSinkSendsTheWholeStream)
 // A writer's error ends the stream with that error, and the end is still sent
 TEST_F(AudioTransportTest, ChunkSinkReportsWriteErrors)
 {
-  const std::string path = write_test_file("chunk_sink_error_test.wav", 48000, 4800);
+  const TempFile file = write_test_file("chunk_sink_error_test.wav", 48000, 4800);
+  const std::string & path = file.path;
   auto writer = std::make_unique<FailingWriter>(2);
   auto mutex = writer->mutex;
   auto written = writer->written;
@@ -389,7 +403,6 @@ TEST_F(AudioTransportTest, ChunkSinkReportsWriteErrors)
   }
   ASSERT_TRUE(stream.sink_done());
   stream.shutdown();
-  std::filesystem::remove(path);
 
   ASSERT_TRUE(stream.error().has_value());
   EXPECT_NE(stream.error()->find("the line is down"), std::string::npos) << *stream.error();
