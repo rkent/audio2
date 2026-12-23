@@ -61,8 +61,18 @@ if(BUILD_TESTING)
     ${PROJECT_NAME}_core ixwebsocket::ixwebsocket rclcpp::rclcpp)
 
   find_package(launch_testing_ament_cmake REQUIRED)
+  set(LAUNCH_TEST_LIBRARY_DIRS)
+  if(APPLE)
+    # rclpy loads the message packages' type support libraries by name, through
+    # DYLD_LIBRARY_PATH, which macOS removes when colcon runs the setup scripts through /bin/sh.
+    # Have the test runner set it instead, as in audio2_stream.
+    get_filename_component(AUDIO2_STREAM_MSGS_LIB_DIR
+      "${audio2_stream_msgs_DIR}/../../../lib" ABSOLUTE)
+    set(LAUNCH_TEST_LIBRARY_DIRS APPEND_LIBRARY_DIRS ${AUDIO2_STREAM_MSGS_LIB_DIR})
+  endif()
   # A play-remote node streams a file over a WebSocket to a record node
-  add_launch_test(test/test_websocket_nodes.launch.py TARGET test_websocket_nodes TIMEOUT 60)
+  add_launch_test(test/test_websocket_nodes.launch.py TARGET test_websocket_nodes TIMEOUT 60
+    ${LAUNCH_TEST_LIBRARY_DIRS})
 endif()
 
 ament_package()
