@@ -231,7 +231,7 @@ card 2: sndrpigooglevoi [snd_rpi_googlevoicehat_soundcar], device 0: Google voic
 3. **Mike gain:** if the mike card has its own capture gain, you can drop `softvol` and point
    `ros_mike` at `ros_mike_dsnoop`. Otherwise, set `min_dB` and `max_dB` for your mike. After
    changing them, or the control's name, replace the control on the card with `alsa_gain`'s
-   [reset_control](../../alsa_gain/doc/Scripts/reset_control.md). (You can also define a softvol for an output device if it does not have its own hardware colume control).
+   [reset_control](https://github.com/rkent/alsa_gain/blob/main/alsa_gain/doc/Scripts/reset_control.md). (You can also define a softvol for an output device if it does not have its own hardware colume control).
 4. **Mike format:** if the mike records only one channel, or one rate, nothing changes: `plug`
    converts for programs that ask for others.
 5. **`ipc_key`:** if another ALSA configuration on the host already uses the same key, choose
@@ -293,7 +293,7 @@ amixer -c <card> sset <control> 70%
 ```
 
 To see a mike's level in dBFS while you set its gain, run `alsa_gain`'s
-[level_meter](../../alsa_gain/doc/Scripts/level_meter.md) in another terminal:
+[level_meter](https://github.com/rkent/alsa_gain/blob/main/alsa_gain/doc/Scripts/level_meter.md) in another terminal:
 `ros2 run alsa_gain level_meter -D <capture device>`.
 
 In `alsamixer`, F3 and F4 switch between playback and capture controls. A capture-only control,

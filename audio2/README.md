@@ -1,13 +1,16 @@
 # audio2
 
-Metapackage for the audio2 repository. It depends on every package in the repository, so
-one name builds or installs them all, and it installs launch files that demonstrate them.
+Metapackage for the audio2 repository. It depends on every package in the repository, and on
+[alsa_gain](https://github.com/rkent/alsa_gain), so one name builds or installs them all, and it
+installs launch files that demonstrate them.
 
 ## Building
 
-From the root of your workspace:
+From the root of your workspace, with audio2 in `src/audio2`, first clone the repositories audio2
+needs besides itself (alsa_gain), then build:
 
 ```bash
+vcs import src < src/audio2/audio2.repos
 colcon build --packages-up-to audio2
 source install/setup.bash
 ```

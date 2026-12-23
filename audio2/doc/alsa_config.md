@@ -34,7 +34,8 @@ control again from the current configuration, and saves the state:
 ros2 run alsa_gain reset_control sndrpigooglevoi ros_mike_softvol_ctl --pcm ros_mike
 ```
 
-On a host without ROS, run the script directly. It needs only Python and libasound:
+On a host without ROS, run the script directly from a clone of
+[alsa_gain](https://github.com/rkent/alsa_gain). It needs only Python and libasound:
 
 ```bash
 python3 alsa_gain/alsa_gain/reset_control.py sndrpigooglevoi ros_mike_softvol_ctl --pcm ros_mike
@@ -51,6 +52,6 @@ Before and after running it:
   restore reads the host's state file. Run `sudo alsactl store` on the host, or run the script
   there.
 
-See [reset_control](../../alsa_gain/doc/Scripts/reset_control.md) for all its options, and
-[alsa_gain_node](../../alsa_gain/doc/Nodes/alsa_gain_node.md) for watching and setting a control's
+See [reset_control](https://github.com/rkent/alsa_gain/blob/main/alsa_gain/doc/Scripts/reset_control.md) for all its options, and
+[alsa_gain_node](https://github.com/rkent/alsa_gain/blob/main/alsa_gain/doc/Nodes/alsa_gain_node.md) for watching and setting a control's
 gain from ROS.

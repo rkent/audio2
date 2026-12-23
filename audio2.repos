@@ -1,0 +1,8 @@
+# Repositories that audio2 needs besides itself. From the root of your workspace, with audio2
+# cloned into src/audio2:
+#   vcs import src < src/audio2/audio2.repos
+repositories:
+  alsa_gain:
+    type: git
+    url: https://github.com/rkent/alsa_gain.git
+    version: main

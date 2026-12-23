@@ -106,7 +106,7 @@ The nodes open ALSA devices by name, so they work the same in a container as on 
 |------|------------|---------|
 | [`audio2_play_node`](../../audio2_stream/doc/Nodes/audio2_play_node.md) | `device_name`: the playback device | `default` |
 | [`audio2_capture_node`](../../audio2_stream/doc/Nodes/audio2_capture_node.md) | `device_name`: the capture device; `channels`, `samplerate` | `default`, 2, 48000 |
-| [`alsa_gain_node`](../../alsa_gain/doc/Nodes/alsa_gain_node.md) | `device`: the device with the mixer control; `control`: its name | `default`, `auto` |
+| [`alsa_gain_node`](https://github.com/rkent/alsa_gain/blob/main/alsa_gain/doc/Nodes/alsa_gain_node.md) | `device`: the device with the mixer control; `control`: its name | `default`, `auto` |
 
 With a configuration that sets the `default` device, such as the sample `99-ros.conf` or a sound
 server, the defaults work. Name another device to use it:
