@@ -71,9 +71,15 @@ ros2 run audio2_stream audio2_tts_node --ros-args -p tts_default_provider:=piper
 ros2 topic pub --once /tts_request_remote audio2_stream_msgs/msg/TtsRequest \
   "{text: 'Hello from another computer.'}"
 
+# The same with launch: launch/tts.launch.py starts the node, initializing its provider at
+# startup. See its arguments with --show-args.
+ros2 launch audio2_stream tts.launch.py provider:=piper
+
 # Test speech-to-text without a microphone or speaker
 ros2 run audio2_stream audio2_stt_node
 ros2 run audio2_stream audio2_tts_node --ros-args -p tts_topic:=capture_audio_chunks
 ros2 topic pub --once /tts_request_remote audio2_stream_msgs/msg/TtsRequest \
   "{text: 'Testing one two three.'}"
 ```
+
+`ros2 launch audio2 tts_remote.launch.py` runs both nodes, and sends one request: see the [audio2 demos](../../../audio2/README.md).
