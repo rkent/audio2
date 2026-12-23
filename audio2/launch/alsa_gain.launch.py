@@ -13,42 +13,66 @@
 # limitations under the License.
 
 """
-Demo: report, and optionally set, the gain of an ALSA mixer control (Linux), then exit.
+Demo: report, and optionally set, an ALSA mixer control's gain and mute state (Linux), then exit.
 
-alsa_gain_node publishes the control's gain and mute state on alsa_gain. If the percent
-argument is given, the gain is first set to it. One report of the gain is then printed, and
+alsa_gain_node publishes the control's gain on alsa_gain and its mute state on alsa_mute. If the
+percent or muted argument is given, that is first set. One report of each is then printed, and
 the launch exits.
 """
 
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, ExecuteProcess, RegisterEventHandler,
-                            Shutdown, TimerAction)
-from launch.conditions import IfCondition, UnlessCondition
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, OpaqueFunction,
+                            RegisterEventHandler, Shutdown, TimerAction)
 from launch.event_handlers import OnProcessExit
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 
-def report_gain():
-    """Print the next gain report from alsa_gain_node, then shut the launch down."""
-    echo = ExecuteProcess(
-        # With the message type, echo waits for the topic instead of failing when it hasn't
-        # discovered it yet
-        cmd=['ros2', 'topic', 'echo', '--once', '/alsa_gain', 'alsa_gain_msgs/msg/AlsaGain'],
-        output='screen')
-    exit_after = RegisterEventHandler(OnProcessExit(
-        target_action=echo,
-        on_exit=[Shutdown(reason='gain reported')]))
-    return [exit_after, echo]
+def request(topic, message_type, value, context):
+    """Send alsa_gain_node a request with the value, for the launch's control and device."""
+    control = LaunchConfiguration('control').perform(context)
+    device = LaunchConfiguration('device').perform(context)
+    return ExecuteProcess(
+        cmd=['ros2', 'topic', 'pub', '--once', '-w', '1', topic, message_type,
+             f"{{control: '{control}', device: '{device}', {value}}}"],
+        output='log')
+
+
+def report(topic, message_type):
+    """Print the next message on a topic of alsa_gain_node."""
+    # With the message type, echo waits for the topic instead of failing when it hasn't
+    # discovered it yet
+    return ExecuteProcess(
+        cmd=['ros2', 'topic', 'echo', '--once', topic, message_type], output='screen')
+
+
+def set_then_report(context):
+    """Set the gain and mute state that are given, report both, then shut the launch down."""
+    gain_type = 'alsa_gain_msgs/msg/AlsaGain'
+    mute_type = 'alsa_gain_msgs/msg/AlsaMute'
+    percent = LaunchConfiguration('percent').perform(context)
+    muted = LaunchConfiguration('muted').perform(context)
+    steps = []
+    if percent:
+        steps.append(request('/alsa_gain_set', gain_type, f'percent: [{percent}]', context))
+    if muted:
+        steps.append(request('/alsa_mute_set', mute_type, f'muted: {muted}', context))
+    steps += [report('/alsa_gain', gain_type), report('/alsa_mute', mute_type)]
+
+    # Each step starts when the one before it exits, so the reports show what was set
+    following = steps[1:] + [Shutdown(reason='gain and mute state reported')]
+    handlers = [
+        RegisterEventHandler(OnProcessExit(target_action=step, on_exit=[after]))
+        for step, after in zip(steps, following)]
+    # alsa_gain_node ignores requests that arrive before its mixer is ready, so wait a little
+    return handlers + [TimerAction(period=2.0, actions=[steps[0]])]
 
 
 def generate_launch_description():
-    """Start alsa_gain_node; optionally set the gain; report the gain, then exit."""
+    """Start alsa_gain_node, set what is given, report the gain and mute state, then exit."""
     control = LaunchConfiguration('control')
     device = LaunchConfiguration('device')
-    percent = LaunchConfiguration('percent')
-    muted = LaunchConfiguration('muted')
 
     arguments = [
         DeclareLaunchArgument(
@@ -64,15 +88,16 @@ def generate_launch_description():
             'percent',
             default_value='',
             description='Gain to set, 0 to 100 percent of full scale, for all channels; '
-                        'empty to only report the gain'),
+                        'empty to leave the gain alone'),
         DeclareLaunchArgument(
             'muted',
-            default_value='false',
-            description='Whether to mute the control, when percent is given'),
+            default_value='',
+            description='true to mute the control, false to unmute it; '
+                        'empty to leave the mute state alone'),
         DeclareLaunchArgument(
             'publish_period',
             default_value='2.0',
-            description='Seconds between publications of the gain'),
+            description='Seconds between publications of the gain and mute state'),
     ]
 
     gain_node = Node(
@@ -88,28 +113,10 @@ def generate_launch_description():
         emulate_tty=True,
     )
 
-    set_gain = PythonExpression(["'", percent, "' != ''"])
-    set_request = ExecuteProcess(
-        cmd=['ros2', 'topic', 'pub', '--once', '-w', '1',
-             '/alsa_gain_set', 'alsa_gain_msgs/msg/AlsaGain',
-             ["{control: '", control, "', device: '", device, "', percent: [", percent,
-              '], muted: ', muted, '}']],
-        output='log')
-    # alsa_gain_node ignores requests for any other control or device, and requests that
-    # arrive before its mixer is ready, so wait a little before sending one. The report
-    # starts once the request is sent, so it shows the new gain.
-    set_then_report = [
-        TimerAction(period=2.0, condition=IfCondition(set_gain), actions=[set_request]),
-        RegisterEventHandler(OnProcessExit(target_action=set_request,
-                                           on_exit=report_gain())),
-    ]
-    report_only = TimerAction(period=2.0, condition=UnlessCondition(set_gain),
-                              actions=report_gain())
-
     # alsa_gain_node exits if it cannot open the control; there is then no report to wait for
     node_exit = RegisterEventHandler(OnProcessExit(
         target_action=gain_node,
         on_exit=[Shutdown(reason='alsa_gain_node exited')]))
 
     return LaunchDescription(
-        arguments + [gain_node, node_exit] + set_then_report + [report_only])
+        arguments + [gain_node, node_exit, OpaqueFunction(function=set_then_report)])
