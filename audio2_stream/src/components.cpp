@@ -25,6 +25,7 @@
 #include "nodes/audio2_play_remote_node.hpp"
 #include "nodes/audio2_record_node.hpp"
 #include "nodes/audio2_stt_node.hpp"
+#include "nodes/audio2_tts_node.hpp"
 
 // The components' names, as `ros2 component load` and launch files give them
 namespace audio2_stream
@@ -34,6 +35,7 @@ using CaptureNode = ::Audio2CaptureNode;
 using PlayRemoteNode = ::Audio2PlayRemoteNode;
 using RecordNode = ::Audio2RecordNode;
 using SttNode = ::Audio2SttNode;
+using TtsNode = ::Audio2TtsNode;
 }  // namespace audio2_stream
 
 RCLCPP_COMPONENTS_REGISTER_NODE(audio2_stream::PlayNode)
@@ -41,3 +43,4 @@ RCLCPP_COMPONENTS_REGISTER_NODE(audio2_stream::CaptureNode)
 RCLCPP_COMPONENTS_REGISTER_NODE(audio2_stream::PlayRemoteNode)
 RCLCPP_COMPONENTS_REGISTER_NODE(audio2_stream::RecordNode)
 RCLCPP_COMPONENTS_REGISTER_NODE(audio2_stream::SttNode)
+RCLCPP_COMPONENTS_REGISTER_NODE(audio2_stream::TtsNode)

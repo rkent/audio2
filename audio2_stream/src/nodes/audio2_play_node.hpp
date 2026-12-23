@@ -57,6 +57,7 @@
 #include "audio2_stream_msgs/action/say.hpp"
 #include "nodes/node_diagnostics.hpp"
 #include "nodes/node_transport.hpp"
+#include "nodes/node_tts.hpp"
 
 using AudioChunk = audio2_stream_msgs::msg::AudioChunk;
 using StreamHeader = audio2_stream_msgs::msg::StreamHeader;
@@ -145,33 +146,10 @@ public:
     this->declare_parameter<int>("device_buffer_periods", DEVICE_BUFFER_PERIODS, param_desc);
     param_desc.integer_range.clear();
 
-    param_desc.description = "Text-to-speech engines to initialize at startup";
-    param_desc.additional_constraints =
-      "Provider names of engine plugins. Other engines are initialized on first use.";
-    param_desc.read_only = true;
-    this->declare_parameter<std::vector<std::string>>("tts_preload", std::vector<std::string>{},
-      param_desc);
-
-    param_desc.description = "Text-to-speech provider for requests that name none";
-    param_desc.additional_constraints =
-      "A provider name. If it is empty or not installed, a warning is logged and the first "
-      "installed worker in name order (such as espeak) is used.";
-    param_desc.read_only = true;
-    this->declare_parameter<std::string>(
-      audio2_stream::TtsEngineRegistry::DEFAULT_PROVIDER_PARAMETER,
-      audio2_stream::TtsEngineRegistry::DEFAULT_PROVIDER, param_desc);
-
-    param_desc.description = "Seconds a text-to-speech worker may take to start";
-    param_desc.additional_constraints =
-      "Time from starting a worker program until it reports it is ready (its models loaded).";
-    param_desc.read_only = true;
-    this->declare_parameter<double>("tts_worker_start_timeout", 60.0, param_desc);
-
     log_frames_callback_ = audio2_stream::logging::declare_log_frames_parameter(*this);
 
-        // Text-to-speech engine plugins, constructed now and initialized on first use
-    tts_engines_ = std::make_unique<audio2_stream::TtsEngineRegistry>(*this);
-    preload_tts_engines(get_parameter("tts_preload").as_string_array());
+        // Text-to-speech engines, with their parameters
+    tts_engines_ = std::make_unique<audio2_stream::NodeTtsEngines>(*this);
 
         // Subscriber for TtsRequest messages
     tts_request_subscriber_ = this->create_subscription<audio2_stream_msgs::msg::TtsRequest>(
@@ -229,40 +207,6 @@ public:
     RCLCPP_INFO(rcl_logger, "Audio2PlayNode shutting down.");
     get_node_base_interface()->get_context()->remove_on_shutdown_callback(shutdown_callback_);
     stop_streams_callback();
-    if (preload_thread_) {
-      // An engine's initialize() cannot be interrupted, but waits for one can
-      preload_stop_.store(true);
-      for (const auto & name : tts_engines_->names()) {
-        tts_engines_->find(name)->wake();
-      }
-      preload_thread_->join();
-    }
-  }
-
-  // Initialize engines in a separate thread, since loading models can take a while
-  void preload_tts_engines(const std::vector<std::string> & names)
-  {
-    if (names.empty()) {
-      return;
-    }
-    std::vector<std::shared_ptr<audio2_stream::TtsEngineSlot>> slots;
-    for (const auto & name : names) {
-      if (auto slot = tts_engines_->find(name)) {
-        slots.push_back(slot);
-      } else {
-        RCLCPP_WARN(rcl_logger, "Cannot preload text-to-speech engine %s: no such engine",
-          name.c_str());
-      }
-    }
-    preload_thread_ = std::make_unique<std::jthread>([this, slots]() {
-          for (const auto & slot : slots) {
-            if (preload_stop_.load()) {
-              return;
-            }
-            // ensure_ready() logs the result
-            slot->ensure_ready(preload_stop_);
-          }
-        });
   }
 
   // A new stream, or why it could not be made
@@ -278,27 +222,14 @@ public:
     const std::string & text, const audio2_stream_msgs::msg::TtsProvider & provider,
     uint8_t handle)
   {
-    const std::string & name = provider.name;
-    if (text.empty()) {
-      return {nullptr, "TTS text cannot be empty"};
+    std::string error;
+    auto tts_source = tts_engines_->make_source(text, provider, error);
+    if (!tts_source) {
+      return {nullptr, error};
     }
-    if (!name.empty() && !audio2_stream::TtsEngineRegistry::is_valid_name(name)) {
-      return {nullptr, "Invalid TTS provider name: " + name};
-    }
-    auto slot = tts_engines_->find(name);
-    if (!slot && name.empty()) {
-      return {nullptr,
-        "The TTS request names no provider, and there is no default provider: name one, or "
-        "see the tts_default_provider parameter"};
-    }
-    if (!slot) {
-      return {nullptr, "Unsupported TTS provider " + name};
-    }
-    auto tts_source = std::make_unique<TtsSource>(
-      audio2_stream::TtsParams{text, provider.voice, provider.model, provider.format}, slot);
 
     StreamOptions options;
-    options.description = std::string("tts request with text ") + text.substr(0, 20) + "...";
+    options.description = audio2_stream::NodeTtsEngines::description(text);
     options.queue_frames = queue_frames();
     options.handle = handle;
     return {std::make_unique<AudioStream>(
@@ -963,9 +894,7 @@ public:
 private:
   // Declared before the streams so it is destroyed after them. Streams also hold the engines
   // they use, so engines outlive the streams regardless.
-  std::unique_ptr<audio2_stream::TtsEngineRegistry> tts_engines_;
-  std::atomic<bool> preload_stop_{false};
-  std::unique_ptr<std::jthread> preload_thread_;
+  std::unique_ptr<audio2_stream::NodeTtsEngines> tts_engines_;
   rclcpp::Subscription<audio2_stream_msgs::msg::PlayFile>::SharedPtr play_file_local_subscriber_;
   rclcpp::Subscription<audio2_stream_msgs::msg::TtsRequest>::SharedPtr tts_request_subscriber_;
   rclcpp_action::Server<Say>::SharedPtr say_server_;

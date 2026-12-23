@@ -14,6 +14,7 @@ others).
 | [`audio2_play_remote_node`](doc/Nodes/audio2_play_remote_node.md) | Streams a sound file over a topic, for another node to play |
 | [`audio2_record_node`](doc/Nodes/audio2_record_node.md) | Records streamed audio, such as a microphone, to sound files |
 | [`audio2_stt_node`](doc/Nodes/audio2_stt_node.md) | Transcribes streamed audio, such as a microphone, with a speech-to-text engine plugin |
+| [`audio2_tts_node`](doc/Nodes/audio2_tts_node.md) | Speaks text-to-speech requests as streamed audio, for other nodes (possibly on other computers) to play or use |
 | [`audio2_node`](doc/Nodes/audio2_node.md) | The play and capture nodes in one process, with the sound it plays cancelled from the captured audio (echo cancellation) |
 
 ## Building
@@ -118,6 +119,7 @@ if intra-process communication is on (`use_intra_process_comms`).
 | `audio2_stream::PlayRemoteNode` | [`audio2_play_remote_node`](doc/Nodes/audio2_play_remote_node.md) |
 | `audio2_stream::RecordNode` | [`audio2_record_node`](doc/Nodes/audio2_record_node.md) |
 | `audio2_stream::SttNode` | [`audio2_stt_node`](doc/Nodes/audio2_stt_node.md) |
+| `audio2_stream::TtsNode` | [`audio2_tts_node`](doc/Nodes/audio2_tts_node.md) |
 
 `launch/components.launch.py` runs the capture and speech-to-text nodes (and, with
 `record:=true`, the record node) in one container:
@@ -161,8 +163,9 @@ The format is in the stream's `encoding`, `sample_rate` and `channels`:
 | `ENCODING_SNDFILE` (2) | A complete sound file in any format libsndfile reads, such as WAV or FLAC, which gives its own sample rate and channel count |
 
 The raw encodings can be read by any program, without libsndfile. Nodes that publish chunks
-(`audio2_capture_node`, `audio2_node` and `audio2_play_remote_node`) choose the encoding with
-their `chunk_encoding` parameter: `s16le` (the default), `f32le`, `wav` or `flac`. Nodes that
+(`audio2_capture_node`, `audio2_node`, `audio2_play_remote_node` and `audio2_tts_node`) choose
+the encoding with their `chunk_encoding` parameter: `s16le` (the default), `f32le`, `wav` or
+`flac`. Nodes that
 receive chunks take any encoding, and a stream's chunks need not all have the same one. The last
 chunk of a stream has `sequence` `SEQUENCE_EOS` and no audio.
 
@@ -257,6 +260,7 @@ aggregator or Foxglove. A status is named after its node:
 | `audio2_stt_node: speech to text` | ERROR if no engine is installed, or it failed to initialize | `provider`, `engine` (`not loaded`, `loading`, `ready`, `failed` or `unavailable`), `topic`, `streams` |
 | `audio2_record_node: recording` | OK | `topics`, `open_files` |
 | `audio2_play_remote_node: remote playback` | OK | `streams`, `topics` |
+| `audio2_tts_node: text to speech` | OK | `streams`, `failed streams`, `topic`, `default provider` |
 
 Counts such as `frames_dropped` are since the last report. Audio is dropped when a stream's
 queue is full: the device or the network cannot keep up. To watch:
@@ -279,8 +283,8 @@ audio device. The library's loggers are named under `audio2_stream`:
 | `audio2_stream.stt` | Speech-to-text engines (`.registry`) and HTTP templates (`.http`) |
 | `audio2_stream.frames` | Every audio chunk, at debug level |
 
-The nodes' own loggers are `audio2_play`, `audio2_capture`, `audio2_play_remote`, `audio2_record`
-and `audio2_node`.
+The nodes' own loggers are `audio2_play`, `audio2_capture`, `audio2_play_remote`, `audio2_record`,
+`audio2_tts` and `audio2_node`.
 
 To see the library's debug detail, without the per-chunk lines:
 

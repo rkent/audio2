@@ -132,8 +132,10 @@ add_executable(audio2_node src/audio2_node.cpp)
 add_executable(audio2_record_node src/audio2_record_node.cpp)
 # Transcribes streams from a topic with a speech-to-text engine
 add_executable(audio2_stt_node src/audio2_stt_node.cpp)
+# Speaks text with a text-to-speech engine, sending the speech through an audio transport
+add_executable(audio2_tts_node src/audio2_tts_node.cpp)
 foreach(node audio2_play_node audio2_capture_node audio2_node audio2_record_node audio2_stt_node
-  audio2_play_remote_node)
+  audio2_play_remote_node audio2_tts_node)
   # The node classes, in src/nodes
   target_include_directories(${node} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   # The ~/shutdown service (src/nodes/shutdown_service.hpp), and /diagnostics
@@ -167,7 +169,7 @@ target_link_libraries(audio2_play_remote_node
 )
 
 # The nodes as composable components (src/components.cpp), for a component container:
-# audio2_stream::PlayNode, CaptureNode, PlayRemoteNode, RecordNode and SttNode
+# audio2_stream::PlayNode, CaptureNode, PlayRemoteNode, RecordNode, SttNode and TtsNode
 add_library(${PROJECT_NAME}_components SHARED src/components.cpp)
 target_include_directories(${PROJECT_NAME}_components PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(${PROJECT_NAME}_components
@@ -187,7 +189,8 @@ rclcpp_components_register_nodes(${PROJECT_NAME}_components
   "audio2_stream::CaptureNode"
   "audio2_stream::PlayRemoteNode"
   "audio2_stream::RecordNode"
-  "audio2_stream::SttNode")
+  "audio2_stream::SttNode"
+  "audio2_stream::TtsNode")
 
 target_link_libraries(audio2_play_node
   PRIVATE
@@ -218,6 +221,14 @@ target_link_libraries(audio2_record_node
 target_link_libraries(audio2_stt_node
   PRIVATE
     ${PROJECT_NAME}
+    rclcpp::rclcpp
+    ${audio2_stream_msgs_TARGETS}
+)
+
+target_link_libraries(audio2_tts_node
+  PRIVATE
+    ${PROJECT_NAME}
+    ${SNDFILE_LIBRARIES}
     rclcpp::rclcpp
     ${audio2_stream_msgs_TARGETS}
 )
@@ -655,6 +666,14 @@ if(BUILD_TESTING)
     ${LAUNCH_TEST_LIBRARY_DIRS}
   )
 
+  # Integration test for audio2_tts_node, with the tone engine
+  add_launch_test(
+    test/integration/launch/test_audio2_tts_node.launch.py
+    TARGET test_audio2_tts_node_integration
+    TIMEOUT 60
+    ${LAUNCH_TEST_LIBRARY_DIRS}
+  )
+
   # Integration test of the nodes as components in one container
   add_launch_test(
     test/integration/launch/test_audio2_components.launch.py
@@ -680,6 +699,7 @@ install(TARGETS
   audio2_node
   audio2_record_node
   audio2_stt_node
+  audio2_tts_node
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

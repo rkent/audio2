@@ -23,7 +23,7 @@ import tempfile
 import time
 import unittest
 
-from audio2_stream_msgs.msg import PlayFile
+from audio2_stream_msgs.msg import PlayFile, TtsProvider, TtsRequest
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 
@@ -60,11 +60,18 @@ STREAM_TOPIC = 'component_chunks'
 # The same stream between a second play-remote and record pair, by the memory transport
 MEMORY_RECORD_PATH = RECORD_DIR / 'component_memory.wav'
 MEMORY_ENDPOINT = 'memory_chunks'
+# Speech from the tts component, by the memory transport, recorded by a third record component
+TTS_RECORD_PATH = RECORD_DIR / 'component_tts.wav'
+TTS_ENDPOINT = 'tts_memory_chunks'
+# The tone engine's audio (src/plugins/ToneEngine.cpp): 8000 Hz mono, 0.2 s for each word
+TONE_SAMPLERATE = 8000
+TONE_WORD_FRAMES = 1600
+FRAMES = 480
 # 0.5 s of 48000 Hz stereo
 SHORT_FILE = str(Path(__file__).resolve().parent.parent / 'test_fixtures' / 'test_audio_short.wav')
 
 NODE_NAMES = ['audio2_play_node', 'audio2_capture_node', 'audio2_play_remote_node',
-              'audio2_record_node', 'audio2_stt_node']
+              'audio2_record_node', 'audio2_stt_node', 'audio2_tts_node']
 
 
 def wav_info(path):
@@ -122,6 +129,16 @@ def generate_test_description():
                 'file_pattern': str(MEMORY_RECORD_PATH),
                 'audio_transport': 'memory',
             }, remappings=[('record_file', 'record_file_memory')]),
+            # Speech sent by the memory transport, and recorded
+            component('audio2_stream::TtsNode', 'audio2_tts_node', {
+                'audio_transport': 'memory',
+                'tts_topic': TTS_ENDPOINT,
+            }),
+            component('audio2_stream::RecordNode', 'audio2_record_tts', {
+                'audio_topics': [TTS_ENDPOINT],
+                'file_pattern': str(TTS_RECORD_PATH),
+                'audio_transport': 'memory',
+            }, remappings=[('record_file', 'record_file_tts')]),
         ],
         additional_env={'ROS_DOMAIN_ID': str(DOMAIN_ID), **LOCALHOST_ENV},
         output='screen',
@@ -193,6 +210,25 @@ class TestAudio2Components(unittest.TestCase):
         proc_output.assertWaitFor(f'Closed {MEMORY_RECORD_PATH}', process=container, timeout=20)
         self.assertEqual(wav_info(MEMORY_RECORD_PATH), (48000, 2, 24000))
 
+    def test_speech_by_memory_transport(self, proc_output, container):
+        """The tts component's speech is recorded whole, at the engine's own rate."""
+        publisher = self.test_node.create_publisher(TtsRequest, 'tts_request_remote', 10)
+        deadline = time.time() + 20.0
+        while publisher.get_subscription_count() == 0 and time.time() < deadline:
+            time.sleep(0.1)
+        self.assertGreater(publisher.get_subscription_count(), 0,
+                           'the tts component should subscribe to tts_request_remote')
+        proc_output.assertWaitFor(f'Recording topic {TTS_ENDPOINT}', process=container,
+                                  timeout=20)
+
+        publisher.publish(TtsRequest(text='one two', provider=TtsProvider(name='tone')))
+        proc_output.assertWaitFor(f'Closed {TTS_RECORD_PATH}', process=container, timeout=20)
+        samplerate, channels, frames = wav_info(TTS_RECORD_PATH)
+        self.assertEqual((samplerate, channels), (TONE_SAMPLERATE, 1))
+        # The last chunk may be filled out to a whole chunk
+        self.assertGreaterEqual(frames, 2 * TONE_WORD_FRAMES)
+        self.assertLess(frames, 2 * TONE_WORD_FRAMES + FRAMES)
+
     def test_diagnostics(self):
         """Each component publishes its status on /diagnostics."""
         statuses = {}
@@ -204,7 +240,7 @@ class TestAudio2Components(unittest.TestCase):
         self.test_node.create_subscription(DiagnosticArray, '/diagnostics', receive, 10)
         expected = ['audio2_play_node: playback', 'audio2_capture_node: capture',
                     'audio2_play_remote_node: remote playback', 'audio2_record_node: recording',
-                    'audio2_stt_node: speech to text']
+                    'audio2_stt_node: speech to text', 'audio2_tts_node: text to speech']
         deadline = time.monotonic() + 20.0
         # The level engine is ready soon after the node starts
         while time.monotonic() < deadline and not (
@@ -223,6 +259,7 @@ class TestAudio2Components(unittest.TestCase):
         self.assertEqual(values(stt.name)['provider'], 'level')
         self.assertEqual(values('audio2_record_node: recording')['topics'], STREAM_TOPIC)
         self.assertIn('streams_playing', values('audio2_play_node: playback'))
+        self.assertEqual(values('audio2_tts_node: text to speech')['topic'], TTS_ENDPOINT)
 
 
 @launch_testing.post_shutdown_test()
